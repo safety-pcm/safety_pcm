@@ -505,7 +505,7 @@ $("btnPrint").addEventListener("click", async () => {
   for(const t of list){ if(!t.hasImg) continue; let d = null;
     try{ d = (await db.collection("ex_imgs").doc(t.id).get()).data(); }catch(e){}
     if(!d) continue;
-    for(const src of [d.data].concat(d.extra || [])){ k++; pages += '<div class="rc"><div class="rh"></div><img src="' + src + '"></div>'; } }
+    const arr = [d.data].concat(d.extra || []); k++; pages += '<div class="rc"><div class="rh"></div>' + arr.map(s => '<img style="display:block;margin:0 auto 4mm;max-height:' + Math.floor(236 / arr.length) + 'mm" src="' + s + '">').join('') + '</div>'; }
   const css = 'body{font:12px/1.5 "Malgun Gothic",sans-serif;color:#000;margin:0}.st{padding:12mm}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border:1px solid #000;padding:3px 5px}th{background:#eee}.nb td{border:0}.rc{page-break-before:always;padding:12mm;text-align:center}.rh{height:16mm}.rc img{max-width:100%;max-height:240mm;object-fit:contain}@page{size:A4;margin:0}';
   w.document.open(); w.document.write('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>개인카드사용명세서</title><style>' + css + '</style></head><body><div class="st">' + $("stmt").innerHTML + '</div>' + pages + '</body></html>'); w.document.close(); w.focus();
   setTimeout(() => w.print(), 700 + k * 200);
