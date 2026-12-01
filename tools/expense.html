@@ -9,6 +9,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script src="../firebase-config.js"></script>
 <script>window.TOOL_KEY = "ex";</script>
 <script src="../auth.js"></script>
@@ -177,6 +178,7 @@
       <label class="f">월<select id="stMonth"></select></label>
       <label class="f">카드 사용자<select id="stPerson"></select></label>
       <button class="btn" id="btnPrint">인쇄</button>
+      <button class="btn" id="btnXlsx">엑셀로 내보내기</button>
       <span class="hint">거래내역에서 자동으로 ① 유류비 ② 통행료 ③ 기타경비로 나누어 작성됩니다. 카드번호·직책은 설정에서 입력하세요.</span>
     </div>
   </div>
@@ -495,6 +497,102 @@ function renderSt(){
     </table>`;
 }
 ["stYear","stMonth","stPerson"].forEach(id => $(id).addEventListener("change", renderSt));
+async function mergeImgs(srcs){
+  const ims = await Promise.all(srcs.map(s => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = s; })));
+  const w = Math.max(...ims.map(i => i.naturalWidth)); let h = 0;
+  const hs = ims.map(i => { const x = Math.round(i.naturalHeight * w / i.naturalWidth); h += x; return x; });
+  const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h);
+  let y = 0; ims.forEach((im, i) => { g.drawImage(im, 0, y, w, hs[i]); y += hs[i]; });
+  return c.toDataURL("image/jpeg", .85);
+}
+async function stReceipts(list){
+  const out = [];
+  for(const t of list){ if(!t.hasImg) continue; let d = null;
+    try{ d = (await db.collection("ex_imgs").doc(t.id).get()).data(); }catch(e){}
+    if(!d) continue; const arr = [d.data].concat(d.extra || []);
+    out.push({ t, src:arr.length > 1 ? await mergeImgs(arr) : arr[0] }); }
+  return out;
+}
+$("btnXlsx").addEventListener("click", async () => {
+  const bt = $("btnXlsx"), old = bt.textContent; bt.disabled = true; bt.textContent = "엑셀 만드는 중…";
+  try{
+    if(!window.ExcelJS) throw new Error("엑셀 라이브러리를 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.");
+    const y = Number($("stYear").value) || S.year, m = Number($("stMonth").value), pn = $("stPerson").value;
+    const p = S.persons.find(x => x.name === pn) || { name:pn };
+    const list = S.txns.filter(t => t.person === pn && yearOf(t) === y && monthOf(t) === m).sort((a, b) => (secOf(a) - secOf(b)) || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    const secs = { 1:[], 2:[], 3:[] }; list.forEach(t => secs[secOf(t)].push(t));
+    const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet("개인카드" + m + "월", { views:[{ showGridLines:false }] });
+    const FN = "맑은 고딕", GRAY = { type:"pattern", pattern:"solid", fgColor:{ argb:"FFD9D9D9" } }, YEL = { type:"pattern", pattern:"solid", fgColor:{ argb:"FFFFFF00" } };
+    const med = { style:"medium" }, thin = { style:"thin" }, NF = '_-* #,##0_-;\\-* #,##0_-;_-* "-"_-;_-@_-';
+    [3.9, 9.6, 16.1, 11.6, 10.1, 7.9, 9.4, 10.9, 7, 11, 19.4, 8.9].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+    const styleRow = (r, o) => { for(let c = 1; c <= 12; c++){ const cell = ws.getCell(r, c);
+      cell.font = { name:FN, size:10 }; cell.alignment = { horizontal:"center", vertical:"middle", wrapText:true };
+      cell.border = { left:c === 1 ? med : thin, right:c === 12 ? med : thin, top:o.top || thin, bottom:o.bottom || thin };
+      if(o.fill) cell.fill = o.fill; } ws.getRow(r).height = o.h; };
+    ws.mergeCells("A1:L1"); const t1 = ws.getCell("A1"); t1.value = "개인카드사용명세서(" + String(y).slice(2) + "년 " + m + "월분)"; t1.font = { name:FN, size:18 }; t1.alignment = { horizontal:"center", vertical:"middle" }; ws.getRow(1).height = 26.25;
+    ws.mergeCells("A3:B3"); ws.getCell("A3").value = "부서(현장)명:"; ws.getCell("C3").value = p.dept || "";
+    ["A3", "C3"].forEach(a => { ws.getCell(a).font = { name:FN, size:11 }; ws.getCell(a).alignment = { horizontal:"center", vertical:"middle" }; }); ws.getRow(3).height = 21.75;
+    const heads = ["NO", "사용일자", "거래처명", "사업자번호", "출발지", "경유(1)", "경유(2)", "도착", "주행(km)", "지출금액", "지출내용", "카드번호"];
+    const labels = { 1:"유류비", 2:"통행료", 3:"기타경비" }, marks = { 1:"①", 2:"②", 3:"③" };
+    let r = 4; const subRow = {}, sums = {};
+    for(const k of [1, 2, 3]){
+      heads.forEach((h, i) => { ws.getCell(r, i + 1).value = h; }); styleRow(r, { fill:GRAY, top:med, h:21.75 });
+      if(k === 1){ ws.getCell(r, 7).value = null; ws.mergeCells(r, 6, r, 7); }
+      r++; const first = r; const rows = secs[k].length ? secs[k] : [null]; let sum = 0;
+      rows.forEach((t, i) => {
+        styleRow(r, { h:24 });
+        if(t){ sum += Number(t.amount) || 0;
+          const dp = String(t.date).split("-").map(Number);
+          ws.getCell(r, 1).value = i + 1; const dc = ws.getCell(r, 2); dc.value = new Date(Date.UTC(dp[0], dp[1] - 1, dp[2])); dc.numFmt = 'yy"/"m"/"d;@'; dc.font = { name:FN, size:11 };
+          if(k === 1){ ws.getCell(r, 5).value = t.from || ""; ws.getCell(r, 8).value = t.to || ""; if(t.km) ws.getCell(r, 9).value = Number(t.km); }
+          else { ws.getCell(r, 3).value = t.merchant || ""; if(t.bizNo) ws.getCell(r, 4).value = Number(t.bizNo); ws.getCell(r, 11).value = t.desc || ""; ws.getCell(r, 3).font = { name:FN, size:9 }; ws.getCell(r, 11).font = { name:FN, size:9 }; }
+          const ac = ws.getCell(r, 10); ac.value = Number(t.amount) || 0; ac.numFmt = NF; }
+        if(k === 1) ws.mergeCells(r, 6, r, 7);
+        r++; });
+      styleRow(r, { fill:GRAY, h:21.75 }); ws.getCell(r, 1).value = marks[k]; ws.getCell(r, 2).value = "소계"; ws.getCell(r, 3).value = labels[k];
+      const sc = ws.getCell(r, 10); sc.value = { formula:"SUM(J" + first + ":J" + (r - 1) + ")", result:sum }; sc.numFmt = NF;
+      subRow[k] = r; sums[k] = sum; r++;
+    }
+    styleRow(r, { fill:YEL, bottom:med, h:21.75 }); ws.mergeCells(r, 1, r, 4); ws.getCell(r, 1).value = "합계①+②+③="; ws.mergeCells(r, 11, r, 12);
+    const tc = ws.getCell(r, 10); tc.value = { formula:"J" + subRow[1] + "+J" + subRow[2] + "+J" + subRow[3], result:sums[1] + sums[2] + sums[3] }; tc.numFmt = NF;
+    const tr = r; r++;
+    const put = (row, col, v, o) => { const c = ws.getCell(row, col); c.value = v; c.font = { name:FN, size:(o && o.size) || 10 }; c.alignment = { horizontal:(o && o.h) || "left", vertical:"middle" }; };
+    put(r, 1, "※작성시 카드별로 구분하고, 사용일자별순서로 작성요망.(1인 1카드 사용권장)", { size:9 }); ws.getRow(r).height = 21; r += 2;
+    put(r, 1, "  첨부:  카드영수증, 세금계산서 외"); r += 2;
+    put(r, 2, "상기 내용과 같이  " + y + "년 " + m + "월 개인카드를 사용(지출) 하였슴을 보고합니다."); r += 2;
+    const now = new Date(); ws.mergeCells(r, 1, r, 12);
+    put(r, 1, now.getFullYear() + "년 " + (now.getMonth() + 1) + "월 " + now.getDate() + "일 " + "일월화수목금토"[now.getDay()] + "요일", { size:11, h:"center" }); r += 2;
+    put(r, 3, "◈ 카드번호 :", { size:11 }); put(r, 4, p.card || "", { size:11 }); r += 2;
+    put(r, 3, "◈ 보유자", { size:11 }); r++;
+    put(r, 3, "부서(현장):", { size:11, h:"right" }); put(r, 4, p.dept || "", { size:11 }); r++;
+    put(r, 3, "직      책 : ", { size:11, h:"right" }); put(r, 4, p.title || "", { size:11 }); r++;
+    put(r, 3, "성      명 : ", { size:11, h:"right" }); put(r, 4, pn.split("").join(" ") + " (인)", { size:11 });
+    for(let q = tr + 1; q <= r; q++) if(!ws.getRow(q).height) ws.getRow(q).height = 19.5;
+    ws.pageSetup = { paperSize:9, orientation:"portrait", fitToPage:true, fitToWidth:1, fitToHeight:0, horizontalCentered:true, margins:{ left:.63, right:.63, top:.75, bottom:.75, header:.3, footer:.3 }, printArea:"A1:L" + r };
+    const rc = await stReceipts(list);
+    if(rc.length){
+      const rs = wb.addWorksheet("영수증", { views:[{ showGridLines:false }] });
+      [2, 8.43, 8.43, 8.43, 8.43, 8.43, 8.43, 8.43, 6.1, 2, 4].forEach((w, i) => { rs.getColumn(i + 1).width = w; });
+      for(let i = 1; i <= rc.length * 10; i++) rs.getRow(i).height = 70;
+      for(let i = 0; i < rc.length; i++){
+        const x = rc[i];
+        const dim = await new Promise(res => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.src = x.src; });
+        const sc2 = Math.min(488 / dim[0], 830 / dim[1]), iw = dim[0] * sc2, ih = dim[1] * sc2;
+        const id = wb.addImage({ base64:x.src, extension:"jpeg" });
+        rs.addImage(id, { tl:{ col:1 + (496 - iw) / 2 / 64, row:i * 10 }, ext:{ width:iw, height:ih }, editAs:"oneCell" });
+        const cr = (i + 1) * 10; rs.mergeCells(cr, 2, cr, 9);
+        const cc = rs.getCell(cr, 2); cc.value = x.t.desc || ""; cc.font = { name:FN, size:11 }; cc.alignment = { horizontal:"center", vertical:"middle" };
+        const nc = rs.getCell(cr, 11); nc.value = i + 1; nc.font = { name:FN, size:11, color:{ argb:"FF0000FF" } }; nc.alignment = { horizontal:"center", vertical:"middle" };
+        rs.getRow(cr).addPageBreak();
+      }
+      rs.pageSetup = { paperSize:9, orientation:"portrait", fitToPage:true, fitToWidth:1, fitToHeight:0, horizontalCentered:true, printArea:"A1:J" + rc.length * 10 };
+    }
+    const buf = await wb.xlsx.writeBuffer();
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([buf], { type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    a.download = "개인카드명세서_" + y + "년" + m + "월_" + pn + ".xlsx"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }catch(e){ console.warn(e); alert("엑셀 내보내기 실패: " + e.message); }
+  finally{ bt.disabled = false; bt.textContent = old; }
+});
 $("btnPrint").addEventListener("click", async () => {
   renderSt();
   const w = window.open("", "_blank"); if(!w){ window.print(); return; }
@@ -505,7 +603,7 @@ $("btnPrint").addEventListener("click", async () => {
   for(const t of list){ if(!t.hasImg) continue; let d = null;
     try{ d = (await db.collection("ex_imgs").doc(t.id).get()).data(); }catch(e){}
     if(!d) continue;
-    const arr = [d.data].concat(d.extra || []); k++; pages += '<div class="rc"><div class="rh"></div>' + arr.map(s => '<img style="display:block;margin:0 auto 4mm;max-height:' + Math.floor(236 / arr.length) + 'mm" src="' + s + '">').join('') + '</div>'; }
+    const arr = [d.data].concat(d.extra || []); const one = arr.length > 1 ? await mergeImgs(arr) : arr[0]; k++; pages += '<div class="rc"><div class="rh"></div><img src="' + one + '"></div>'; }
   const css = 'body{font:12px/1.5 "Malgun Gothic",sans-serif;color:#000;margin:0}.st{padding:12mm}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border:1px solid #000;padding:3px 5px}th{background:#eee}.nb td{border:0}.rc{page-break-before:always;padding:12mm;text-align:center}.rh{height:16mm}.rc img{max-width:100%;max-height:240mm;object-fit:contain}@page{size:A4;margin:0}';
   w.document.open(); w.document.write('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>개인카드사용명세서</title><style>' + css + '</style></head><body><div class="st">' + $("stmt").innerHTML + '</div>' + pages + '</body></html>'); w.document.close(); w.focus();
   setTimeout(() => w.print(), 700 + k * 200);
