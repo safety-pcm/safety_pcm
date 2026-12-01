@@ -307,7 +307,7 @@ function fillSelects(){
   const names = S.persons.map(p => p.name);
   const opt = (arr, all) => (all ? `<option value="">${all}</option>` : "") + arr.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
   const keep = id => { const el = $(id), v = el.value; return v; };
-  const setSel = (id, html) => { const el = $(id), v = el.value; el.innerHTML = html; if([...el.options].some(o => o.value === v)) el.value = v; };
+  const setSel = (id, html) => { const el = $(id); if(el.dataset.h === html) return; const v = el.value; el.innerHTML = html; el.dataset.h = html; if([...el.options].some(o => o.value === v)) el.value = v; };
   setSel("rcPerson", opt(names)); setSel("mPerson", opt(names)); setSel("impCardPerson", opt(names));
   setSel("txPerson", opt(names, "전체")); setSel("stPerson", opt(names.filter(n => n !== "법인카드")));
   setSel("txCat", opt(CATS.concat(["미분류"]), "전체"));
@@ -317,7 +317,7 @@ function fillSelects(){
   ["txYear","smYear","bdYear","stYear"].forEach(id => setSel(id, yh));
   const mh = Array.from({length:12}, (_, i) => `<option value="${i+1}">${i+1}월</option>`).join("");
   setSel("txMonth", `<option value="">전체</option>` + mh);
-  const sm = $("stMonth"), v = sm.value; sm.innerHTML = mh; sm.value = v || String(new Date().getMonth() + 1);
+  const sm = $("stMonth"); if(sm.dataset.h !== mh){ sm.dataset.h = mh; sm.innerHTML = mh; sm.value = String(new Date().getMonth() + 1); }
 }
 
 /* ---------- 거래내역 ---------- */
