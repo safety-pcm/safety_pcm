@@ -8,6 +8,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="../firebase-config.js"></script>
 <script>window.TOOL_KEY = "ex";</script>
 <script src="../auth.js"></script>
@@ -228,6 +229,7 @@
     <label class="f">도착지<input id="mTo" style="width:120px"></label>
     <label class="f">주행(km)<input type="number" id="mKm" style="width:80px"></label>
   </div>
+  <div class="row"><label class="f">영수증 사진 (붙이기·바꾸기)<input type="file" id="mImgFile" accept="image/*"></label></div>
   <div class="row"><label class="f">분류<select id="mCat"></select></label><span class="hint" id="mCatHint"></span></div>
   <div class="row"><button class="btn" id="mSave">저장</button><button class="btn ghost" id="mCancel">닫기</button></div>
   <div class="aistat" id="mStat"></div>
@@ -353,7 +355,7 @@ $("txTbl").addEventListener("click", async e => {
 });
 async function showImg(id){
   $("mImg").hidden = false; $("mImgBody").textContent = "불러오는 중…";
-  try{ const s = await db.collection("ex_imgs").doc(id).get(); $("mImgBody").innerHTML = s.exists ? `<img src="${s.data().data}">` : "사진이 없습니다."; }
+  try{ const s = await db.collection("ex_imgs").doc(id).get(); $("mImgBody").innerHTML = s.exists ? [s.data().data].concat(s.data().extra || []).map(x => '<img src="' + x + '">').join("") : "사진이 없습니다."; }
   catch(e){ $("mImgBody").textContent = "사진을 불러오지 못했습니다."; }
 }
 $("mImgClose").addEventListener("click", () => $("mImg").hidden = true);
@@ -367,7 +369,7 @@ function openTx(t){
   $("mPerson").value = d.person || S.persons[0].name; $("mAmt").value = d.amount || "";
   $("mDesc").value = d.desc || ""; $("mMerch").value = d.merchant || ""; $("mBiz").value = d.bizNo || "";
   $("mFrom").value = d.from || ""; $("mTo").value = d.to || ""; $("mKm").value = d.km || "";
-  $("mCat").value = d.cat || ""; $("mStat").textContent = ""; updCatHint(); $("mTx").hidden = false;
+  $("mCat").value = d.cat || ""; $("mStat").textContent = ""; $("mImgFile").value = ""; updCatHint(); $("mTx").hidden = false;
 }
 function updCatHint(){ const c = classify({ desc:$("mDesc").value, cat:$("mCat").value }); $("mCatHint").textContent = "→ " + c; }
 $("mDesc").addEventListener("input", updCatHint); $("mCat").addEventListener("change", updCatHint);
@@ -379,8 +381,10 @@ $("mSave").addEventListener("click", async () => {
   const data = { date:$("mDate").value, person:$("mPerson").value, amount:amt, desc:$("mDesc").value.trim(), merchant:$("mMerch").value.trim(), bizNo:$("mBiz").value.trim(),
                  from:$("mFrom").value.trim(), to:$("mTo").value.trim(), km:Number($("mKm").value) || 0, cat:$("mCat").value || "", updatedAt:iso(), updatedBy:S.user.uid };
   try{
-    if(editing) await db.collection("ex_txns").doc(editing.id).set(data, { merge:true });
-    else await db.collection("ex_txns").add({ ...data, createdAt:iso(), createdBy:S.user.uid });
+    const ref = editing ? db.collection("ex_txns").doc(editing.id) : db.collection("ex_txns").doc();
+    await ref.set(editing ? data : { ...data, createdAt:iso(), createdBy:S.user.uid }, { merge:true });
+    const rf = $("mImgFile").files[0];
+    if(rf){ const im = await loadImg(rf); await db.collection("ex_imgs").doc(ref.id).set({ data:toJpeg(im, 1100, .7), createdAt:iso() }); await ref.set({ hasImg:true }, { merge:true }); }
     $("mTx").hidden = true;
   }catch(e){ onErr(e); $("mStat").className = "aistat err"; $("mStat").textContent = "저장하지 못했습니다."; }
 });
@@ -491,7 +495,21 @@ function renderSt(){
     </table>`;
 }
 ["stYear","stMonth","stPerson"].forEach(id => $(id).addEventListener("change", renderSt));
-$("btnPrint").addEventListener("click", () => { renderSt(); const w = window.open("", "_blank"); if(!w){ window.print(); return; } w.document.write('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>개인카드사용명세서</title><style>body{font:12px/1.5 "Malgun Gothic",sans-serif;color:#000;margin:12mm}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border:1px solid #000;padding:3px 5px}th{background:#eee}.nb td{border:0}@page{size:A4;margin:12mm}</style></head><body>' + $("stmt").innerHTML + '</body></html>'); w.document.close(); w.focus(); setTimeout(() => w.print(), 400); });
+$("btnPrint").addEventListener("click", async () => {
+  renderSt();
+  const w = window.open("", "_blank"); if(!w){ window.print(); return; }
+  w.document.write("<p style='font:14px sans-serif;padding:20px'>인쇄 문서를 준비하는 중…</p>");
+  const y = Number($("stYear").value) || S.year, m = Number($("stMonth").value), pn = $("stPerson").value;
+  const list = S.txns.filter(t => t.person === pn && yearOf(t) === y && monthOf(t) === m).sort((a, b) => (secOf(a) - secOf(b)) || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  let pages = "", k = 0;
+  for(const t of list){ if(!t.hasImg) continue; let d = null;
+    try{ d = (await db.collection("ex_imgs").doc(t.id).get()).data(); }catch(e){}
+    if(!d) continue;
+    for(const src of [d.data].concat(d.extra || [])){ k++; pages += '<div class="rc"><div class="rh">영수증 ' + k + ' — ' + esc(t.desc) + ' (' + esc(t.date) + ' · ' + won(t.amount) + '원)</div><img src="' + src + '"></div>'; } }
+  const css = 'body{font:12px/1.5 "Malgun Gothic",sans-serif;color:#000;margin:0}.st{padding:12mm}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border:1px solid #000;padding:3px 5px}th{background:#eee}.nb td{border:0}.rc{page-break-before:always;padding:12mm;text-align:center}.rh{font-weight:700;margin-bottom:8px;text-align:left;font-size:13px}.rc img{max-width:100%;max-height:240mm;object-fit:contain}@page{size:A4;margin:0}';
+  w.document.open(); w.document.write('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>개인카드사용명세서</title><style>' + css + '</style></head><body><div class="st">' + $("stmt").innerHTML + '</div>' + pages + '</body></html>'); w.document.close(); w.focus();
+  setTimeout(() => w.print(), 700 + k * 200);
+});
 
 /* ---------- 영수증 읽기 (Gemini) ---------- */
 const GEM = "https://generativelanguage.googleapis.com/v1beta";
@@ -616,12 +634,40 @@ const readWb = file => new Promise((res, rej) => { const fr = new FileReader(); 
 const sheetRows = ws => XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:null });
 const txKey = t => [t.date, t.person, Number(t.amount), String(t.desc).replace(/\s+/g, "")].join("|");
 async function saveTxns(list){
-const have = {}; S.txns.forEach(t => { const k = txKey(t); have[k] = (have[k] || 0) + 1; }); const seen = {}; const fresh = []; list.forEach(t => { const k = txKey(t); seen[k] = (seen[k] || 0) + 1; if(seen[k] > (have[k] || 0)) fresh.push(t); });
+  const pool = {}; S.txns.forEach(t => { const k = txKey(t); (pool[k] = pool[k] || []).push(t.id); });
+  const ids = [], fresh = [];
+  list.forEach(t => { const k = txKey(t); if(pool[k] && pool[k].length) ids.push(pool[k].shift()); else { const ref = db.collection("ex_txns").doc(); ids.push(ref.id); fresh.push([ref, t]); } });
   for(let i = 0; i < fresh.length; i += 400){
-    const batch = db.batch(); fresh.slice(i, i + 400).forEach(t => batch.set(db.collection("ex_txns").doc(), { ...t, createdAt:iso(), createdBy:S.user.uid }));
+    const batch = db.batch(); fresh.slice(i, i + 400).forEach(([ref, t]) => batch.set(ref, { ...t, createdAt:iso(), createdBy:S.user.uid }));
     await batch.commit();
   }
-  return { added:fresh.length, skipped:list.length - fresh.length };
+  return { added:fresh.length, skipped:list.length - fresh.length, ids };
+}
+async function xlsxImages(file, sheetName){
+  const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  const rd = async p => { const f = zip.file(p); return f ? await f.async("string") : ""; };
+  const dp = new DOMParser(); const xml = s => dp.parseFromString(s, "application/xml");
+  const norm = t => t.replace(/^(\.\.\/)+/, "").replace(/^\/?(xl\/)?/, "");
+  const wb = xml(await rd("xl/workbook.xml")), wrel = xml(await rd("xl/_rels/workbook.xml.rels"));
+  const sh = [...wb.getElementsByTagName("sheet")].find(x => x.getAttribute("name") === sheetName); if(!sh) return [];
+  const rid = sh.getAttribute("r:id");
+  const rel = [...wrel.getElementsByTagName("Relationship")].find(x => x.getAttribute("Id") === rid); if(!rel) return [];
+  const sp = "xl/" + norm(rel.getAttribute("Target"));
+  const srels = xml(await rd(sp.replace("worksheets/", "worksheets/_rels/") + ".rels"));
+  const dr = [...srels.getElementsByTagName("Relationship")].find(x => /drawing$/.test(x.getAttribute("Type"))); if(!dr) return [];
+  const dpath = "xl/" + norm(dr.getAttribute("Target"));
+  const drel = xml(await rd(dpath.replace("drawings/", "drawings/_rels/") + ".rels"));
+  const dxml = xml(await rd(dpath)); const out = [];
+  for(const a of [...dxml.documentElement.children]){
+    const from = a.getElementsByTagName("xdr:from")[0], blip = a.getElementsByTagName("a:blip")[0]; if(!from || !blip) continue;
+    const row = Number(from.getElementsByTagName("xdr:row")[0].textContent);
+    const r2 = [...drel.getElementsByTagName("Relationship")].find(x => x.getAttribute("Id") === blip.getAttribute("r:embed")); if(!r2) continue;
+    const mp = "xl/" + norm(r2.getAttribute("Target"));
+    if(!/\.(jpe?g|png|gif|bmp|webp)$/i.test(mp) || !zip.file(mp)) continue;
+    const ext = mp.split(".").pop().toLowerCase();
+    out.push({ row, blob:new Blob([await zip.file(mp).async("uint8array")], { type:"image/" + (ext === "jpg" ? "jpeg" : ext) }) });
+  }
+  return out.sort((a, b) => a.row - b.row);
 }
 $("btnImpLedger").addEventListener("click", async () => {
   const f = $("impLedger").files[0], st = $("impStat"); if(!f){ st.className = "aistat err"; st.textContent = "엑셀 파일을 선택해 주세요."; return; }
@@ -650,19 +696,38 @@ $("btnImpLedger").addEventListener("click", async () => {
 });
 $("btnImpCard").addEventListener("click", async () => {
   const f = $("impCard").files[0], st = $("impStat"); if(!f){ st.className = "aistat err"; st.textContent = "엑셀 파일을 선택해 주세요."; return; }
+  st.className = "aistat"; st.innerHTML = `<span class="spin"></span>읽는 중…`;
   try{
     const wb = await readWb(f); const name = wb.SheetNames.find(n => n.startsWith("개인카드")) || wb.SheetNames[0]; const rows = sheetRows(wb.Sheets[name]);
     let person = $("impCardPerson").value; const nameRow = rows.find(r => r && r.some(c => typeof c === "string" && /성\s*명/.test(c)));
     if(nameRow){ const v = nameRow.find(c => typeof c === "string" && !/성\s*명/.test(c) && c.trim()); if(v){ const nm = v.replace(/\(인\)|\s/g, ""); if(S.persons.some(p => p.name === nm)) person = nm; } }
-    let sec = 0; const list = [];
+    let sec = 0, sheetTotal = 0; const list = [], secs = [];
     rows.forEach(r => { if(!r) return; if(r[0] === "NO"){ sec++; return; }
+      if(typeof r[0] === "string" && r[0].replace(/\s/g, "").startsWith("합계")){ const nums = r.filter(c => typeof c === "number"); if(nums.length) sheetTotal = nums[nums.length - 1]; return; }
       if(typeof r[0] !== "number" || !sec) return; const d = serialToDate(r[1]), a = Number(r[9]); if(!d || !a) return;
       const t = { date:d, person, amount:a, merchant:String(r[2] || "").trim(), bizNo:String(r[3] || "").replace(/\D/g, ""), src:"card-import" };
       if(sec === 1){ t.from = String(r[4] || ""); t.to = String(r[7] || ""); t.km = Number(r[8]) || 0; t.desc = String(r[10] || "").trim() || `자차유류비(${t.from}→${t.to})`; t.merchant = ""; }
       else t.desc = String(r[10] || "").trim() || (sec === 2 ? "톨비" : "기타");
-      list.push(t); });
+      list.push(t); secs.push(sec); });
     if(!list.length){ st.className = "aistat err"; st.textContent = "가져올 내역을 찾지 못했습니다."; return; }
-    const res = await saveTxns(list); st.className = "aistat ok"; st.textContent = `${person} ${list.length}건 중 ${res.added}건 추가 (중복 ${res.skipped}건 제외). 합계 ${won(list.reduce((s, t) => s + t.amount, 0))}원`;
+    const res = await saveTxns(list); const sum = list.reduce((s, t) => s + t.amount, 0);
+    let msg = `${person} ${list.length}건 반영 (신규 ${res.added}건, 기존 ${res.skipped}건) · 엑셀 합계 ${won(sum)}원`;
+    let ok = true; if(sheetTotal){ if(sheetTotal === sum) msg += " · 명세서 합계와 일치"; else { ok = false; msg += ` · ⚠ 명세서 합계 ${won(sheetTotal)}원과 다릅니다`; } }
+    if(wb.SheetNames.includes("영수증")){
+      st.innerHTML = `<span class="spin"></span>영수증 사진을 연결하는 중…`;
+      try{
+        const caps = []; sheetRows(wb.Sheets["영수증"]).forEach((r, i) => { if(!r) return; const n = r.find(c => typeof c === "number" && Number.isInteger(c) && c > 0 && c < 1000), s = r.find(c => typeof c === "string" && c.trim()); if(n != null && s) caps.push({ row:i, n, text:s.trim() }); });
+        const imgs = await xlsxImages(f, "영수증"); const by = {};
+        imgs.forEach(im => { const c = caps.find(x => x.row >= im.row); if(c) (by[c.n] = by[c.n] || []).push(im); });
+        const sec3 = list.map((t, i) => i).filter(i => secs[i] === 3); let linked = 0;
+        for(const n of Object.keys(by)){ const idx = sec3[Number(n) - 1]; if(idx == null) continue;
+          const urls = []; for(const im of by[n]){ const u = URL.createObjectURL(im.blob); try{ urls.push(toJpeg(await loadImg(im.blob), 1100, .7)); }finally{ URL.revokeObjectURL(u); } }
+          const id = res.ids[idx]; await db.collection("ex_imgs").doc(id).set({ data:urls[0], extra:urls.slice(1), createdAt:iso() });
+          await db.collection("ex_txns").doc(id).set({ hasImg:true }, { merge:true }); linked++; }
+        msg += ` · 영수증 사진 ${imgs.length}장을 ${linked}건에 연결`;
+      }catch(e){ console.warn(e); msg += " · 영수증 사진은 연결하지 못했습니다(" + e.message + ")"; }
+    }
+    st.className = "aistat " + (ok ? "ok" : "err"); st.textContent = msg;
   }catch(e){ console.warn(e); st.className = "aistat err"; st.textContent = "가져오지 못했습니다: " + e.message; }
 });
 
