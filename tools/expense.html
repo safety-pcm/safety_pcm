@@ -183,12 +183,17 @@
     </div>
   </div>
   <div class="panel noprint" id="tripPanel">
+    <div class="row"><b>차량운행자료 (내비 운행기록 캡처 → ①유류비 자동 등록)</b></div>
     <div class="row">
-      <b>차량운행자료 (내비 운행기록 캡처)</b>
       <label class="f">운행일<input type="date" id="tripDate"></label>
-      <label class="f">캡처 사진 (여러 장 가능)<input type="file" id="tripFile" accept="image/*" multiple></label>
-      <button class="btn" id="btnTripAdd">추가</button><span class="hint" id="tripStat">선택한 연·월·카드 사용자의 운행자료입니다. 인쇄·엑셀 내보내기 때 명세서 바로 뒤에 들어갑니다.</span>
+      <label class="f">캡처 사진 (편도 1장씩)<input type="file" id="tripFile" accept="image/*"></label>
+      <label class="f">출발지<input id="tripFrom" value="회사" autocomplete="off" style="width:110px"></label>
+      <label class="f">도착지<input id="tripTo" autocomplete="off" placeholder="예: 경부고속철도현장" style="width:160px"></label>
+      <label class="f">주행(km)<input id="tripKm" type="number" style="width:80px"></label>
+      <label class="f">유류비(원)<input id="tripAmt" type="number" style="width:110px"></label>
+      <button class="btn" id="btnTripAdd">추가</button>
     </div>
+    <div class="row"><span class="hint" id="tripStat">사진을 고르면 거리·연료비를 읽어 채워 줍니다. 추가하면 ①유류비 내역이 함께 만들어지고, 인쇄·엑셀에 운행자료가 붙습니다. 왕복은 한 장씩 따로 추가하세요.</span></div>
     <div class="row" id="tripList" style="gap:10px;flex-wrap:wrap;margin-top:8px"></div>
   </div>
   <div class="panel" id="stmtPanel"><div id="stmt"></div></div>
@@ -516,20 +521,36 @@ async function renderTrips(reload){
   const y = Number($("stYear").value) || S.year, m = Number($("stMonth").value), pre = y + "-" + pad2(m), d = $("tripDate");
   if(!d.value || !d.value.startsWith(pre)) d.value = pre + "-01";
   const tp = tripSel();
-  $("tripList").innerHTML = tp.length ? tp.map((x, i) => '<div style="border:1px solid #ccd;border-radius:6px;padding:6px;width:220px"><div style="font-size:12px;margin-bottom:4px">NO.' + (i + 1) + " · " + esc(x.date) + ' <button class="btn" data-tdel="' + x.id + '" style="float:right;padding:0 6px">삭제</button></div><img src="' + x.data + '" style="width:100%"></div>').join("") : '<span class="hint">이 달에 등록된 운행자료가 없습니다.</span>';
+  $("tripList").innerHTML = tp.length ? tp.map((x, i) => '<div style="border:1px solid #ccd;border-radius:6px;padding:6px;width:220px"><div style="font-size:12px;margin-bottom:4px">NO.' + (i + 1) + " · " + esc(x.date) + ' <button class="btn" data-tdel="' + x.id + '" style="float:right;padding:0 6px">삭제</button></div>' + (x.from ? '<div style="font-size:12px;margin-bottom:4px">' + esc(x.from) + "→" + esc(x.to) + " · " + won(x.amount) + "원" + (x.km ? " · " + x.km + "km" : "") + "</div>" : "") + '<img src="' + x.data + '" style="width:100%"></div>').join("") : '<span class="hint">이 달에 등록된 운행자료가 없습니다.</span>';
 }
 ["stYear", "stMonth", "stPerson"].forEach(id => $(id).addEventListener("change", () => renderTrips()));
 document.querySelector('[data-t="st"]').addEventListener("click", () => renderTrips(true));
-$("btnTripAdd").addEventListener("click", async () => {
-  const st = $("tripStat"), files = [...$("tripFile").files], date = $("tripDate").value, pn = $("stPerson").value;
-  if(!files.length || !date){ st.textContent = "운행일과 사진을 선택해 주세요."; return; }
-  st.textContent = "저장 중…";
-  try{ for(const f of files){ const data = toJpeg(await loadImg(f), 1100, .8); await db.collection("ex_config").doc().set({ kind:"trip", person:pn, date, data, createdAt:iso(), createdBy:S.user.uid }); }
-    $("tripFile").value = ""; st.textContent = files.length + "장을 추가했습니다."; await renderTrips(true); }
-  catch(e){ console.warn(e); st.textContent = "저장하지 못했습니다: " + e.message; }
+$("tripFile").addEventListener("change", async () => {
+  const f = $("tripFile").files[0], st = $("tripStat"); if(!f) return;
+  const key = S.aiKey || S.lgKey; if(!key){ st.textContent = "AI 키가 없어 금액을 직접 입력해 주세요."; return; }
+  st.innerHTML = '<span class="spin"></span>캡처에서 거리·연료비를 읽는 중…';
+  try{ const r = (await aiTrip(key, toJpeg(await loadImg(f), 1400, .85)))[0] || {};
+    if(Number(r.km)) $("tripKm").value = Math.round(Number(r.km)); if(Number(r.fuel)) $("tripAmt").value = Number(r.fuel);
+    st.textContent = Number(r.fuel) ? "연료비를 읽었습니다. 출발·도착지와 금액을 확인하고 '추가'를 누르세요." : "연료비를 읽지 못했습니다. 금액을 직접 입력해 주세요.";
+  }catch(e){ console.warn(e); st.textContent = "자동으로 읽지 못했습니다(" + e.message + "). 금액을 직접 입력해 주세요."; }
 });
-$("tripList").addEventListener("click", async e => { const id = e.target.dataset && e.target.dataset.tdel; if(!id || !confirm("이 운행자료를 삭제할까요?")) return;
-  try{ await db.collection("ex_config").doc(id).delete(); await renderTrips(true); }catch(err){ console.warn(err); $("tripStat").textContent = "삭제하지 못했습니다."; } });
+$("btnTripAdd").addEventListener("click", async () => {
+  const st = $("tripStat"), f = $("tripFile").files[0], date = $("tripDate").value, pn = $("stPerson").value;
+  const from = $("tripFrom").value.trim(), to = $("tripTo").value.trim(), km = Number($("tripKm").value) || 0, amt = Number($("tripAmt").value) || 0;
+  if(!f || !date){ st.textContent = "운행일과 캡처 사진을 선택해 주세요."; return; }
+  if(!amt){ st.textContent = "유류비(연료비) 금액을 입력해 주세요."; return; }
+  if(!from || !to){ st.textContent = "출발지와 도착지를 입력해 주세요."; return; }
+  st.textContent = "저장 중…";
+  try{ const data = toJpeg(await loadImg(f), 1100, .8);
+    const tref = db.collection("ex_config").doc(), xref = db.collection("ex_txns").doc(), b = db.batch();
+    b.set(tref, { kind:"trip", person:pn, date, data, from, to, km, amount:amt, txId:xref.id, createdAt:iso(), createdBy:S.user.uid });
+    b.set(xref, { date, person:pn, amount:amt, merchant:"", bizNo:"", from, to, km, desc:"자차유류비(" + from + "→" + to + ")", src:"trip", tripId:tref.id, createdAt:iso(), createdBy:S.user.uid });
+    await b.commit();
+    $("tripFile").value = ""; $("tripAmt").value = ""; $("tripKm").value = ""; st.textContent = "①유류비에 " + won(amt) + "원을 등록했습니다."; await renderTrips(true);
+  }catch(e){ console.warn(e); st.textContent = "저장하지 못했습니다: " + e.message; }
+});
+$("tripList").addEventListener("click", async e => { const id = e.target.dataset && e.target.dataset.tdel; if(!id || !confirm("이 운행자료와 연결된 유류비 내역을 함께 삭제할까요?")) return;
+  try{ const tr = TRIPS.find(x => x.id === id), b = db.batch(); b.delete(db.collection("ex_config").doc(id)); if(tr && tr.txId) b.delete(db.collection("ex_txns").doc(tr.txId)); await b.commit(); await renderTrips(true); }catch(err){ console.warn(err); $("tripStat").textContent = "삭제하지 못했습니다."; } });
 async function mergeImgs(srcs){
   const ims = await Promise.all(srcs.map(s => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = s; })));
   const w = Math.max(...ims.map(i => i.naturalWidth)); let h = 0;
@@ -698,6 +719,22 @@ const PROMPT = `이 사진은 한국의 영수증(카드전표, 승차권, 숙�
 형식입니다. 금액은 실제 결제(승인) 합계이며 쉼표 없이 숫자만 쓰세요. 읽을 수 없는 값은 추측하지 말고 비워 두세요.`;
 async function aiRead(key, dataUrl){
   const parts = [{ text:PROMPT }, { inline_data:{ mime_type:"image/jpeg", data:dataUrl.split(",")[1] } }];
+  const cand = S.aiModel ? [S.aiModel] : (await listModels(key)).slice(0, 4);
+  let last;
+  for(const m of cand){
+    try{
+      const r = await fetch(`${GEM}/models/${m}:generateContent`, { method:"POST", headers:{ "x-goog-api-key":key, "Content-Type":"application/json" },
+        body:JSON.stringify({ contents:[{ parts }], generationConfig:{ responseMimeType:"application/json", temperature:0 } }) });
+      if(!r.ok){ last = await apiError(r); if(r.status === 429 || r.status >= 500 || r.status === 404) continue; throw last; }
+      const j = await r.json(); const txt = (((j.candidates || [])[0] || {}).content || {}).parts; const s = (txt || []).map(p => p.text || "").join("");
+      const arr = JSON.parse(s.replace(/^```json|```$/g, "").trim()); return Array.isArray(arr) ? arr : [arr];
+    }catch(e){ last = e; if(!/한도|혼잡|404/.test(e.message || "")) throw e; }
+  }
+  throw last || new Error("AI 호출 실패");
+}
+async function aiTrip(key, dataUrl){
+  const P = '이 이미지는 내비게이션 경로 검색 결과 캡처입니다. 다음 형식의 JSON 객체 하나만 출력하세요: {"km":총 거리(숫자, km 단위),"fuel":연료비(정수, 원),"toll":통행료(정수, 원),"taxi":택시비(정수, 원)}. 쉼표 없이 숫자만 쓰고, 읽을 수 없는 값은 0으로 쓰세요.';
+  const parts = [{ text:P }, { inline_data:{ mime_type:"image/jpeg", data:dataUrl.split(",")[1] } }];
   const cand = S.aiModel ? [S.aiModel] : (await listModels(key)).slice(0, 4);
   let last;
   for(const m of cand){
