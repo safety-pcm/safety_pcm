@@ -121,7 +121,7 @@
     <h2>영수증 사진 올리기 (AI가 일자·상호·금액을 읽어 줍니다)</h2>
     <div class="row">
       <label class="f">카드 사용자<select id="rcPerson"></select></label>
-      <label class="f">용도·장소 (예: 서울 본점 출장)<input id="rcPurpose" style="width:240px" placeholder="서울 본점 출장"></label>
+      <label class="f">용도·장소 (예: 서울 본점 출장)<input id="rcPurpose" name="rc_purpose_x" autocomplete="off" style="width:240px" placeholder="서울 본점 출장"></label>
       <label class="f">영수증 사진<input type="file" id="rcFile" accept="image/*" multiple></label>
       <button class="btn" id="btnRead">영수증 읽기</button>
     </div>
@@ -205,8 +205,8 @@
   </div>
   <div class="panel">
     <h2>AI(Gemini) 키</h2>
-    <div class="row"><label class="f">Gemini API 키 (비워두면 법률자문 미팅일지에 등록한 키를 사용)<input id="cKey" type="password" style="width:340px" autocomplete="off"></label>
-      <label class="f">모델<input id="cModel" placeholder="자동 선택" style="width:200px"></label></div>
+    <div class="row"><label class="f">Gemini API 키 (비워두면 법률자문 미팅일지에 등록한 키를 사용)<input id="cKey" name="gem_key_x" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:340px;-webkit-text-security:disc"></label>
+      <label class="f">모델<input id="cModel" name="gem_model_x" autocomplete="off" placeholder="자동 선택" style="width:200px"></label></div>
   </div>
   <div class="panel">
     <h2>사용자·카드 정보 <span class="hint">(한 줄에 하나: 이름 | 부서 | 직책 | 카드번호)</span></h2>
