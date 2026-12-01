@@ -630,14 +630,14 @@ $("btnXlsx").addEventListener("click", async () => {
       ts.mergeCells("A1:S1"); const th = ts.getCell("A1"); th.value = "차량운행자료"; th.font = { name:FN, size:18 }; th.alignment = { horizontal:"center", vertical:"middle" }; ts.getRow(1).height = 42.8;
       for(let i = 0; i < tp.length; i++){
         const x = tp[i], ir = 2 + Math.floor(i / 2) * 2, cr = ir + 1, c0 = i % 2 ? 11 : 1;
-        ts.getRow(ir).height = 180; ts.getRow(cr).height = 20.1;
+        ts.getRow(ir).height = 180; ts.getRow(cr).height = 20.1; const box = { left:thin, right:thin, top:thin, bottom:thin }; ts.mergeCells(ir, c0, ir, c0 + 8); for(let q = c0; q <= c0 + 8; q++) ts.getCell(ir, q).border = box;
         const dim = await new Promise(res => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.src = x.data; });
         const s2 = Math.min(330 / dim[0], 225 / dim[1]);
         const id = wb.addImage({ base64:x.data, extension:"jpeg" });
         ts.addImage(id, { tl:{ col:c0 - 1 + .12, row:ir - 1 + .05 }, ext:{ width:dim[0] * s2, height:dim[1] * s2 }, editAs:"oneCell" });
         const cell = (c, v) => { const q = ts.getCell(cr, c); q.value = v; q.font = { name:FN, size:11 }; q.alignment = { horizontal:"center", vertical:"middle" }; return q; };
         cell(c0, "NO."); cell(c0 + 1, i + 1); ts.mergeCells(cr, c0 + 2, cr, c0 + 3); cell(c0 + 2, "날짜"); ts.mergeCells(cr, c0 + 4, cr, c0 + 8);
-        const dp = x.date.split("-").map(Number); cell(c0 + 4, new Date(Date.UTC(dp[0], dp[1] - 1, dp[2]))).numFmt = 'yyyy"-"mm"-"dd';
+        const dp = x.date.split("-").map(Number); cell(c0 + 4, new Date(Date.UTC(dp[0], dp[1] - 1, dp[2]))).numFmt = 'yyyy"년" m"월" d"일"'; for(let q = c0; q <= c0 + 8; q++) ts.getCell(cr, q).border = box;
       }
       ts.pageSetup = { paperSize:9, orientation:"portrait", fitToPage:true, fitToWidth:1, fitToHeight:0, horizontalCentered:true, printArea:"A1:S" + (1 + Math.ceil(tp.length / 2) * 2) };
     }
@@ -678,9 +678,9 @@ $("btnPrint").addEventListener("click", async () => {
     const arr = [d.data].concat(d.extra || []); const one = arr.length > 1 ? await mergeImgs(arr) : arr[0]; const kk = one.length + ":" + one.slice(-80); if(pseen[kk]) continue; pseen[kk] = 1; k++; pages += '<div class="rc"><div class="rh"></div><img src="' + one + '"></div>'; }
   if(!window.__tripsLoaded) await loadTrips();
   { const tp = tripSel(); let tripHtml = "";
-    for(let i = 0; i < tp.length; i += 8){ tripHtml += '<div class="rc tp"><div class="th">차량운행자료</div><div class="tg">' + tp.slice(i, i + 8).map((x, j) => '<div class="tc"><img src="' + x.data + '"><div class="tcap">NO. ' + (i + j + 1) + ' &nbsp;&nbsp; 날짜 ' + esc(x.date) + '</div></div>').join("") + '</div></div>'; }
+    for(let i = 0; i < tp.length; i += 8){ tripHtml += '<div class="rc tp"><div class="th">차량운행자료</div><div class="tg">' + tp.slice(i, i + 8).map((x, j) => '<div class="tc"><div class="tci"><img src="' + x.data + '"></div><table class="tcap"><tr><td style="width:13%">NO.</td><td style="width:11%">' + (i + j + 1) + '</td><td style="width:15%">날짜</td><td>' + (p => p[0] + "년 " + Number(p[1]) + "월 " + Number(p[2]) + "일")(String(x.date).split("-")) + '</td></tr></table></div>').join("") + '</div></div>'; }
     pages = tripHtml + pages; }
-  const css = 'body{font:12px/1.5 "Malgun Gothic",sans-serif;color:#000;margin:0}.st{padding:12mm}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border:1px solid #000;padding:3px 5px}th{background:#eee}.nb td{border:0}.rc{page-break-before:always;padding:12mm;text-align:center}.rh{height:16mm}.rc img{max-width:100%;max-height:240mm;object-fit:contain}.tp{text-align:left}.th{font-size:18px;text-align:center;margin-bottom:6mm}.tg{display:grid;grid-template-columns:1fr 1fr;gap:6mm 8mm}.tc{break-inside:avoid}.tc img{width:100%;max-height:none}.tcap{text-align:center;border:1px solid #000;padding:2px;margin-top:2px}@page{size:A4;margin:0}';
+  const css = 'body{font:12px/1.5 "Malgun Gothic",sans-serif;color:#000;margin:0}.st{padding:12mm}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border:1px solid #000;padding:3px 5px}th{background:#eee}.nb td{border:0}.rc{page-break-before:always;padding:12mm;text-align:center}.rh{height:16mm}.rc img{max-width:100%;max-height:240mm;object-fit:contain}.tp{text-align:left}.th{font-size:18px;text-align:center;margin-bottom:6mm}.tg{display:grid;grid-template-columns:1fr 1fr;gap:5mm 8mm}.tc{break-inside:avoid;border:1px solid #000}.tci{height:47mm;text-align:left;padding:1.5mm;border-bottom:1px solid #000}.tci img{width:auto;max-width:100%;max-height:44mm}.tcap{width:100%;border-collapse:collapse;text-align:center;font-size:11px;margin:0}.tcap td{border:1px solid #000;padding:2px}@page{size:A4;margin:0}';
   w.document.open(); w.document.write('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>개인카드사용명세서</title><style>' + css + '</style></head><body><div class="st">' + $("stmt").innerHTML + '</div>' + pages + '</body></html>'); w.document.close(); w.focus();
   setTimeout(() => w.print(), 700 + k * 200);
 });
