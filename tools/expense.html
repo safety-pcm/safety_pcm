@@ -465,6 +465,8 @@ function renderSt(){
   const secs = { 1:[], 2:[], 3:[] }; list.forEach(t => secs[secOf(t)].push(t));
   const sums = [1,2,3].map(k => secs[k].reduce((s, t) => s + (Number(t.amount) || 0), 0));
   const dd = d => d ? d.slice(2).replace(/-/g, ".") : "";
+  const rowGen = (t, i) => [i, dd(t.date), esc(t.merchant || ""), esc(t.bizNo || ""), `<div style="text-align:right">${won(t.amount)}</div>`, esc(t.desc)];
+  const fuel = (t, i) => [i, dd(t.date), esc(t.from || ""), esc(t.to || ""), t.km ? esc(t.km) : "", `<div style="text-align:right">${won(t.amount)}</div>`];
   const tbl = (cols, rows, subHtml) => `<table style="margin-bottom:8px"><tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr>${rows || `<tr><td colspan="${cols.length}" style="text-align:center">내역 없음</td></tr>`}${subHtml}</table>`;
   const r1 = secs[1].map((t, i) => `<tr>${fuel(t, i + 1).map(c => `<td>${c}</td>`).join("")}</tr>`).join("");
   const r2 = secs[2].map((t, i) => `<tr>${rowGen(t, i + 1).map(c => `<td>${c}</td>`).join("")}</tr>`).join("");
