@@ -182,6 +182,15 @@
       <span class="hint">거래내역에서 자동으로 ① 유류비 ② 통행료 ③ 기타경비로 나누어 작성됩니다. 카드번호·직책은 설정에서 입력하세요.</span>
     </div>
   </div>
+  <div class="panel noprint" id="tripPanel">
+    <div class="row">
+      <b>차량운행자료 (내비 운행기록 캡처)</b>
+      <label class="f">운행일<input type="date" id="tripDate"></label>
+      <label class="f">캡처 사진 (여러 장 가능)<input type="file" id="tripFile" accept="image/*" multiple></label>
+      <button class="btn" id="btnTripAdd">추가</button><span class="hint" id="tripStat">선택한 연·월·카드 사용자의 운행자료입니다. 인쇄·엑셀 내보내기 때 명세서 바로 뒤에 들어갑니다.</span>
+    </div>
+    <div class="row" id="tripList" style="gap:10px;flex-wrap:wrap;margin-top:8px"></div>
+  </div>
   <div class="panel" id="stmtPanel"><div id="stmt"></div></div>
 </section>
 
@@ -497,6 +506,30 @@ function renderSt(){
     </table>`;
 }
 ["stYear","stMonth","stPerson"].forEach(id => $(id).addEventListener("change", renderSt));
+let TRIPS = [];
+const pad2 = n => String(n).padStart(2, "0");
+async function loadTrips(){ try{ const q = await db.collection("ex_config").where("kind", "==", "trip").get(); TRIPS = q.docs.map(d => ({ id:d.id, ...d.data() })); window.__tripsLoaded = true; }catch(e){ console.warn(e); TRIPS = []; } }
+function tripSel(){ const y = Number($("stYear").value) || S.year, m = Number($("stMonth").value), pn = $("stPerson").value; const pre = y + "-" + pad2(m);
+  return TRIPS.filter(x => x.person === pn && String(x.date || "").startsWith(pre)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.createdAt < b.createdAt ? -1 : 1))); }
+async function renderTrips(reload){
+  if(reload || !window.__tripsLoaded) await loadTrips();
+  const y = Number($("stYear").value) || S.year, m = Number($("stMonth").value), pre = y + "-" + pad2(m), d = $("tripDate");
+  if(!d.value || !d.value.startsWith(pre)) d.value = pre + "-01";
+  const tp = tripSel();
+  $("tripList").innerHTML = tp.length ? tp.map((x, i) => '<div style="border:1px solid #ccd;border-radius:6px;padding:6px;width:220px"><div style="font-size:12px;margin-bottom:4px">NO.' + (i + 1) + " · " + esc(x.date) + ' <button class="btn" data-tdel="' + x.id + '" style="float:right;padding:0 6px">삭제</button></div><img src="' + x.data + '" style="width:100%"></div>').join("") : '<span class="hint">이 달에 등록된 운행자료가 없습니다.</span>';
+}
+["stYear", "stMonth", "stPerson"].forEach(id => $(id).addEventListener("change", () => renderTrips()));
+document.querySelector('[data-t="st"]').addEventListener("click", () => renderTrips(true));
+$("btnTripAdd").addEventListener("click", async () => {
+  const st = $("tripStat"), files = [...$("tripFile").files], date = $("tripDate").value, pn = $("stPerson").value;
+  if(!files.length || !date){ st.textContent = "운행일과 사진을 선택해 주세요."; return; }
+  st.textContent = "저장 중…";
+  try{ for(const f of files){ const data = toJpeg(await loadImg(f), 1100, .8); await db.collection("ex_config").doc().set({ kind:"trip", person:pn, date, data, createdAt:iso(), createdBy:S.user.uid }); }
+    $("tripFile").value = ""; st.textContent = files.length + "장을 추가했습니다."; await renderTrips(true); }
+  catch(e){ console.warn(e); st.textContent = "저장하지 못했습니다: " + e.message; }
+});
+$("tripList").addEventListener("click", async e => { const id = e.target.dataset && e.target.dataset.tdel; if(!id || !confirm("이 운행자료를 삭제할까요?")) return;
+  try{ await db.collection("ex_config").doc(id).delete(); await renderTrips(true); }catch(err){ console.warn(err); $("tripStat").textContent = "삭제하지 못했습니다."; } });
 async function mergeImgs(srcs){
   const ims = await Promise.all(srcs.map(s => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = s; })));
   const w = Math.max(...ims.map(i => i.naturalWidth)); let h = 0;
@@ -569,6 +602,24 @@ $("btnXlsx").addEventListener("click", async () => {
     put(r, 3, "성      명 : ", { size:11, h:"right" }); put(r, 4, pn.split("").join(" ") + " (인)", { size:11 });
     for(let q = tr + 1; q <= r; q++) if(!ws.getRow(q).height) ws.getRow(q).height = 19.5;
     ws.pageSetup = { paperSize:9, orientation:"portrait", fitToPage:true, fitToWidth:1, fitToHeight:0, horizontalCentered:true, margins:{ left:.63, right:.63, top:.75, bottom:.75, header:.3, footer:.3 }, printArea:"A1:L" + r };
+    if(!window.__tripsLoaded) await loadTrips();
+    const tp = tripSel();
+    if(tp.length){
+      const ts = wb.addWorksheet("차량운행자료", { views:[{ showGridLines:false }] }); ts.getColumn(1).width = 4.6;
+      ts.mergeCells("A1:S1"); const th = ts.getCell("A1"); th.value = "차량운행자료"; th.font = { name:FN, size:18 }; th.alignment = { horizontal:"center", vertical:"middle" }; ts.getRow(1).height = 42.8;
+      for(let i = 0; i < tp.length; i++){
+        const x = tp[i], ir = 2 + Math.floor(i / 2) * 2, cr = ir + 1, c0 = i % 2 ? 11 : 1;
+        ts.getRow(ir).height = 180; ts.getRow(cr).height = 20.1;
+        const dim = await new Promise(res => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.src = x.data; });
+        const s2 = Math.min(330 / dim[0], 225 / dim[1]);
+        const id = wb.addImage({ base64:x.data, extension:"jpeg" });
+        ts.addImage(id, { tl:{ col:c0 - 1 + .12, row:ir - 1 + .05 }, ext:{ width:dim[0] * s2, height:dim[1] * s2 }, editAs:"oneCell" });
+        const cell = (c, v) => { const q = ts.getCell(cr, c); q.value = v; q.font = { name:FN, size:11 }; q.alignment = { horizontal:"center", vertical:"middle" }; return q; };
+        cell(c0, "NO."); cell(c0 + 1, i + 1); ts.mergeCells(cr, c0 + 2, cr, c0 + 3); cell(c0 + 2, "날짜"); ts.mergeCells(cr, c0 + 4, cr, c0 + 8);
+        const dp = x.date.split("-").map(Number); cell(c0 + 4, new Date(Date.UTC(dp[0], dp[1] - 1, dp[2]))).numFmt = 'yyyy"-"mm"-"dd';
+      }
+      ts.pageSetup = { paperSize:9, orientation:"portrait", fitToPage:true, fitToWidth:1, fitToHeight:0, horizontalCentered:true, printArea:"A1:S" + (1 + Math.ceil(tp.length / 2) * 2) };
+    }
     const rc = await stReceipts(list);
     if(rc.length){
       const rs = wb.addWorksheet("영수증", { views:[{ showGridLines:false }] });
@@ -604,7 +655,11 @@ $("btnPrint").addEventListener("click", async () => {
     try{ d = (await db.collection("ex_imgs").doc(t.id).get()).data(); }catch(e){}
     if(!d) continue;
     const arr = [d.data].concat(d.extra || []); const one = arr.length > 1 ? await mergeImgs(arr) : arr[0]; k++; pages += '<div class="rc"><div class="rh"></div><img src="' + one + '"></div>'; }
-  const css = 'body{font:12px/1.5 "Malgun Gothic",sans-serif;color:#000;margin:0}.st{padding:12mm}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border:1px solid #000;padding:3px 5px}th{background:#eee}.nb td{border:0}.rc{page-break-before:always;padding:12mm;text-align:center}.rh{height:16mm}.rc img{max-width:100%;max-height:240mm;object-fit:contain}@page{size:A4;margin:0}';
+  if(!window.__tripsLoaded) await loadTrips();
+  { const tp = tripSel(); let tripHtml = "";
+    for(let i = 0; i < tp.length; i += 8){ tripHtml += '<div class="rc tp"><div class="th">차량운행자료</div><div class="tg">' + tp.slice(i, i + 8).map((x, j) => '<div class="tc"><img src="' + x.data + '"><div class="tcap">NO. ' + (i + j + 1) + ' &nbsp;&nbsp; 날짜 ' + esc(x.date) + '</div></div>').join("") + '</div></div>'; }
+    pages = tripHtml + pages; }
+  const css = 'body{font:12px/1.5 "Malgun Gothic",sans-serif;color:#000;margin:0}.st{padding:12mm}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border:1px solid #000;padding:3px 5px}th{background:#eee}.nb td{border:0}.rc{page-break-before:always;padding:12mm;text-align:center}.rh{height:16mm}.rc img{max-width:100%;max-height:240mm;object-fit:contain}.tp{text-align:left}.th{font-size:18px;text-align:center;margin-bottom:6mm}.tg{display:grid;grid-template-columns:1fr 1fr;gap:6mm 8mm}.tc{break-inside:avoid}.tc img{width:100%;max-height:none}.tcap{text-align:center;border:1px solid #000;padding:2px;margin-top:2px}@page{size:A4;margin:0}';
   w.document.open(); w.document.write('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>개인카드사용명세서</title><style>' + css + '</style></head><body><div class="st">' + $("stmt").innerHTML + '</div>' + pages + '</body></html>'); w.document.close(); w.focus();
   setTimeout(() => w.print(), 700 + k * 200);
 });
