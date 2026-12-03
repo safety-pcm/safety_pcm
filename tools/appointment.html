@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>안전보건관계자 선임 현황 대장</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "ap";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   안전보건관계자 선임 현황 대장  (도구 키: ap)
+   - 현장 서류 캐비넷 5-2 (총괄책임자 지정서·관리책임자 선임서·안전/보건관리자 선임서·관리감독자 지정서·조정자)
+     및 본사 캐비넷 5-2-2 「현장별 선임 현황 대장」
+   - 저장 컬렉션: ap_records  (선임·해임 1건 = 문서 1개)
+   - 안전관리자·보건관리자는 선임일로부터 14일 이내 지방고용노동관서 보고가 필요하므로 보고 기한을 계산해 표시합니다.
+   ========================================================================= */
+FL.start({
+  key: "ap", title: "안전보건관계자 선임 현황 대장",
+  tabs: [["l", "현황"], ["w", "선임·해임 등록"]],
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc, COL = "ap_records";
+    /* [역할, 필수여부(true=필수 / false=해당 시), 보고대상] */
+    const ROLES = [
+      ["안전보건총괄책임자", true, false], ["안전보건관리책임자", true, false],
+      ["안전관리자", true, true], ["보건관리자", false, true],
+      ["관리감독자", true, false], ["안전보건조정자", false, false], ["기타", false, false]
+    ];
+    const RN = ROLES.map(r => r[0]), REPORT = r => (ROLES.find(x => x[0] === r) || [])[2];
+    const ORG = ["원청(본사·현장)", "협력업체", "발주처", "기타"];
+    const blank = () => ({ site: FL.siteList[0] || "", role: RN[0], name: "", org: ORG[0], dept: "", appointDate: FL.today(),
+      dismissDate: "", cert: "", reportDate: "", scope: "", note: "" });
+    let F = blank(), editId = null, recs = [], lastSite = "";
+    const isActive = r => !r.dismissDate || r.dismissDate > FL.today();
+    const due = r => REPORT(r.role) && r.appointDate ? FL.addDays(r.appointDate, 14) : "";
+    const overdue = r => { const d = due(r); return !!d && !r.reportDate && FL.today() > d && isActive(r); };
+    const pending = r => { const d = due(r); return !!d && !r.reportDate && FL.today() <= d && isActive(r); };
+
+    /* ---------- 등록 화면 ---------- */
+    function renderForm(){
+      const ro = !ctx.canWrite();
+      const rep = REPORT(F.role);
+      $("v-w").innerHTML = `<div class="card"><h2>${editId ? "선임·해임 내용 수정" : "선임·해임 등록"}</h2>
+        <div class="row2"><div><label>현장</label>${FL.sel("site", F.site, FL.siteList, false, ro)}</div><div><label>구분(직책)</label>${FL.sel("role", F.role, RN, false, ro)}</div></div>
+        <div class="row2"><div><label>성명</label>${FL.inp("name", F.name, {ro})}</div><div><label>소속</label>${FL.sel("org", F.org, ORG, false, ro)}</div></div>
+        <div class="row2"><div><label>직위·부서(협력업체명 등)</label>${FL.inp("dept", F.dept, {ph:"예: 대라수건설 / 철근콘크리트 협력업체", ro})}</div><div><label>자격·교육 이수</label>${FL.inp("cert", F.cert, {ph:"예: 건설안전기사, 신규교육 이수", ro})}</div></div>
+        <div class="row2"><div><label>선임(지정)일</label>${FL.inp("appointDate", F.appointDate, {type:"date", ro})}</div><div><label>해임·교체일 (재직 중이면 비움)</label>${FL.inp("dismissDate", F.dismissDate, {type:"date", ro})}</div></div>
+        ${rep ? `<div class="row2"><div><label>고용노동관서 보고일 (선임 후 14일 이내)</label>${FL.inp("reportDate", F.reportDate, {type:"date", ro})}</div><div><label>보고 기한</label><input readonly value="${esc(due(F) || "")}"></div></div>` : ""}
+        <label>담당 업무·관리 범위</label>${FL.inp("scope", F.scope, {ph:"예: 지하 1~3층 골조공사 관리감독", ro})}
+        <label>비고</label>${FL.ta("note", F.note, "교체 사유, 선임서 보관 위치 등", ro)}
+        ${ro ? "" : `<button class="primary wr" id="btnSave" type="button">${editId ? "수정 저장" : "등록"}</button>
+        <div class="btns"><button class="sbtn wr" type="button" data-act="new">새로 입력</button></div>`}
+        <div class="hint">직책이 바뀌면 기존 사람의 해임·교체일을 입력하고, 새 담당자를 별도로 등록하세요. 이력이 대장에 그대로 남습니다.</div>
+      </div>`;
+    }
+    FL.bind($("v-w"), () => F, k => { if(k === "role" || k === "appointDate") renderForm(); });
+    $("v-w").addEventListener("click", e => {
+      if(e.target.id === "btnSave") return save();
+      const b = e.target.closest("[data-act]"); if(!b) return;
+      if(b.dataset.act === "new"){ const s = F.site; F = blank(); F.site = s; editId = null; renderForm(); }
+    });
+    async function save(){
+      if(!ctx.canWrite()) return;
+      if(!F.site){ alert("현장을 선택해 주세요."); return; }
+      if(!F.name.trim()){ alert("성명을 입력해 주세요."); return; }
+      if(!F.appointDate){ alert("선임(지정)일을 입력해 주세요."); return; }
+      if(F.dismissDate && F.dismissDate < F.appointDate){ alert("해임·교체일이 선임일보다 빠릅니다."); return; }
+      const btn = $("btnSave"); btn.disabled = true; btn.textContent = "저장 중…";
+      try{
+        const data = { ...FL.clone(F), name: F.name.trim(), updatedAt: FL.iso(), updatedByName: ctx.name };
+        if(editId){ await db.collection(COL).doc(editId).set(data, { merge: true }); }
+        else { data.createdAt = FL.iso(); data.createdByName = ctx.name; await db.collection(COL).add(data); }
+        lastSite = F.site; const s = F.site; F = blank(); F.site = s; editId = null; FL.banner(""); renderForm(); FL.show("l"); renderList();
+        alert("저장했습니다.");
+      }catch(e){ FL.onErr(e); alert("저장하지 못했습니다. 잠시 후 다시 시도해 주세요."); btn.disabled = false; btn.textContent = editId ? "수정 저장" : "등록"; }
+    }
+    function edit(id){
+      const r = recs.find(x => x.id === id); if(!r) return;
+      const { id: _i, createdAt, createdByName, updatedAt, updatedByName, ...rest } = r;
+      F = Object.assign(blank(), FL.clone(rest)); editId = id; renderForm(); FL.show("w");
+    }
+
+    /* ---------- 현황 ---------- */
+    const fmt = d => d ? esc(d) : "-";
+    function siteRecs(site){ return recs.filter(r => r.site === site); }
+    function renderList(){
+      const host = $("v-l");
+      if(!host.dataset.built){
+        host.dataset.built = "1";
+        host.innerHTML = `<div id="alertBox"></div><div class="card"><h2>현장별 선임 현황</h2>
+          <div class="filters"><select id="lSite"></select><label style="display:flex;align-items:center;gap:6px;margin:0;font-size:13px"><input type="checkbox" id="lHist" style="width:auto"> 해임·교체 이력 포함</label></div>
+          <div class="btns" style="margin-bottom:8px"><button class="sbtn" data-act="printSite">선택 현장 대장 출력</button><button class="sbtn" data-act="printAll">전 현장 현황 출력</button></div>
+          <div id="lList"></div></div>`;
+        $("lSite").onchange = $("lHist").onchange = renderList;
+        host.addEventListener("click", async e => {
+          const b = e.target.closest("[data-act]"); if(!b) return;
+          const a = b.dataset.act, id = b.dataset.id;
+          if(a === "edit") edit(id);
+          else if(a === "del"){
+            if(!confirm("이 기록을 삭제할까요? 되돌릴 수 없습니다. (담당자 교체라면 삭제 대신 해임·교체일을 입력하세요.)")) return;
+            try{ await db.collection(COL).doc(id).delete(); }catch(err){ FL.onErr(err); alert("삭제하지 못했습니다."); }
+          }
+          else if(a === "printSite"){ const s = $("lSite").value; if(!s){ alert("현장을 먼저 선택해 주세요."); return; } FL.showDoc(siteDoc(s), true); }
+          else if(a === "printAll") FL.showDoc(allDoc(), true);
+        });
+      }
+      FL.fillSite($("lSite"), true);
+      const site = $("lSite").value, hist = $("lHist").checked;
+      /* 보고 기한 경고 (전 현장) */
+      const od = recs.filter(overdue), pd = recs.filter(pending);
+      $("alertBox").innerHTML = (od.length || pd.length) ? `<div class="card"><h2>선임 보고 확인 필요</h2>${od.map(r => `<div style="margin:4px 0"><span class="tag bad">기한 경과</span> ${esc(r.site)} · ${esc(r.role)} ${esc(r.name)} — 선임 ${esc(r.appointDate)}, 보고기한 ${esc(due(r))}</div>`).join("")}${pd.map(r => `<div style="margin:4px 0"><span class="tag warn">보고 대기</span> ${esc(r.site)} · ${esc(r.role)} ${esc(r.name)} — 보고기한 ${esc(due(r))}</div>`).join("")}</div>` : "";
+      const sites = site ? [site] : FL.siteList.filter(s => recs.some(r => r.site === s) || true);
+      $("lList").innerHTML = sites.length ? sites.map(s => siteBlock(s, hist)).join("") : `<div class="empty">등록된 현장이 없습니다.</div>`;
+    }
+    function siteBlock(site, hist){
+      const all = siteRecs(site), act = all.filter(isActive);
+      const rows = ROLES.map(([role, must]) => {
+        const hold = act.filter(r => r.role === role);
+        const old = hist ? all.filter(r => r.role === role && !isActive(r)) : [];
+        const status = hold.length ? "" : (must ? `<span class="tag bad">미선임</span>` : `<span class="tag">해당 시</span>`);
+        const line = (r, gone) => `<div style="margin:3px 0;${gone ? "color:var(--ink-faint)" : ""}">${gone ? "(해임) " : ""}<b>${esc(r.name)}</b> <span style="font-size:12.5px">${esc(r.org)}${r.dept ? " · " + esc(r.dept) : ""} · 선임 ${fmt(r.appointDate)}${r.dismissDate ? " ~ " + esc(r.dismissDate) : ""}</span>
+          ${overdue(r) ? `<span class="tag bad">보고 기한 경과</span>` : pending(r) ? `<span class="tag warn">보고 대기(~${esc(due(r))})</span>` : r.reportDate ? `<span class="tag good">보고 ${esc(r.reportDate)}</span>` : ""}
+          ${ctx.canWrite() ? ` <button class="sbtn" data-act="edit" data-id="${esc(r.id)}">수정</button>` : ""}${ctx.canDelete() ? ` <button class="sbtn danger" data-act="del" data-id="${esc(r.id)}">삭제</button>` : ""}</div>`;
+        return `<tr><td style="white-space:nowrap;vertical-align:top;padding:6px 8px;border-top:1px solid var(--line)"><b>${esc(role)}</b>${must ? "" : ""}</td><td style="padding:6px 8px;border-top:1px solid var(--line)">${hold.map(r => line(r, false)).join("")}${old.map(r => line(r, true)).join("")}${status}</td></tr>`;
+      }).join("");
+      const miss = ROLES.filter(([role, must]) => must && !act.some(r => r.role === role)).length;
+      return `<div style="margin:14px 0 6px;font-weight:800">${esc(site)} ${miss ? `<span class="tag bad">필수 ${miss}개 미선임</span>` : all.length ? `<span class="tag good">필수 선임 완료</span>` : ""}</div>
+        <table style="width:100%;border-collapse:collapse;font-size:13.5px">${rows}</table>`;
+    }
+
+    /* ---------- 출력 ---------- */
+    function siteDoc(site){
+      const all = siteRecs(site).slice().sort((a, b) => RN.indexOf(a.role) - RN.indexOf(b.role) || (a.appointDate || "").localeCompare(b.appointDate || ""));
+      const pad = all.concat(Array.from({ length: Math.max(0, 10 - all.length) }, () => null));
+      const t = r => r ? ["", esc(r.role), esc(r.name), esc(r.org) + (r.dept ? "<br>" + esc(r.dept) : ""), esc(r.cert), esc(r.appointDate), esc(r.dismissDate), esc(due(r) ? (r.reportDate || "미보고") : "해당없음"), esc(r.scope || r.note)] : ["", "", "", "", "", "", "", "", ""];
+      return `<div class="fm"><h1 style="font-size:17pt;letter-spacing:2pt">안전보건관계자 선임 현황 대장</h1>
+        <div class="meta"><div>현장명 : <b>${esc(site)}</b><br>작성일 : ${esc(FL.today())}</div>${FL.signBox(["작성", "검토", "승인"])}</div>
+        <table><tr>${["No.", "구분", "성명", "소속·직위", "자격·교육", "선임(지정)일", "해임·교체일", "관서 보고", "담당 업무·비고"].map((h, i) => `<th style="${["5%", "13%", "10%", "17%", "13%", "10%", "10%", "9%", ""][i] ? "width:" + ["5%", "13%", "10%", "17%", "13%", "10%", "10%", "9%", ""][i] : ""}">${h}</th>`).join("")}</tr>
+        ${pad.map((r, i) => { const c = t(r); c[0] = r ? i + 1 : ""; return `<tr>${c.map(x => `<td class="c" style="height:22pt">${x}</td>`).join("")}</tr>`; }).join("")}</table>
+        <div class="note">※ 안전관리자·보건관리자는 선임일로부터 14일 이내 관할 지방고용노동관서에 선임 보고를 해야 하며, 선임서(사본)는 현장 캐비넷 5-2에 3년간 보관합니다.</div></div>`;
+    }
+    function allDoc(){
+      const head = ["현장", ...ROLES.slice(0, 6).map(r => r[0])];
+      const body = FL.siteList.map(s => {
+        const act = siteRecs(s).filter(isActive);
+        return [esc(s), ...ROLES.slice(0, 6).map(([role, must]) => { const h = act.filter(r => r.role === role); return h.length ? h.map(r => esc(r.name)).join(", ") : (must ? "미선임" : "-"); })];
+      });
+      return `<div class="fm"><h1 style="font-size:17pt;letter-spacing:2pt">현장별 선임 현황 대장</h1>
+        <div class="meta"><div>기준일 : <b>${esc(FL.today())}</b></div>${FL.signBox(["작성", "검토", "승인"])}</div>
+        <table><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr>${body.map(r => `<tr>${r.map((x, i) => `<td class="${i ? "c" : ""}" style="height:22pt">${x}</td>`).join("")}</tr>`).join("")}</table>
+        <div class="note">※ 재직 중인 선임자 기준이며, 「미선임」은 필수 직책에 재직자가 없는 경우입니다. (보건관리자·안전보건조정자는 해당 시에만 선임)</div></div>`;
+    }
+
+    /* ---------- 시작 ---------- */
+    renderForm(); renderList();
+    FL.onSites(() => {
+      if(!F.site || !FL.siteList.includes(F.site)){ if(!editId) F.site = FL.siteList[0] || ""; }
+      const a = document.activeElement; if(!(a && a.closest && a.closest("#v-w") && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) renderForm();
+      renderList();
+    });
+    db.collection(COL).orderBy("appointDate", "desc").limit(500).onSnapshot(s => { recs = s.docs.map(d => ({ id: d.id, ...d.data() })); FL.banner(""); renderList(); }, FL.onErr);
+  }
+});
+</script>
+</body>
+</html>
