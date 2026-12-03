@@ -123,6 +123,7 @@
       <label class="f">카드 사용자<select id="rcPerson"></select></label>
       <label class="f">용도·장소 (예: 서울 본점 출장)<input id="rcPurpose" name="rc_purpose_x" autocomplete="off" style="width:240px" placeholder="서울 본점 출장"></label>
       <label class="f">영수증 사진<input type="file" id="rcFile" accept="image/*" multiple></label>
+      <label class="f" style="justify-content:flex-end"><span><input type="checkbox" id="rcMerge"> 여러 장을 한 영수증으로 (앞·뒷면 등)</span></label>
       <button class="btn" id="btnRead">영수증 읽기</button>
     </div>
     <div class="aistat" id="rcStat">사진을 여러 장 한꺼번에 선택해도 됩니다. 읽은 결과는 아래 표에서 확인·수정한 뒤 저장하세요.</div>
@@ -755,10 +756,14 @@ $("btnRead").addEventListener("click", async () => {
   if(!key){ st.className = "aistat err"; st.textContent = "설정 탭에서 Gemini API 키를 먼저 등록해 주세요."; return; }
   $("btnRead").disabled = true; $("rcThumbs").innerHTML = "";
   const purpose = $("rcPurpose").value.trim(), person = $("rcPerson").value; let n = 0, fail = 0;
-  for(const f of files){
+  const merged = !!($("rcMerge") && $("rcMerge").checked) && files.length > 1;
+  const jobs = merged ? [files] : files;
+  for(const f of jobs){
     n++; st.className = "aistat"; st.innerHTML = `<span class="spin"></span>${n}/${files.length}번째 영수증을 읽고 있습니다…`;
     try{
-      const img = await loadImg(f), ai = toJpeg(img, 1400, .85), store = toJpeg(img, 900, .6);
+      let ai, store;
+      if(Array.isArray(f)){ const ims = []; for(const ff of f) ims.push(await loadImg(ff)); ai = await mergeImgs(ims.map(im => toJpeg(im, 1400, .85))); store = await mergeImgs(ims.map(im => toJpeg(im, 900, .6))); }
+      else { const img = await loadImg(f); ai = toJpeg(img, 1400, .85); store = toJpeg(img, 900, .6); }
       $("rcThumbs").insertAdjacentHTML("beforeend", `<div class="thumb" style="background-image:url('${store}')"></div>`);
       const arr = await aiRead(key, ai);
       arr.forEach(r => S.pending.push({ date:String(r.date || "").slice(0, 10), person, amount:Number(String(r.amount || "").replace(/[^\d]/g, "")) || 0,
