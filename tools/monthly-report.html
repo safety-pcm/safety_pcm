@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>월간 안전보건활동 실적보고서</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "mr";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   월간 안전보건활동 실적보고서  (도구 키: mr)  — 현장 서류 캐비넷 9-1-4 / P-15 붙임 1 양식
+   - 저장 컬렉션: mr_reports (문서 ID = 보고월_현장)
+   - [기록에서 자동 집계] : 일일안전일지(재해)·교육일지·TBM 일지·현장순회점검·시정조치 기록에서
+     해당 월 실적을 읽어 표를 채웁니다. 자동 집계되지 않는 칸(합동점검·위험성평가 등)은 직접 입력합니다.
+   ========================================================================= */
+FL.start({
+  key: "mr", title: "월간 안전보건활동 실적보고서",
+  tabs: [["w", "작성"], ["l", "작성 목록"]],
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc, num = FL.num, COL = "mr_reports";
+    const EDU = ["신규채용교육", "특별안전교육", "관리감독자 교육", "정기안전교육", "작업전 안전보건교육(TBM)"];
+    const INSP = ["자율안전컨설팅에 대한 이행 확인", "사업장 순회점검", "노사 합동점검", "현장점검(대외기관)"];
+    const RAACT = ["원청 이행확인", "협력업체 이행확인"];
+    const OPIN = ["노사협의체", "TBM시 의견 청취", "기타 의견 청취"];
+    const DRILL = ["비상대비대응훈련", "기타대비대응훈련(밀폐공간, 재난발생 등)"];
+    const curMonth = () => FL.today().slice(0, 7);
+    const blank = () => ({
+      site: FL.siteList[0] || "", month: curMonth(),
+      acc: { major: { n: "", days: "", note: "" }, minor: { n: "", days: "", note: "" } },
+      edu: EDU.map(() => ({ n: "", people: "", note: "" })),
+      insp: INSP.map(() => ({ n: "", issues: "", done: "", note: "" })),
+      ra: { coCount: "", submit: "", coNote: "", subNote: "",
+        rows: [{ name: "", trade: "", ra: "", chk: "", part: "" }],
+        act: RAACT.map(() => ({ n: "", fix: "", note: "" })) },
+      opin: OPIN.map(() => ({ n: "", fix: "", note: "" })),
+      drill: DRILL.map(() => ({ when: "", people: "", note: "" })),
+      review: "", autoAt: ""
+    });
+    let F = blank(), editId = null, reports = [], aggBusy = false;
+    const open = new Set();
+
+    /* ---------- 작성 화면 ---------- */
+    const cell = (k, v, o) => `<input type="${(o && o.type) || "text"}"${o && o.type === "number" ? ' min="0" inputmode="numeric"' : ""} data-k="${k}" value="${esc(v)}"${o && o.ph ? ` placeholder="${esc(o.ph)}"` : ""}${o && o.ro ? " readonly" : ""}>`;
+    const tbl = (head, rows) => `<div style="overflow-x:auto"><table style="width:100%;min-width:520px;border-collapse:collapse;font-size:13px"><tr style="background:var(--surface-2)">${head.map(h => `<th style="border:1px solid var(--line);padding:5px 6px;${h[1] ? "width:" + h[1] : ""}">${h[0]}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map((c, i) => `<td style="border:1px solid var(--line);padding:${i ? 3 : 5}px">${c}</td>`).join("")}</tr>`).join("")}</table></div>`;
+    function renderForm(){
+      const ro = !ctx.canWrite(), R = F.ra;
+      $("v-w").innerHTML = `<div class="card"><h2>${editId ? "보고서 수정" : "월간 실적보고서 작성"}${editId ? ` <span class="tag info">${esc(F.month)} · ${esc(F.site)}</span>` : ""}</h2>
+        <div class="row2"><div><label>현장</label>${FL.sel("site", F.site, FL.siteList, false, ro)}</div><div><label>보고월</label>${FL.inp("month", F.month, {type:"month", ro})}</div></div>
+        ${ro ? "" : `<div class="btns"><button class="sbtn pri wr" type="button" data-act="agg" id="btnAgg">📊 기록에서 자동 집계</button></div>
+        <div class="hint">일일안전일지·교육일지·TBM 일지·현장순회점검·시정조치에 입력한 ${esc(F.month)} 기록을 읽어 재해·교육·순회점검 칸을 채웁니다.${F.autoAt ? ` <b>(마지막 집계 ${esc(F.autoAt.slice(0, 16).replace("T", " "))})</b>` : ""}</div>`}
+
+        <h3>1. 재해 발생 현황</h3>
+        ${tbl([["구분", "22%"], ["발생건수(건)", "18%"], ["휴업일수(일)", "18%"], ["비고"]], [
+          ["중대재해", cell("acc.major.n", F.acc.major.n, {type:"number", ro}), cell("acc.major.days", F.acc.major.days, {type:"number", ro}), cell("acc.major.note", F.acc.major.note, {ro})],
+          ["경미재해", cell("acc.minor.n", F.acc.minor.n, {type:"number", ro}), cell("acc.minor.days", F.acc.minor.days, {type:"number", ro}), cell("acc.minor.note", F.acc.minor.note, {ro})]])}
+
+        <h3>2. 안전보건교육 실적</h3>
+        ${tbl([["구분", "26%"], ["실시횟수(회)", "17%"], ["교육이수인원(명)", "19%"], ["비고"]], EDU.map((n, i) => [esc(n), cell(`edu.${i}.n`, F.edu[i].n, {type:"number", ro}), cell(`edu.${i}.people`, F.edu[i].people, {type:"number", ro}), cell(`edu.${i}.note`, F.edu[i].note, {ro})]))}
+
+        <h3>3. 안전보건점검 실적</h3>
+        ${tbl([["구분", "30%"], ["점검횟수(회)", "13%"], ["지적건수(건)", "13%"], ["조치건수(건)", "13%"], ["비고"]], INSP.map((n, i) => [esc(n), cell(`insp.${i}.n`, F.insp[i].n, {type:"number", ro}), cell(`insp.${i}.issues`, F.insp[i].issues, {type:"number", ro}), cell(`insp.${i}.done`, F.insp[i].done, {type:"number", ro}), cell(`insp.${i}.note`, F.insp[i].note, {ro})]))}
+
+        <h3>4. 위험성평가</h3>
+        <div class="hint" style="margin:0 0 6px">1) 협력업체 위험성평가 제출 현황</div>
+        ${tbl([["구분", "40%"], ["수량", "20%"], ["비고"]], [
+          ["협력업체 수(해당 월 작업 투입 기준)", cell("ra.coCount", R.coCount, {type:"number", ro}), cell("ra.coNote", R.coNote, {ro})],
+          ["위험성평가표 제출", cell("ra.submit", R.submit, {type:"number", ro}), cell("ra.subNote", R.subNote, {ro})]])}
+        <div class="hint" style="margin:12px 0 6px">2) 협력업체별 제출서류 확인 <span style="color:var(--ink-faint)">(○ / × 등 자유 입력)</span></div>
+        <div class="rows">${R.rows.map((r, i) => `<div class="rrow" style="grid-template-columns:1.4fr 1fr .6fr .6fr .6fr auto">
+          <input type="text" data-k="ra.rows.${i}.name" value="${esc(r.name)}" placeholder="협력업체명"${ro ? " readonly" : ""}>
+          <input type="text" data-k="ra.rows.${i}.trade" value="${esc(r.trade)}" placeholder="공종"${ro ? " readonly" : ""}>
+          <input type="text" data-k="ra.rows.${i}.ra" value="${esc(r.ra)}" placeholder="위험성평가표"${ro ? " readonly" : ""}>
+          <input type="text" data-k="ra.rows.${i}.chk" value="${esc(r.chk)}" placeholder="이행점검"${ro ? " readonly" : ""}>
+          <input type="text" data-k="ra.rows.${i}.part" value="${esc(r.part)}" placeholder="근로자참여"${ro ? " readonly" : ""}>
+          ${ro ? "" : `<button class="sbtn x wr" type="button" data-act="coDel" data-i="${i}">삭제</button>`}</div>`).join("")}</div>
+        ${ro ? "" : `<div class="btns"><button class="sbtn wr" type="button" data-act="coAdd">+ 협력업체 추가</button></div>`}
+        <div class="hint" style="margin:12px 0 6px">3) 위험성평가 실시 및 개선실적</div>
+        ${tbl([["구분", "30%"], ["실시횟수(회)", "18%"], ["개선건수(건)", "18%"], ["비고"]], RAACT.map((n, i) => [esc(n), cell(`ra.act.${i}.n`, R.act[i].n, {type:"number", ro}), cell(`ra.act.${i}.fix`, R.act[i].fix, {type:"number", ro}), cell(`ra.act.${i}.note`, R.act[i].note, {ro})]))}
+
+        <h3>5. 근로자 의견 청취</h3>
+        ${tbl([["구분", "30%"], ["청취횟수(회)", "18%"], ["개선건수(건)", "18%"], ["비고"]], OPIN.map((n, i) => [esc(n), cell(`opin.${i}.n`, F.opin[i].n, {type:"number", ro}), cell(`opin.${i}.fix`, F.opin[i].fix, {type:"number", ro}), cell(`opin.${i}.note`, F.opin[i].note, {ro})]))}
+
+        <h3>6. 비상대비대응훈련</h3>
+        ${tbl([["구분", "34%"], ["실시시기", "20%"], ["참여인원", "14%"], ["비고"]], DRILL.map((n, i) => [esc(n), cell(`drill.${i}.when`, F.drill[i].when, {ph:"예: 11/20", ro}), cell(`drill.${i}.people`, F.drill[i].people, {type:"number", ro}), cell(`drill.${i}.note`, F.drill[i].note, {ro})]))}
+
+        <h3>안전보건경영실 검토의견</h3>${FL.ta("review", F.review, "본사 검토의견 (출력 후 직접 기재해도 됩니다)", ro)}
+        ${ro ? "" : `<button class="primary wr" id="btnSave" type="button">${editId ? "수정 저장" : "보고서 저장"}</button>
+        <div class="btns"><button class="sbtn wr" type="button" data-act="print">미리보기·출력</button><button class="sbtn wr" type="button" data-act="new">새 보고서</button></div>`}
+        <div class="hint">같은 현장·같은 보고월로 다시 저장하면 기존 보고서가 수정됩니다.</div>
+      </div>`;
+    }
+    FL.bind($("v-w"), () => F, k => { if(k === "site" || k === "month") checkExisting(); });
+    $("v-w").addEventListener("click", e => {
+      if(e.target.id === "btnSave") return save();
+      const b = e.target.closest("[data-act]"); if(!b) return;
+      const a = b.dataset.act, i = +b.dataset.i;
+      if(a === "coAdd"){ F.ra.rows.push({ name: "", trade: "", ra: "", chk: "", part: "" }); renderForm(); }
+      else if(a === "coDel"){ F.ra.rows.splice(i, 1); if(!F.ra.rows.length) F.ra.rows.push({ name: "", trade: "", ra: "", chk: "", part: "" }); renderForm(); }
+      else if(a === "new"){ if(confirm("작성 중인 내용을 지우고 새로 시작할까요?")) newReport(); }
+      else if(a === "print") FL.showDoc(docHtml(F), false);
+      else if(a === "agg") aggregate();
+    });
+    function newReport(){ const keep = { site: F.site, month: F.month }; F = blank(); Object.assign(F, keep); editId = null; renderForm(); }
+    let askedFor = "";
+    function checkExisting(){
+      const id = `${F.month}_${FL.key(F.site)}`;
+      if(id === editId || id === askedFor) return;
+      const ex = reports.find(r => r.id === id);
+      if(ex){ askedFor = id; if(confirm(`${F.month} ${F.site} 보고서가 이미 있습니다. 불러와서 수정할까요?`)) openReport(id); }
+    }
+
+    /* ---------- 자동 집계 ---------- */
+    async function fetchCol(name, orderField){
+      const s = await db.collection(name).orderBy(orderField, "desc").limit(1500).get();
+      return s.docs.map(d => ({ id: d.id, ...d.data() }));
+    }
+    async function aggregate(){
+      if(aggBusy) return;
+      if(!F.site || !/^\d{4}-\d{2}$/.test(F.month)){ alert("현장과 보고월을 먼저 선택해 주세요."); return; }
+      if(!confirm(`${F.month} ${F.site} 의 기록을 읽어 재해·교육·순회점검 칸을 채웁니다.\n이미 입력한 해당 칸의 숫자는 집계 값으로 바뀝니다. 계속할까요?`)) return;
+      aggBusy = true; const btn = $("btnAgg"); if(btn){ btn.disabled = true; btn.textContent = "집계 중…"; }
+      const ym = F.month, site = F.site, miss = [];
+      const inMonth = s => String(s || "").startsWith(ym);
+      const safe = async (label, fn, field) => { try{ return (await fn()).filter(x => x.site === site && inMonth(x[field])); }catch(e){ console.warn(label, e); miss.push(label); return []; } };
+      const [dl, ed, tb, pt, nm] = await Promise.all([
+        safe("일일안전일지", () => fetchCol("dl_logs", "date"), "date"),
+        safe("교육일지", () => fetchCol("ed_logs", "date"), "date"),
+        safe("TBM 일지", () => fetchCol("tb_logs", "date"), "date"),
+        safe("현장순회점검", () => fetchCol("nm_patrols", "date"), "date"),
+        safe("아차사고", () => fetchCol("nm_reports", "createdAt"), "createdAt")
+      ]);
+      /* 재해: 일일안전일지에 기록한 재해자 수(경미재해로 집계 — 중대재해·휴업일수는 직접 입력) */
+      const accN = dl.filter(l => !l.noAcc).reduce((a, l) => a + (l.acc || []).filter(r => r.name || r.what).length, 0);
+      F.acc.minor.n = String(accN);
+      const nmN = nm.filter(r => inMonth(r.occurredAt || r.createdAt)).length;
+      F.acc.minor.note = nmN ? `아차사고 신고 ${nmN}건 별도` : F.acc.minor.note.replace(/아차사고 신고 \d+건 별도/, "").trim();
+      /* 교육 */
+      const kinds = [["신규채용자 교육", 0], ["특별안전교육", 1], ["관리감독자 교육", 2], ["정기안전교육", 3]];
+      const ppl = x => num(x.cntDone) || num(x.rosterCount) || num(x.cntAll);
+      kinds.forEach(([k, i]) => { const rows = ed.filter(x => x.kind === k); F.edu[i].n = String(rows.length); F.edu[i].people = String(rows.reduce((a, x) => a + ppl(x), 0)); });
+      const other = ed.filter(x => !kinds.some(([k]) => k === x.kind));
+      F.edu[3].note = other.length ? `작업내용 변경시·기타 교육 ${other.length}회(${other.reduce((a, x) => a + ppl(x), 0)}명) 별도` : "";
+      F.edu[4].n = String(tb.length); F.edu[4].people = String(tb.reduce((a, t) => a + (t.works || []).reduce((s, w) => s + num(w.count), 0), 0));
+      /* 순회점검: 점검 횟수·지적(미흡) 건수·조치 완료 건수 */
+      const ptIds = new Set(pt.map(p => p.id));
+      F.insp[1].n = String(pt.length);
+      F.insp[1].issues = String(pt.reduce((a, p) => a + num(p.badCount), 0));
+      F.insp[1].done = String(await countDoneActions(ptIds, site));
+      F.autoAt = FL.iso();
+      aggBusy = false; renderForm();
+      alert(`집계했습니다.\n· 재해(경미) ${accN}건 · 교육일지 ${ed.length}건 · TBM ${tb.length}건 · 순회점검 ${pt.length}건${miss.length ? `\n\n※ 읽지 못한 기록: ${miss.join(", ")} (권한 또는 네트워크 확인)` : ""}\n\n합동점검·위험성평가·의견청취·비상훈련 등은 직접 입력해 주세요.`);
+    }
+    async function countDoneActions(ptIds, site){
+      try{
+        const all = await fetchCol("nm_actions", "createdAt");
+        return all.filter(a => a.site === site && a.src === "pt" && ptIds.has(a.srcId) && a.status === "done").length;
+      }catch(e){ console.warn("시정조치", e); return 0; }
+    }
+
+    /* ---------- 저장 ---------- */
+    async function save(){
+      if(!ctx.canWrite()) return;
+      if(!F.site){ alert("현장을 선택해 주세요. 등록된 현장이 없다면 본사 메뉴의 현장 등록에서 먼저 등록해야 합니다."); return; }
+      if(!/^\d{4}-\d{2}$/.test(F.month || "")){ alert("보고월을 입력해 주세요."); return; }
+      const id = `${F.month}_${FL.key(F.site)}`;
+      if(reports.some(r => r.id === id) && editId !== id && !confirm(`${F.month} ${F.site} 보고서가 이미 있습니다. 덮어쓸까요?`)) return;
+      const btn = $("btnSave"); btn.disabled = true; btn.textContent = "저장 중…";
+      try{
+        const prev = reports.find(r => r.id === id);
+        await db.collection(COL).doc(id).set({ ...FL.clone(F), createdAt: (prev && prev.createdAt) || FL.iso(), createdByName: (prev && prev.createdByName) || ctx.name, updatedAt: FL.iso(), updatedByName: ctx.name });
+        editId = id; askedFor = id; FL.banner(""); renderForm(); alert("저장했습니다.");
+      }catch(e){ FL.onErr(e); alert("저장하지 못했습니다. 잠시 후 다시 시도해 주세요."); btn.disabled = false; btn.textContent = editId ? "수정 저장" : "보고서 저장"; }
+    }
+    function openReport(id){
+      const r = reports.find(x => x.id === id); if(!r) return;
+      const { id: _i, createdAt, createdByName, updatedAt, updatedByName, ...rest } = r, b = blank();
+      F = Object.assign(b, FL.clone(rest));
+      F.acc = Object.assign(b.acc, F.acc); F.ra = Object.assign(blank().ra, F.ra);
+      ["edu", "insp", "opin", "drill"].forEach(k => { const base = blank()[k]; F[k] = base.map((x, i) => Object.assign(x, (F[k] || [])[i] || {})); });
+      F.ra.act = blank().ra.act.map((x, i) => Object.assign(x, (F.ra.act || [])[i] || {}));
+      if(!F.ra.rows || !F.ra.rows.length) F.ra.rows = [{ name: "", trade: "", ra: "", chk: "", part: "" }];
+      editId = id; askedFor = id; renderForm(); FL.show("w");
+    }
+
+    /* ---------- 출력 (P-15 붙임 1 양식) ---------- */
+    function docHtml(L){
+      const n = v => (v === "" || v == null) ? "" : esc(v), [y, m] = (L.month || "").split("-");
+      const tab = (head, rows, w) => `<table><tr>${head.map((h, i) => `<th style="${w[i] ? "width:" + w[i] : ""}">${h}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map((c, i) => `<td class="${i ? "c" : ""}" style="${i === r.length - 1 && i ? "text-align:left" : ""}">${c}</td>`).join("")}</tr>`).join("")}</table>`;
+      const R = L.ra || {}, act = R.act || [], rows = (R.rows || []).filter(r => r.name || r.trade || r.ra || r.chk || r.part);
+      const pad = rows.concat(Array.from({ length: Math.max(0, 8 - rows.length) }, () => ({})));
+      return `<div class="fm"><h1 style="font-size:17pt;letter-spacing:2pt">월간 안전보건활동 실적 보고서</h1>
+      <div class="meta"><div>현장명 : <b>${esc(L.site)}</b><br>보고월 : ${y}년 ${+m}월</div>${FL.signBox(["작성", "검토", "확인", "승인"])}</div>
+      <div class="sec">1. 재해 발생 현황</div>
+      ${tab(["구분", "발생건수(건)", "휴업일수(일)", "비고"], [["중대재해", n(L.acc.major.n), n(L.acc.major.days), n(L.acc.major.note)], ["경미재해", n(L.acc.minor.n), n(L.acc.minor.days), n(L.acc.minor.note)]], ["22%", "18%", "18%", ""])}
+      <div class="sec">2. 안전보건교육 실적</div>
+      ${tab(["구분", "실시횟수(회)", "교육이수인원(명)", "비고"], EDU.map((k, i) => [esc(k), n(L.edu[i].n), n(L.edu[i].people), n(L.edu[i].note)]), ["30%", "16%", "20%", ""])}
+      <div class="sec">3. 안전보건점검 실적</div>
+      ${tab(["구분", "점검횟수(회)", "지적건수(건)", "조치건수(건)", "비고"], INSP.map((k, i) => [esc(k), n(L.insp[i].n), n(L.insp[i].issues), n(L.insp[i].done), n(L.insp[i].note)]), ["32%", "13%", "13%", "13%", ""])}
+      <div class="sec">4. 위험성평가</div>
+      <div class="note">1) 협력업체 위험성평가 제출 현황</div>
+      ${tab(["구분", "수량", "비고"], [["협력업체 수(해당 월 작업 투입 기준)", n(R.coCount), n(R.coNote)], ["위험성평가표 제출", n(R.submit), n(R.subNote)]], ["46%", "16%", ""])}
+      <div class="note">2) 협력업체별 제출서류 확인</div>
+      ${tab(["No.", "협력업체명", "공종", "위험성평가표", "이행점검", "근로자참여 위험성평가"], pad.map((r, i) => [rows[i] ? i + 1 : "", n(r.name), n(r.trade), n(r.ra), n(r.chk), n(r.part)]), ["6%", "28%", "16%", "16%", "14%", ""])}
+      <div class="note">3) 위험성평가 실시 및 개선실적</div>
+      ${tab(["구분", "실시횟수(회)", "개선건수(건)", "비고"], RAACT.map((k, i) => [esc(k), n((act[i] || {}).n), n((act[i] || {}).fix), n((act[i] || {}).note)]), ["30%", "18%", "18%", ""])}
+      <div class="sec">5. 근로자 의견 청취</div>
+      ${tab(["구분", "청취횟수(회)", "개선건수(건)", "비고"], OPIN.map((k, i) => [esc(k), n(L.opin[i].n), n(L.opin[i].fix), n(L.opin[i].note)]), ["30%", "18%", "18%", ""])}
+      <div class="sec">6. 비상대비대응훈련</div>
+      ${tab(["구분", "실시시기", "참여인원", "비고"], DRILL.map((k, i) => [esc(k), n(L.drill[i].when), n(L.drill[i].people), n(L.drill[i].note)]), ["38%", "20%", "14%", ""])}
+      <div class="sec">안전보건경영실 검토의견</div>
+      <table><tr><td class="t" style="height:60pt">${esc(L.review)}</td></tr></table></div>`;
+    }
+
+    /* ---------- 목록 ---------- */
+    function renderList(){
+      const host = $("v-l");
+      if(!host.dataset.built){
+        host.dataset.built = "1";
+        host.innerHTML = `<div class="card"><h2>작성한 보고서</h2><div class="filters"><select id="lSite"></select><input type="month" id="lMonth"></div><div id="lList"></div></div>`;
+        $("lSite").onchange = $("lMonth").onchange = renderList;
+        $("lList").addEventListener("click", async e => {
+          const b = e.target.closest("[data-act]"); if(!b) return;
+          const id = b.closest(".rec").dataset.id;
+          if(b.dataset.act === "toggle"){ open.has(id) ? open.delete(id) : open.add(id); renderList(); }
+          else if(b.dataset.act === "edit") openReport(id);
+          else if(b.dataset.act === "print"){ const r = reports.find(x => x.id === id); const o = Object.assign(blank(), FL.clone(r)); FL.showDoc(docHtml(normalize(o)), false); }
+          else if(b.dataset.act === "del"){
+            if(!confirm("이 보고서를 삭제할까요? 되돌릴 수 없습니다.")) return;
+            try{ await db.collection(COL).doc(id).delete(); if(editId === id) newReport(); }catch(err){ FL.onErr(err); alert("삭제하지 못했습니다."); }
+          }
+        });
+      }
+      FL.fillSite($("lSite"), true);
+      const fs = $("lSite").value, fm = $("lMonth").value;
+      const rows = reports.filter(r => (!fs || r.site === fs) && (!fm || r.month === fm));
+      $("lList").innerHTML = rows.length ? rows.map(r => {
+        const o = normalize(Object.assign(blank(), FL.clone(r))), isOpen = open.has(r.id);
+        const eduN = o.edu.reduce((a, x) => a + num(x.n), 0), eduP = o.edu.reduce((a, x) => a + num(x.people), 0);
+        return `<div class="rec" data-id="${esc(r.id)}">
+          <button class="rec-h" data-act="toggle"><span><div class="t">${esc(r.month)} · ${esc(r.site)}</div><div class="s">교육 ${eduN}회·${eduP}명 · 순회점검 ${num(o.insp[1].n)}회${r.updatedByName ? " · " + esc(r.updatedByName) : ""}</div></span>
+          ${num(o.acc.major.n) ? `<span class="tag bad">중대재해 ${num(o.acc.major.n)}건</span>` : num(o.acc.minor.n) ? `<span class="tag warn">경미재해 ${num(o.acc.minor.n)}건</span>` : `<span class="tag good">재해 없음</span>`}</button>
+          ${isOpen ? `<div class="rec-b"><dl class="kv"><dt>검토의견</dt><dd>${esc(r.review || "-")}</dd></dl>
+            <div class="btns"><button class="sbtn" data-act="print">출력</button>${ctx.canWrite() ? `<button class="sbtn pri" data-act="edit">수정</button>` : ""}${ctx.canDelete() ? `<button class="sbtn danger" data-act="del">삭제</button>` : ""}</div></div>` : ""}</div>`;
+      }).join("") : `<div class="empty">작성한 보고서가 없습니다.</div>`;
+    }
+    function normalize(F0){
+      const b = blank();
+      F0.acc = Object.assign(b.acc, F0.acc); F0.ra = Object.assign(blank().ra, F0.ra);
+      ["edu", "insp", "opin", "drill"].forEach(k => { F0[k] = b[k].map((x, i) => Object.assign(x, (F0[k] || [])[i] || {})); });
+      F0.ra.act = blank().ra.act.map((x, i) => Object.assign(x, (F0.ra.act || [])[i] || {}));
+      return F0;
+    }
+
+    /* ---------- 시작 ---------- */
+    renderForm(); renderList();
+    FL.onSites(() => {
+      if(!F.site || !FL.siteList.includes(F.site)){ if(!editId) F.site = FL.siteList[0] || ""; }
+      const a = document.activeElement; if(!(a && a.closest && a.closest("#v-w") && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) renderForm();
+      renderList();
+    });
+    db.collection(COL).orderBy("month", "desc").limit(300).onSnapshot(s => { reports = s.docs.map(d => ({ id: d.id, ...d.data() })); FL.banner(""); renderList(); }, FL.onErr);
+  }
+});
+</script>
+</body>
+</html>

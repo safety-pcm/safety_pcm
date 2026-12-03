@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>산업안전보건관리비</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "sc";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   산업안전보건관리비  (도구 키: sc)  — 현장 서류 캐비넷 7-1-1 사용계획서 / 7-1-2 사용내역서(P-08 붙임 4)
+   - sc_sites : 현장별 기본정보·항목별 계상액·사용계획·월별 누계공정률 (문서 ID = 현장명)
+   - sc_items : 사용내역 1건 = 문서 1개 (사진은 photos 하위 컬렉션)
+   - 월별 사용내역서는 사용내역을 '보고월' 기준으로 자동 집계합니다(당월·누계·사용률).
+   ========================================================================= */
+FL.start({
+  key: "sc", title: "산업안전보건관리비",
+  tabs: [["i", "사용내역 입력"], ["s", "월별 사용내역서"], ["b", "기본정보·계상액"], ["p", "사용계획"]],
+  hashMap: { cost: "i", report: "s", plan: "p" },
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc, num = FL.num;
+    const CATS = ["안전관리자·보건관리자의 임금 등", "안전시설비 등", "보호구 등", "안전보건진단비 등", "안전보건교육비 등", "근로자 건강장해예방비 등", "건설재해예방전문지도기관 기술지도비", "본사 전담조직 근로자 임금 등", "위험성평가 등에 따른 소요비용"];
+    const CATN = CATS.map((c, i) => `${i + 1}. ${c}`);
+    const fmt = n => Math.round(n || 0).toLocaleString("ko-KR");
+    const pct = (a, b) => b > 0 ? (a / b * 100).toFixed(1) + "%" : "-";
+    const ymOf = d => String(d || "").slice(0, 7);
+    let SITE = new URLSearchParams(location.search).get("site") || "";
+    let sites = {}, items = [];
+    const blankSite = name => ({
+      site: name, company: "대라수건설(주)", project: name, address: "", ceo: "", client: "", amount: "", start: "", end: "",
+      budgetTotal: "", budget: CATS.map(() => ""),
+      plan: { years: ["", "", "", ""], prog: ["", "", "", ""], amt: {} }, progMonth: {}
+    });
+    const siteDoc = name => {
+      const s = sites[name], b = blankSite(name);
+      if(!s) return b;
+      const o = Object.assign(b, FL.clone(s));
+      o.budget = CATS.map((_, i) => (o.budget || [])[i] || "");
+      o.plan = Object.assign(b.plan, o.plan || {}); o.plan.years = [0, 1, 2, 3].map(i => o.plan.years[i] || ""); o.plan.prog = [0, 1, 2, 3].map(i => o.plan.prog[i] || ""); o.plan.amt = o.plan.amt || {};
+      o.progMonth = o.progMonth || {};
+      return o;
+    };
+    const budgetSum = s => s.budget.reduce((a, v) => a + num(v), 0);
+    const siteRef = name => db.collection("sc_sites").doc(FL.key(name));
+    const siteItems = name => items.filter(x => x.site === name);
+
+    /* 공통: 현장 선택 */
+    const siteSel = id => `<div class="filters"><select id="${id}" data-site></select></div>`;
+    function syncSites(){
+      document.querySelectorAll("select[data-site]").forEach(sel => {
+        sel.innerHTML = (FL.siteList.length ? "" : `<option value="">(등록된 현장 없음 — 본사 메뉴의 현장 등록에서 먼저 등록하세요)</option>`) + FL.siteList.map(n => `<option${n === SITE ? " selected" : ""}>${esc(n)}</option>`).join("");
+        if(SITE && FL.siteList.includes(SITE)) sel.value = SITE;
+      });
+    }
+    document.addEventListener("change", e => {
+      if(e.target.matches("select[data-site]")){ SITE = e.target.value; loadSI(); resetEntry(); renderAll(); }
+    });
+
+    /* ============================ 1. 사용내역 입력 ============================ */
+    const blankEntry = () => ({ usedAt: FL.today(), month: FL.today().slice(0, 7), cat: "", desc: "", unit: "", qty: "", price: "", amount: "", vendor: "", evid: "세금계산서 등", note: "" });
+    let F = blankEntry(), editId = null, picker = null, monthManual = false;
+    const pics = [];
+    let fMonth = FL.today().slice(0, 7), fCat = "";
+    function resetEntry(){ F = blankEntry(); editId = null; pics.length = 0; monthManual = false; }
+    function renderEntry(){
+      const ro = !ctx.canWrite();
+      const host = $("v-i");
+      host.innerHTML = `${siteSel("siI")}
+      <div class="card"><h2>${editId ? "사용내역 수정" : "사용내역 입력"}</h2>
+        <div class="row3"><div><label>사용일</label>${FL.inp("usedAt", F.usedAt, {type:"date", ro})}</div>
+          <div><label>보고월 <span style="color:var(--ink-faint)">(이 달 사용내역서에 집계)</span></label>${FL.inp("month", F.month, {type:"month", ro})}</div>
+          <div><label>항목</label>${FL.sel("cat", F.cat, CATN, true, ro)}</div></div>
+        <label>세부내용 (품명·내역)</label>${FL.inp("desc", F.desc, {ph:"예: 안전모, 안전관리자 급여(9월분)", ro})}
+        <div class="row4"><div><label>규격·단위</label>${FL.inp("unit", F.unit, {ph:"개, 식, EA", ro})}</div>
+          <div><label>수량</label>${FL.inp("qty", F.qty, {type:"number", extra:'min="0" step="any" inputmode="decimal"', ro})}</div>
+          <div><label>단가 (원)</label>${FL.inp("price", F.price, {type:"number", extra:'min="0" step="any" inputmode="decimal"', ro})}</div>
+          <div><label>금액 (원)</label>${FL.inp("amount", F.amount, {type:"number", extra:'min="0" step="any" inputmode="decimal" id="inAmt"', ro})}</div></div>
+        <div class="hint" style="margin-top:4px">수량·단가를 넣으면 금액이 자동 계산됩니다. 급여처럼 단가가 없는 건은 금액만 입력하세요.</div>
+        <div class="row3"><div><label>지급처 (업체)</label>${FL.inp("vendor", F.vendor, {ph:"예: ○○산업", ro})}</div>
+          <div><label>증빙</label>${FL.inp("evid", F.evid, {ro})}</div>
+          <div><label>비고</label>${FL.inp("note", F.note, {ro})}</div></div>
+        <label>사진 (영수증·설치 사진 등)</label><div class="pk" id="pkI"></div>
+        ${ro ? "" : `<button class="primary wr" id="btnSaveI" type="button">${editId ? "수정 저장" : "사용내역 저장"}</button>
+        <div class="btns"><button class="sbtn wr" type="button" data-act="newI">새로 입력</button></div>`}
+      </div>
+      <div class="card"><h2>입력한 사용내역</h2>
+        <div class="filters"><input type="month" id="fMonth" value="${esc(fMonth)}"><select id="fCat"><option value="">전체 항목</option>${CATN.map((c, i) => `<option value="${i}"${String(i) === fCat ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+        <div id="iList"></div></div>`;
+      picker = FL.makePicker($("pkI"), pics, 4);
+      if(ro) $("pkI").style.display = "none";
+      syncSites(); renderEntryList();
+    }
+    function renderEntryList(){
+      const rows = siteItems(SITE).filter(x => (!fMonth || x.month === fMonth) && (fCat === "" || String(x.catIdx) === fCat)).sort((a, b) => String(a.usedAt).localeCompare(String(b.usedAt)));
+      const tot = rows.reduce((a, x) => a + num(x.amount), 0);
+      $("iList").innerHTML = rows.length ? `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
+        <tr style="background:var(--surface-2)">${["사용일", "항목", "세부내용", "수량×단가", "금액(원)", "지급처", ""].map(h => `<th style="border:1px solid var(--line);padding:5px 6px;white-space:nowrap">${h}</th>`).join("")}</tr>
+        ${rows.map(x => `<tr data-id="${esc(x.id)}"><td style="border:1px solid var(--line);padding:5px 6px;white-space:nowrap">${esc(x.usedAt)}</td>
+          <td style="border:1px solid var(--line);padding:5px 6px">${esc(CATN[x.catIdx] || x.catName || "")}</td>
+          <td style="border:1px solid var(--line);padding:5px 6px">${esc(x.desc)}${x.photoCount ? " 📷" + x.photoCount : ""}</td>
+          <td style="border:1px solid var(--line);padding:5px 6px;text-align:right;white-space:nowrap">${x.qty !== "" && x.price !== "" ? esc(x.qty) + (x.unit ? esc(x.unit) : "") + " × " + fmt(num(x.price)) : ""}</td>
+          <td style="border:1px solid var(--line);padding:5px 6px;text-align:right;white-space:nowrap"><b>${fmt(num(x.amount))}</b></td>
+          <td style="border:1px solid var(--line);padding:5px 6px">${esc(x.vendor)}</td>
+          <td style="border:1px solid var(--line);padding:5px 6px;white-space:nowrap">${ctx.canWrite() ? `<button class="sbtn" data-act="editI">수정</button> ` : ""}${ctx.canDelete() ? `<button class="sbtn danger" data-act="delI">삭제</button>` : ""}</td></tr>`).join("")}
+        <tr style="background:var(--surface-2)"><td colspan="4" style="border:1px solid var(--line);padding:5px 6px;text-align:right"><b>합계 (${rows.length}건)</b></td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right"><b>${fmt(tot)}</b></td><td colspan="2" style="border:1px solid var(--line)"></td></tr></table></div>`
+        : `<div class="empty">${SITE ? "해당 조건의 사용내역이 없습니다." : "현장을 선택해 주세요."}</div>`;
+    }
+    FL.bind($("v-i"), () => F, (k, v) => {
+      if(k === "usedAt" && !monthManual && v){ F.month = v.slice(0, 7); const m = document.querySelector('#v-i [data-k="month"]'); if(m) m.value = F.month; }
+      if(k === "month") monthManual = true;
+      if(k === "qty" || k === "price"){
+        if(F.qty !== "" && F.price !== ""){ F.amount = String(Math.round(num(F.qty) * num(F.price) * 100) / 100); const a = $("inAmt"); if(a) a.value = F.amount; }
+      }
+    });
+    $("v-i").addEventListener("change", e => {
+      if(e.target.id === "fMonth"){ fMonth = e.target.value; renderEntryList(); }
+      if(e.target.id === "fCat"){ fCat = e.target.value; renderEntryList(); }
+    });
+    $("v-i").addEventListener("click", async e => {
+      if(e.target.id === "btnSaveI") return saveEntry();
+      const b = e.target.closest("[data-act]"); if(!b) return;
+      if(b.dataset.act === "newI"){ resetEntry(); renderEntry(); return; }
+      const id = b.closest("tr") && b.closest("tr").dataset.id, x = items.find(r => r.id === id); if(!x) return;
+      if(b.dataset.act === "editI"){
+        const { id: _i, site, catIdx, catName, photoCount, createdAt, createdByName, updatedAt, updatedByName, ...rest } = x;
+        F = Object.assign(blankEntry(), FL.clone(rest)); F.cat = CATN[catIdx] || ""; editId = id; monthManual = true; pics.length = 0;
+        try{ (await FL.loadPhotos(db, `sc_items/${id}/photos`)).forEach(p => pics.push(p.data)); }catch(err){ FL.onErr(err); }
+        renderEntry(); window.scrollTo(0, 0);
+      } else if(b.dataset.act === "delI"){
+        if(!confirm("이 사용내역과 사진을 삭제할까요? 되돌릴 수 없습니다.")) return;
+        try{ await FL.deleteDoc(db, "sc_items", id); if(editId === id){ resetEntry(); renderEntry(); } }catch(err){ FL.onErr(err); alert("삭제하지 못했습니다."); }
+      }
+    });
+    async function saveEntry(){
+      if(!ctx.canWrite()) return;
+      if(!SITE){ alert("현장을 선택해 주세요. 등록된 현장이 없다면 본사 메뉴의 현장 등록에서 먼저 등록해야 합니다."); return; }
+      if(!F.usedAt){ alert("사용일을 입력해 주세요."); return; }
+      if(!/^\d{4}-\d{2}$/.test(F.month || "")){ alert("보고월을 입력해 주세요."); return; }
+      const catIdx = CATN.indexOf(F.cat); if(catIdx < 0){ alert("항목을 선택해 주세요."); return; }
+      if(!F.desc.trim()){ alert("세부내용을 입력해 주세요."); return; }
+      const amount = num(F.amount); if(!(amount > 0)){ alert("금액이 0원입니다. 수량·단가 또는 금액을 입력해 주세요."); return; }
+      if(picker.isBusy()){ alert("사진을 처리하는 중입니다. 잠시 후 다시 눌러 주세요."); return; }
+      const btn = $("btnSaveI"); btn.disabled = true; btn.textContent = "저장 중…";
+      try{
+        const ref = editId ? db.collection("sc_items").doc(editId) : db.collection("sc_items").doc();
+        const prev = items.find(x => x.id === ref.id);
+        await ref.set({ ...FL.clone(F), site: SITE, catIdx, catName: CATS[catIdx], desc: F.desc.trim(), amount: String(amount), photoCount: pics.length,
+          createdAt: (prev && prev.createdAt) || FL.iso(), createdByName: (prev && prev.createdByName) || ctx.name, updatedAt: FL.iso(), updatedByName: ctx.name });
+        await FL.replacePhotos(db, ref, pics.map(d => ({ data: d })));
+        FL.banner(""); fMonth = F.month;
+        const keep = { usedAt: F.usedAt, month: F.month, cat: F.cat, vendor: F.vendor };   /* 연속 입력 편의: 날짜·월·항목·지급처 유지 */
+        resetEntry(); Object.assign(F, keep); renderEntry();
+        alert("저장했습니다.");
+      }catch(e){ FL.onErr(e); alert("저장하지 못했습니다. 잠시 후 다시 시도해 주세요."); btn.disabled = false; btn.textContent = editId ? "수정 저장" : "사용내역 저장"; }
+    }
+
+    /* ============================ 2. 월별 사용내역서 ============================ */
+    let rMonth = FL.today().slice(0, 7);
+    function calc(name, ym){
+      const s = siteDoc(name), its = siteItems(name);
+      const rows = CATS.map((c, i) => {
+        const mine = its.filter(x => x.catIdx === i);
+        const cur = mine.filter(x => x.month === ym).reduce((a, x) => a + num(x.amount), 0);
+        const cum = mine.filter(x => x.month <= ym).reduce((a, x) => a + num(x.amount), 0);
+        return { name: CATN[i], budget: num(s.budget[i]), cur, cum };
+      });
+      const sum = k => rows.reduce((a, r) => a + r[k], 0);
+      return { s, rows, tot: { budget: sum("budget"), cur: sum("cur"), cum: sum("cum") } };
+    }
+    function months(name){
+      const its = siteItems(name); const set = new Set(its.map(x => x.month).filter(Boolean));
+      const s = siteDoc(name); if(s.start) set.add(ymOf(s.start));
+      const arr = [...set].sort(); if(!arr.length) return [];
+      const out = []; let [y, m] = arr[0].split("-").map(Number); const [ly, lm] = arr[arr.length - 1].split("-").map(Number);
+      while(y < ly || (y === ly && m <= lm)){ out.push(`${y}-${String(m).padStart(2, "0")}`); m++; if(m > 12){ m = 1; y++; } }
+      return out;
+    }
+    function renderReport(){
+      const host = $("v-s");
+      const c = SITE ? calc(SITE, rMonth) : null, ro = !ctx.canWrite();
+      const totalBudget = c ? (num(c.s.budgetTotal) || c.tot.budget) : 0;
+      host.innerHTML = `${siteSel("siS")}
+      <div class="card"><h2>월별 사용내역서</h2>
+        <div class="row3"><div><label>작성월 (보고월)</label><input type="month" id="rMonth" value="${esc(rMonth)}"></div>
+          <div><label>누계 공정률 (%)</label><input type="number" id="rProg" min="0" max="100" step="0.1" value="${esc(c ? (c.s.progMonth[rMonth] || "") : "")}"${ro ? " readonly" : ""}></div>
+          <div><label>&nbsp;</label>${ro ? "" : `<button class="sbtn wr" type="button" id="btnProg" style="padding:9px 10px;width:100%">공정률 저장</button>`}</div></div>
+        ${c ? `<div style="overflow-x:auto;margin-top:12px"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
+          <tr style="background:var(--surface-2)">${["항목", "계상액", rMonth.slice(5) + "월 사용", "누계 사용", "사용률"].map(h => `<th style="border:1px solid var(--line);padding:5px 6px">${h}</th>`).join("")}</tr>
+          ${c.rows.map(r => `<tr><td style="border:1px solid var(--line);padding:5px 6px">${esc(r.name)}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${fmt(r.budget)}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${fmt(r.cur)}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${fmt(r.cum)}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${pct(r.cum, r.budget)}</td></tr>`).join("")}
+          <tr style="background:var(--surface-2);font-weight:700"><td style="border:1px solid var(--line);padding:5px 6px">계</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${fmt(c.tot.budget)}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${fmt(c.tot.cur)}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${fmt(c.tot.cum)}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${pct(c.tot.cum, totalBudget)}</td></tr></table></div>
+          ${c.tot.budget === 0 ? `<div class="hint" style="color:var(--hazard)">항목별 계상액이 비어 있습니다. [기본정보·계상액] 탭에서 입력하면 사용률이 계산됩니다.</div>` : ""}
+          <div class="btns"><button class="sbtn pri" type="button" data-act="printR">사용내역서 출력 (항목별 상세·사진대지 포함)</button><button class="sbtn" type="button" data-act="printS">요약표만 출력</button></div>` : `<div class="empty">현장을 선택해 주세요.</div>`}
+      </div>
+      ${c ? `<div class="card"><h2>월별 누계 현황</h2>${cumTable(SITE)}<div class="btns"><button class="sbtn" type="button" data-act="printC">월별 누계표 출력</button></div></div>` : ""}`;
+      syncSites();
+    }
+    function cumRows(name){
+      const s = siteDoc(name), its = siteItems(name), ms = months(name);
+      let run = 0;
+      return ms.map(m => { const cur = its.filter(x => x.month === m).reduce((a, x) => a + num(x.amount), 0); run += cur; return { m, cur, cum: run, prog: s.progMonth[m] || "" }; });
+    }
+    function cumTable(name){
+      const rows = cumRows(name), s = siteDoc(name), tb = num(s.budgetTotal) || budgetSum(s);
+      if(!rows.length) return `<div class="empty">입력된 사용내역이 없습니다.</div>`;
+      return `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr style="background:var(--surface-2)">${["월", "당월 사용(원)", "누계 사용(원)", "사용률", "누계 공정률"].map(h => `<th style="border:1px solid var(--line);padding:5px 6px">${h}</th>`).join("")}</tr>
+        ${rows.map(r => `<tr><td style="border:1px solid var(--line);padding:5px 6px;text-align:center">${r.m}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${fmt(r.cur)}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${fmt(r.cum)}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${pct(r.cum, tb)}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${r.prog ? esc(r.prog) + "%" : ""}</td></tr>`).join("")}</table></div>`;
+    }
+    $("v-s").addEventListener("change", e => { if(e.target.id === "rMonth"){ rMonth = e.target.value || rMonth; renderReport(); } });
+    $("v-s").addEventListener("click", async e => {
+      if(e.target.id === "btnProg"){
+        if(!SITE) return;
+        const v = $("rProg").value;
+        try{ await siteRef(SITE).set({ site: SITE, progMonth: { [rMonth]: v } }, { merge: true }); FL.banner(""); alert("저장했습니다."); }catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
+        return;
+      }
+      const b = e.target.closest("[data-act]"); if(!b || !SITE) return;
+      if(b.dataset.act === "printS") FL.showDoc(summaryDoc(SITE, rMonth), false);
+      else if(b.dataset.act === "printC") FL.showDoc(cumDoc(SITE), false);
+      else if(b.dataset.act === "printR"){
+        b.disabled = true;
+        try{
+          const mine = siteItems(SITE).filter(x => x.month === rMonth && x.photoCount);
+          const ph = {}; await Promise.all(mine.map(async x => { ph[x.id] = await FL.loadPhotos(db, `sc_items/${x.id}/photos`); }));
+          FL.showDoc(summaryDoc(SITE, rMonth) + detailDocs(SITE, rMonth, ph), false);
+        }catch(err){ FL.onErr(err); alert("출력할 자료를 불러오지 못했습니다."); }
+        b.disabled = false;
+      }
+    });
+
+    /* ---- 출력 양식 ---- */
+    function summaryDoc(name, ym){
+      const c = calc(name, ym), s = c.s, [y, m] = ym.split("-"), n = v => esc(v == null ? "" : v);
+      const tb = num(s.budgetTotal) || c.tot.budget;
+      return `<div class="fm"><h1 style="letter-spacing:2pt;font-size:17pt">산업안전보건관리비 사용내역서 ( ${y}년 ${+m}월 )</h1>
+      <table><tr><th style="width:21%">건설업체명</th><td style="width:29%">${n(s.company)}</td><th style="width:15%">공 사 명</th><td>${n(s.project)}</td></tr>
+        <tr><th>소 재 지</th><td>${n(s.address)}</td><th>대 표 자</th><td>${n(s.ceo)}</td></tr>
+        <tr><th>공사금액</th><td>${s.amount ? fmt(num(s.amount)) + " 원" : ""}</td><th>공사기간</th><td>${n(s.start)}${s.start || s.end ? " ~ " : ""}${n(s.end)}</td></tr>
+        <tr><th>발 주 자</th><td>${n(s.client)}</td><th>누계공정률</th><td>${s.progMonth[ym] ? n(s.progMonth[ym]) + " %" : ""}</td></tr>
+        <tr><th>계상된<br>산업안전보건관리비</th><td colspan="3">${tb ? fmt(tb) + " 원" : ""}</td></tr></table>
+      <div class="sec">▣ 사 용 금 액 (단위 : 원)</div>
+      <table><tr><th style="width:36%">항 목</th><th>계상액</th><th>${+m}월 사용금액</th><th>누계 사용금액</th><th style="width:10%">사용률</th></tr>
+        <tr><th>계</th><td style="text-align:right">${fmt(c.tot.budget)}</td><td style="text-align:right">${fmt(c.tot.cur)}</td><td style="text-align:right">${fmt(c.tot.cum)}</td><td class="c">${pct(c.tot.cum, tb)}</td></tr>
+        ${c.rows.map(r => `<tr><td>${esc(r.name)}</td><td style="text-align:right">${r.budget ? fmt(r.budget) : ""}</td><td style="text-align:right">${r.cur ? fmt(r.cur) : ""}</td><td style="text-align:right">${r.cum ? fmt(r.cum) : ""}</td><td class="c">${r.budget ? pct(r.cum, r.budget) : ""}</td></tr>`).join("")}</table>
+      <p style="margin:12pt 0 0;text-align:center">「건설업 산업안전보건관리비 계상 및 사용기준」 제10조제1항에 따라 위와 같이 사용내역서를 작성하였습니다.</p>
+      <p style="text-align:center;margin:14pt 0">${y}년 &nbsp;&nbsp; ${+m}월 &nbsp;&nbsp; 일</p>
+      <p style="margin:6pt 0">작 성 자 &nbsp;&nbsp; 직책 : ______________ &nbsp;&nbsp; 성명 : ______________ &nbsp;(서명)</p>
+      <p style="margin:6pt 0">확 인 자 &nbsp;&nbsp; 직책 : ______________ &nbsp;&nbsp; 성명 : ______________ &nbsp;(서명)</p></div>`;
+    }
+    function detailDocs(name, ym, ph){
+      const s = siteDoc(name), its = siteItems(name).filter(x => x.month === ym), [y, m] = ym.split("-");
+      let html = "";
+      CATS.forEach((cn, i) => {
+        const rows = its.filter(x => x.catIdx === i).sort((a, b) => String(a.usedAt).localeCompare(String(b.usedAt)));
+        if(!rows.length) return;
+        const tot = rows.reduce((a, x) => a + num(x.amount), 0);
+        html += `<div class="fm pb"><h1 style="font-size:15pt;letter-spacing:1pt">항목별 사용내역 ( ${y}년 ${+m}월 )</h1>
+          <div class="sec">${i + 1}. ${esc(cn)} &nbsp;·&nbsp; ${esc(name)}</div>
+          <table><tr><th style="width:5%">No</th><th style="width:11%">사용일</th><th>세부내용</th><th style="width:9%">규격·단위</th><th style="width:7%">수량</th><th style="width:11%">단가</th><th style="width:12%">금액(원)</th><th style="width:13%">지급처</th><th style="width:10%">증빙</th></tr>
+          ${rows.map((x, k) => `<tr><td class="c">${k + 1}</td><td class="c">${esc(x.usedAt)}</td><td>${esc(x.desc)}${x.note ? `<br><span style="font-size:8pt">(${esc(x.note)})</span>` : ""}</td><td class="c">${esc(x.unit)}</td><td class="c">${esc(x.qty)}</td><td style="text-align:right">${x.price !== "" && x.price != null ? fmt(num(x.price)) : ""}</td><td style="text-align:right">${fmt(num(x.amount))}</td><td>${esc(x.vendor)}</td><td class="c">${esc(x.evid)}</td></tr>`).join("")}
+          <tr><th colspan="6">합 계</th><td style="text-align:right"><b>${fmt(tot)}</b></td><td colspan="2"></td></tr></table></div>`;
+        const withPh = rows.filter(x => (ph[x.id] || []).length);
+        if(withPh.length) html += `<div class="fm pb"><h1 style="font-size:15pt;letter-spacing:1pt">${i + 1}. 사 진 대 지</h1><div class="sec">${esc(cn)} · ${y}년 ${+m}월</div>
+          <div class="ph">${withPh.map(x => (ph[x.id] || []).map(p => `<div><img src="${p.data}" alt=""><div style="margin-top:2pt">${esc(x.usedAt)} · ${esc(x.desc)}</div></div>`).join("")).join("")}</div></div>`;
+      });
+      return html;
+    }
+    function cumDoc(name){
+      const rows = cumRows(name), s = siteDoc(name), tb = num(s.budgetTotal) || budgetSum(s);
+      return `<div class="fm"><h1 style="font-size:17pt;letter-spacing:2pt">산업안전보건관리비 월별 사용 누계</h1>
+      <div class="meta"><div>현장명 : <b>${esc(name)}</b><br>계상액 : ${tb ? fmt(tb) + " 원" : ""}</div></div>
+      <table><tr><th>월</th><th>당월 사용(원)</th><th>누계 사용(원)</th><th>사용률</th><th>누계 공정률</th></tr>
+      ${rows.map(r => `<tr><td class="c">${r.m}</td><td style="text-align:right">${fmt(r.cur)}</td><td style="text-align:right">${fmt(r.cum)}</td><td class="c">${pct(r.cum, tb)}</td><td class="c">${r.prog ? esc(r.prog) + " %" : ""}</td></tr>`).join("")}</table></div>`;
+    }
+
+    /* ============================ 3. 기본정보·계상액 ============================ */
+    let SI = siteDoc(SITE);
+    function loadSI(){ SI = siteDoc(SITE); }
+    function renderBase(){
+      const ro = !ctx.canWrite(), bs = budgetSum(SI), bt = num(SI.budgetTotal);
+      $("v-b").innerHTML = `${siteSel("siB")}
+      <div class="card"><h2>현장 기본정보</h2>
+        <div class="row2"><div><label>건설업체명</label>${FL.inp("company", SI.company, {ro})}</div><div><label>공사명</label>${FL.inp("project", SI.project, {ro})}</div></div>
+        <div class="row2"><div><label>소재지</label>${FL.inp("address", SI.address, {ro})}</div><div><label>대표자</label>${FL.inp("ceo", SI.ceo, {ro})}</div></div>
+        <div class="row3"><div><label>발주자</label>${FL.inp("client", SI.client, {ro})}</div><div><label>공사금액 (원)</label>${FL.inp("amount", SI.amount, {type:"number", extra:'min="0" inputmode="numeric"', ro})}</div><div></div></div>
+        <div class="row2"><div><label>착공일</label>${FL.inp("start", SI.start, {type:"date", ro})}</div><div><label>준공예정일</label>${FL.inp("end", SI.end, {type:"date", ro})}</div></div>
+      </div>
+      <div class="card"><h2>항목별 계상액 (사용계획 P-08 4.2)</h2>
+        <label class="first">계상된 산업안전보건관리비 (원)</label>${FL.inp("budgetTotal", SI.budgetTotal, {type:"number", extra:'min="0" inputmode="numeric"', ro})}
+        <div class="rows" style="margin-top:10px">${CATN.map((c, i) => `<div class="rrow" style="grid-template-columns:1.6fr 1fr"><div style="align-self:center">${esc(c)}</div>${FL.inp(`budget.${i}`, SI.budget[i], {type:"number", extra:'min="0" inputmode="numeric" placeholder="0"', ro})}</div>`).join("")}</div>
+        <div class="hint" id="bSum" style="font-size:13px;color:var(--ink)">항목별 합계 <b>${fmt(bs)}</b>원${bt && Math.round(bt) !== Math.round(bs) ? ` <span class="tag warn">계상된 산안비와 ${fmt(Math.abs(bt - bs))}원 차이</span>` : ""}</div>
+        ${ro ? "" : `<button class="primary wr" id="btnSaveB" type="button">저장</button>`}
+      </div>`;
+      syncSites();
+    }
+    FL.bind($("v-b"), () => SI, k => {
+      if(k.startsWith("budget.") || k === "budgetTotal"){
+        const bs = budgetSum(SI), bt = num(SI.budgetTotal);
+        $("bSum").innerHTML = `항목별 합계 <b>${fmt(bs)}</b>원${bt && Math.round(bt) !== Math.round(bs) ? ` <span class="tag warn">계상된 산안비와 ${fmt(Math.abs(bt - bs))}원 차이</span>` : ""}`;
+      }
+    });
+    $("v-b").addEventListener("click", async e => {
+      if(e.target.id !== "btnSaveB") return;
+      if(!SITE){ alert("현장을 선택해 주세요."); return; }
+      const btn = e.target; btn.disabled = true; btn.textContent = "저장 중…";
+      try{
+        const { plan, progMonth, ...base } = SI;
+        await siteRef(SITE).set({ ...base, site: SITE, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true });
+        FL.banner(""); alert("저장했습니다.");
+      }catch(err){ FL.onErr(err); alert("저장하지 못했습니다. 잠시 후 다시 시도해 주세요."); }
+      btn.disabled = false; btn.textContent = "저장";
+    });
+
+    /* ============================ 4. 사용계획 ============================ */
+    function renderPlan(){
+      const ro = !ctx.canWrite(), P = SI.plan, cols = [0, 1, 2, 3];
+      const rowSum = i => cols.reduce((a, j) => a + num(P.amt[`${i}_${j}`]), 0);
+      const colSum = j => CATS.reduce((a, _, i) => a + num(P.amt[`${i}_${j}`]), 0);
+      const total = cols.reduce((a, j) => a + colSum(j), 0);
+      $("v-p").innerHTML = `${siteSel("siP")}
+      <div class="card"><h2>산업안전보건관리비 사용계획 (7-1-1)</h2>
+        <div class="hint" style="margin:0 0 8px">연도별 사용 계획액(원)을 입력하세요. 항목별 계획 합계가 계상액과 비교되고, 연도별 사용률이 계산됩니다. (계상액은 [기본정보·계상액] 탭)</div>
+        <div style="overflow-x:auto"><table style="width:100%;min-width:640px;border-collapse:collapse;font-size:12.5px">
+          <tr style="background:var(--surface-2)"><th style="border:1px solid var(--line);padding:5px">항목</th>${cols.map(j => `<th style="border:1px solid var(--line);padding:5px;width:14%">${FL.inp(`plan.years.${j}`, P.years[j], {ph:"연도 (예: 2026)", ro})}</th>`).join("")}<th style="border:1px solid var(--line);padding:5px">계획 합계</th><th style="border:1px solid var(--line);padding:5px">계상액 대비</th></tr>
+          <tr><td style="border:1px solid var(--line);padding:5px">예상 기성공정률 (%)</td>${cols.map(j => `<td style="border:1px solid var(--line);padding:3px">${FL.inp(`plan.prog.${j}`, P.prog[j], {type:"number", extra:'min="0" max="100" step="0.1"', ro})}</td>`).join("")}<td colspan="2" style="border:1px solid var(--line)"></td></tr>
+          ${CATN.map((c, i) => `<tr><td style="border:1px solid var(--line);padding:5px">${esc(c)}</td>${cols.map(j => `<td style="border:1px solid var(--line);padding:3px">${FL.inp(`plan.amt.${i}_${j}`, P.amt[`${i}_${j}`] || "", {type:"number", extra:'min="0" inputmode="numeric"', ro})}</td>`).join("")}
+            <td style="border:1px solid var(--line);padding:5px;text-align:right" data-rs="${i}">${fmt(rowSum(i))}</td><td style="border:1px solid var(--line);padding:5px;text-align:right" data-rd="${i}">${planDiff(i, rowSum(i))}</td></tr>`).join("")}
+          <tr style="background:var(--surface-2);font-weight:700"><td style="border:1px solid var(--line);padding:5px">합 계</td>${cols.map(j => `<td style="border:1px solid var(--line);padding:5px;text-align:right" data-cs="${j}">${fmt(colSum(j))}</td>`).join("")}<td style="border:1px solid var(--line);padding:5px;text-align:right" id="pTot">${fmt(total)}</td><td style="border:1px solid var(--line)"></td></tr>
+          <tr><td style="border:1px solid var(--line);padding:5px">연도별 사용률</td>${cols.map(j => `<td style="border:1px solid var(--line);padding:5px;text-align:right" data-cp="${j}">${total ? pct(colSum(j), total) : "-"}</td>`).join("")}<td colspan="2" style="border:1px solid var(--line)"></td></tr>
+        </table></div>
+        <div class="btns">${ro ? "" : `<button class="sbtn pri wr" type="button" id="btnSaveP">사용계획 저장</button>`}<button class="sbtn" type="button" data-act="printP">사용계획 출력</button></div>
+      </div>`;
+      syncSites();
+    }
+    function planDiff(i, sum){ const b = num(SI.budget[i]); if(!b && !sum) return ""; if(!b) return "계상액 없음"; const d = sum - b; return d === 0 ? "일치" : (d > 0 ? "+" : "") + fmt(d); }
+    FL.bind($("v-p"), () => SI, k => {
+      if(!k.startsWith("plan.amt.")) return;
+      const P = SI.plan, rs = i => [0, 1, 2, 3].reduce((a, j) => a + num(P.amt[`${i}_${j}`]), 0), cs = j => CATS.reduce((a, _, i) => a + num(P.amt[`${i}_${j}`]), 0);
+      const total = [0, 1, 2, 3].reduce((a, j) => a + cs(j), 0);
+      CATS.forEach((_, i) => { document.querySelector(`#v-p [data-rs="${i}"]`).textContent = fmt(rs(i)); document.querySelector(`#v-p [data-rd="${i}"]`).textContent = planDiff(i, rs(i)); });
+      [0, 1, 2, 3].forEach(j => { document.querySelector(`#v-p [data-cs="${j}"]`).textContent = fmt(cs(j)); document.querySelector(`#v-p [data-cp="${j}"]`).textContent = total ? pct(cs(j), total) : "-"; });
+      $("pTot").textContent = fmt(total);
+    });
+    $("v-p").addEventListener("click", async e => {
+      if(e.target.id === "btnSaveP"){
+        if(!SITE){ alert("현장을 선택해 주세요."); return; }
+        const btn = e.target; btn.disabled = true;
+        try{ await siteRef(SITE).set({ site: SITE, plan: SI.plan, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); FL.banner(""); alert("저장했습니다."); }catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
+        btn.disabled = false; return;
+      }
+      if(e.target.closest("[data-act=printP]")) FL.showDoc(planDoc(), true);
+    });
+    function planDoc(){
+      const P = SI.plan, cols = [0, 1, 2, 3].filter(j => P.years[j] || CATS.some((_, i) => num(P.amt[`${i}_${j}`])));
+      const cs = j => CATS.reduce((a, _, i) => a + num(P.amt[`${i}_${j}`]), 0), rs = i => cols.reduce((a, j) => a + num(P.amt[`${i}_${j}`]), 0);
+      const total = cols.reduce((a, j) => a + cs(j), 0), bt = num(SI.budgetTotal) || budgetSum(SI);
+      return `<div class="fm"><h1 style="font-size:17pt;letter-spacing:2pt">산업안전보건관리비 사용계획</h1>
+      <div class="meta"><div>현 장 명 : <b>${esc(SI.project || SITE)}</b><br>공사금액 : ${SI.amount ? fmt(num(SI.amount)) + " 원" : ""} &nbsp; 계상액 : ${bt ? fmt(bt) + " 원" : ""}</div>${FL.signBox(["현장소장", "안전관리자"])}</div>
+      <table><tr><th style="width:30%" rowspan="2">항 목</th>${cols.map(j => `<th colspan="2">${esc(P.years[j])}년</th>`).join("")}<th colspan="2">합 계</th></tr>
+        <tr>${cols.map(() => `<th>사용계획</th><th>사용률</th>`).join("")}<th>사용계획</th><th>계상액</th></tr>
+        <tr><td class="c">예상 기성공정률</td>${cols.map(j => `<td class="c" colspan="2">${P.prog[j] ? esc(P.prog[j]) + " %" : ""}</td>`).join("")}<td colspan="2"></td></tr>
+        ${CATN.map((c, i) => `<tr><td>${esc(c)}</td>${cols.map(j => `<td style="text-align:right">${num(P.amt[`${i}_${j}`]) ? fmt(num(P.amt[`${i}_${j}`])) : ""}</td><td class="c">${num(P.amt[`${i}_${j}`]) && rs(i) ? pct(num(P.amt[`${i}_${j}`]), rs(i)) : ""}</td>`).join("")}<td style="text-align:right">${rs(i) ? fmt(rs(i)) : ""}</td><td style="text-align:right">${num(SI.budget[i]) ? fmt(num(SI.budget[i])) : ""}</td></tr>`).join("")}
+        <tr><th>합 계</th>${cols.map(j => `<td style="text-align:right"><b>${fmt(cs(j))}</b></td><td class="c">${total ? pct(cs(j), total) : ""}</td>`).join("")}<td style="text-align:right"><b>${fmt(total)}</b></td><td style="text-align:right"><b>${fmt(bt)}</b></td></tr></table></div>`;
+    }
+
+    /* ============================ 시작 ============================ */
+    function renderAll(){
+      const a = document.activeElement;
+      const typing = a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && !a.matches("select[data-site]");
+      if(typing) return;
+      renderEntry(); renderReport(); renderBase(); renderPlan();
+    }
+    FL.onSites(list => {
+      if(!SITE || !list.includes(SITE)) SITE = list[0] || "";
+      loadSI(); renderAll(); syncSites();
+    });
+    db.collection("sc_sites").onSnapshot(s => {
+      sites = {}; s.docs.forEach(d => { const v = d.data(); if(v && v.site) sites[v.site] = v; });
+      const a = document.activeElement; if(!(a && a.closest && a.closest("#v-b,#v-p"))) loadSI();
+      FL.banner(""); renderAll();
+    }, FL.onErr);
+    db.collection("sc_items").orderBy("usedAt", "desc").limit(1500).onSnapshot(s => {
+      items = s.docs.map(d => ({ id: d.id, ...d.data() })); FL.banner("");
+      const a = document.activeElement; if(a && a.closest && a.closest("#v-i") && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) renderEntryList(); else renderAll();
+      if(!(a && a.closest && a.closest("#v-s") && a.tagName === "INPUT")) renderReport();
+    }, FL.onErr);
+    renderAll();
+  }
+});
+</script>
+</body>
+</html>
