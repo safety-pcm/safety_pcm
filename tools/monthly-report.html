@@ -129,18 +129,27 @@ FL.start({
       const ym = F.month, site = F.site, miss = [];
       const inMonth = s => String(s || "").startsWith(ym);
       const safe = async (label, fn, field) => { try{ return (await fn()).filter(x => x.site === site && inMonth(x[field])); }catch(e){ console.warn(label, e); miss.push(label); return []; } };
-      const [dl, ed, tb, pt, nm] = await Promise.all([
+      const [dl, ed, tb, pt, nm, ac] = await Promise.all([
         safe("일일안전일지", () => fetchCol("dl_logs", "date"), "date"),
         safe("교육일지", () => fetchCol("ed_logs", "date"), "date"),
         safe("TBM 일지", () => fetchCol("tb_logs", "date"), "date"),
         safe("현장순회점검", () => fetchCol("nm_patrols", "date"), "date"),
-        safe("아차사고", () => fetchCol("nm_reports", "createdAt"), "createdAt")
+        safe("아차사고", () => fetchCol("nm_reports", "createdAt"), "createdAt"),
+        safe("재해 발생 보고·조사", () => fetchCol("ac_reports", "at"), "at")
       ]);
       /* 재해: 일일안전일지에 기록한 재해자 수(경미재해로 집계 — 중대재해·휴업일수는 직접 입력) */
       const accN = dl.filter(l => !l.noAcc).reduce((a, l) => a + (l.acc || []).filter(r => r.name || r.what).length, 0);
       F.acc.minor.n = String(accN);
+      /* 재해 발생 보고·조사(10-1)에 등록한 건이 있으면 그 기록을 기준으로 덮어씀(사망·중대재해 / 휴업 재해) */
+      const acj = ac.filter(r => r.kind !== "물적 피해·기타"), acMaj = acj.filter(r => r.kind === "사망·중대재해"), acMin = acj.filter(r => r.kind !== "사망·중대재해");
+      if(acj.length){
+        F.acc.major.n = String(acMaj.length); F.acc.major.days = String(acMaj.reduce((a, r) => a + num(r.lost), 0));
+        F.acc.minor.n = String(acMin.length); F.acc.minor.days = String(acMin.reduce((a, r) => a + num(r.lost), 0));
+        F.acc.minor.note = "재해 발생 보고·조사 기록 기준";
+      }
       const nmN = nm.filter(r => inMonth(r.occurredAt || r.createdAt)).length;
-      F.acc.minor.note = nmN ? `아차사고 신고 ${nmN}건 별도` : F.acc.minor.note.replace(/아차사고 신고 \d+건 별도/, "").trim();
+      const accBase = String(F.acc.minor.note || "").replace(/,? ?아차사고 신고 \d+건 별도/, "").trim();
+      F.acc.minor.note = nmN ? (accBase ? accBase + ", " : "") + `아차사고 신고 ${nmN}건 별도` : accBase;
       /* 교육 */
       const kinds = [["신규채용자 교육", 0], ["특별안전교육", 1], ["관리감독자 교육", 2], ["정기안전교육", 3]];
       const ppl = x => num(x.cntDone) || num(x.rosterCount) || num(x.cntAll);
