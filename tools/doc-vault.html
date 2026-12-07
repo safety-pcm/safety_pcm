@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>현장 서류 보관함</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "dv";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   현장 서류 보관함 (도구 키: dv)
+   - 스캔·사진·PDF 서류를 현장·파일철 번호별로 보관합니다.
+   - 목록용 정보는 dv_files, 파일 본문(base64)은 dv_blobs(같은 문서 번호)에 나누어 저장합니다.
+     Firestore 문서 1개 한도(1MiB) 때문에 사진은 자동 압축하고, PDF 는 약 700KB 이하만 올릴 수 있습니다.
+   ========================================================================= */
+const CAB = [
+  ["5-2","선임·조직", ["5-2-1 방침 및 목표 사진","5-2-2 현장 안전관리조직도","5-2-3 안전보건총괄책임자 지정서","5-2-4 안전보건관리책임자 선임서","5-2-5 안전관리자·보건관리자 선임서","5-2-6 관리감독자 지정서","5-2-7 업무분장표","5-2-8 안전보건조정자 선임(지정)서"]],
+  ["5-3","근로자 협의·참여", ["5-3-1 노사협의체 회의록","5-3-2 안전보건협의체 회의록","5-3-3 종사자 의견청취·작업중지 요청 기록"]],
+  ["6-1","위험성평가", ["6-1-1 최초 위험성평가","6-1-2 수시 위험성평가","6-1-3 정기 위험성평가","6-1-4~6 월·주·일 위험성평가","6-1-7 유해위험요인 체크리스트"]],
+  ["6-2","법규·법정 계획서", ["6-2-1 안전관리계획서","6-2-2 유해위험방지계획서","6-2-3 건설공사 안전보건대장","6-2-4 산업안전보건법령 요지 게시","6-2-5 안전보건관리규정"]],
+  ["6-3","목표·세부추진계획", ["6-3-1 현장 안전보건 목표 및 세부추진계획"]],
+  ["7-2","근로자 출입등록", ["7-2 근로자 출입등록 관련 서류"]],
+  ["7-3","의사소통·문서관리", ["7-3-1 배포 매뉴얼·절차서 및 배포 대장","7-3-2 문서접수·발송 대장, 보존 목록"]],
+  ["8-1","작업계획서·장비·보호구·보건", ["8-1-2 작업계획서","8-1-3 장비 반입·점검","8-1-4 보호구 지급대장","8-1-5 보건관리(MSDS·건강진단 사후관리)"]],
+  ["8-2","협력업체 관리", ["8-2-1 협력업체 안전보건관리계획서","8-2-2 안전수칙 준수 서약서","8-2-3 협력업체 반기 평가표"]],
+  ["8-3","비상대응", ["8-3-1 비상조치계획 및 비상연락망","8-3-2 비상대응훈련 계획 및 결과보고서"]],
+  ["9-1","합동점검·평가", ["9-1-3 합동 안전보건점검일지","9-1-6 세부추진계획 이행 기록","9-1-7 안전보건관계자 업무수행 평가표"]],
+  ["9-2","중처법 반기 이행점검", ["9-2-1 이행점검 결과 및 개선조치 결과보고서"]],
+  ["9-3","내부심사 대응", ["9-3-1 내부심사 결과 및 부적합 보고서"]],
+  ["10-1","재해 발생 보고·조사", ["10-1-1 중대재해 발생 보고","10-1-2 재해조사 결과·재발방지 대책 보고서","10-1-3 산업재해조사표 사본"]]
+];
+const MAXLEN = 900000; /* base64 문자열 한도(문서 1MiB 안쪽) */
+
+FL.start({
+  key: "dv", title: "현장 서류 보관함",
+  tabs: [["l", "보관함"], ["n", "서류 올리기"]],
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc;
+    let LIST = [], busy = false, picked = [];
+    const cabName = c => { const x = CAB.find(a => a[0] === c); return x ? `${x[0]} ${x[1]}` : c; };
+
+    $("v-n").innerHTML = `<div class="card"><h2>서류 올리기</h2>
+      <div class="row2"><div><label class="first">현장</label><select id="nSite"></select></div>
+      <div><label class="first">파일철</label><select id="nCab">${CAB.map(c => `<option value="${c[0]}">${esc(c[0] + " " + c[1])}</option>`).join("")}</select></div></div>
+      <label>서류 종류</label><select id="nDoc"></select>
+      <div class="row2"><div><label>서류 제목(선택)</label><input id="nTitle" placeholder="예: 2026년 12월 분"></div><div><label>서류 일자</label><input id="nDate" type="date"></div></div>
+      <label>메모(선택)</label><textarea id="nNote"></textarea>
+      <label>파일 (사진·PDF, 여러 장 가능)</label>
+      <div class="btns"><button class="sbtn" type="button" id="bCam">사진 촬영</button><button class="sbtn" type="button" id="bFile">파일 선택</button></div>
+      <input id="fCam" type="file" accept="image/*" capture="environment" hidden><input id="fFile" type="file" accept="image/*,application/pdf" multiple hidden>
+      <div id="nPicked" class="hint">선택한 파일이 없습니다.</div>
+      <button class="primary" id="nSave" type="button">보관함에 저장</button>
+      <div class="hint">사진은 자동으로 줄여 저장합니다. PDF는 약 700KB 이하만 올릴 수 있으며, 더 크면 파일 크기를 줄이거나 사진으로 찍어 올려 주세요.</div></div>`;
+    $("v-l").innerHTML = `<div class="card"><h2>보관함</h2>
+      <div class="row3"><div><label class="first">현장</label><select id="lSite"></select></div>
+      <div><label class="first">파일철</label><select id="lCab"><option value="">전체</option>${CAB.map(c => `<option value="${c[0]}">${esc(c[0] + " " + c[1])}</option>`).join("")}</select></div>
+      <div><label class="first">검색</label><input id="lQ" placeholder="제목·메모·종류"></div></div>
+      <div id="lBody"></div></div>
+      <div id="dvModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:90;align-items:center;justify-content:center;padding:16px"><div style="max-width:96vw;max-height:94vh;background:var(--surface);padding:10px;display:flex;flex-direction:column;gap:8px"><div class="btns" style="margin:0"><button class="sbtn" type="button" id="mClose">닫기</button><a class="sbtn" id="mDl" style="text-decoration:none">내려받기</a><button class="sbtn" type="button" id="mPrint">인쇄</button></div><div id="mBody" style="overflow:auto"></div></div></div>`;
+
+    function fillDoc(){ const c = CAB.find(a => a[0] === $("nCab").value); $("nDoc").innerHTML = (c ? c[2] : []).concat(["기타"]).map(d => `<option>${esc(d)}</option>`).join(""); }
+    function showPicked(){ $("nPicked").innerHTML = picked.length ? picked.map(p => `· ${esc(p.name)} (${Math.round(p.size / 1024)}KB 원본)`).join("<br>") : "선택한 파일이 없습니다."; }
+    function addFiles(fl){ [...fl].forEach(f => { if(/^image\//.test(f.type) || f.type === "application/pdf") picked.push(f); else alert(f.name + ": 사진 또는 PDF만 올릴 수 있습니다."); }); showPicked(); }
+    $("nCab").onchange = fillDoc; fillDoc(); $("nDate").value = FL.today();
+    $("bCam").onclick = () => $("fCam").click(); $("bFile").onclick = () => $("fFile").click();
+    $("fCam").onchange = e => { addFiles(e.target.files); e.target.value = ""; }; $("fFile").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
+
+    const readURL = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+    const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+    async function toData(f){
+      if(f.type === "application/pdf"){ const u = await readURL(f); if(u.length > MAXLEN) throw new Error(f.name + ": PDF가 너무 큽니다(약 700KB 이하만 가능)."); return { data: u, type: f.type, name: f.name }; }
+      const img = await loadImg(await readURL(f)); let maxDim = 1800, q = 0.72;
+      for(let n = 0; n < 8; n++){
+        const sc = Math.min(1, maxDim / Math.max(img.width, img.height)), cv = document.createElement("canvas");
+        cv.width = Math.max(1, Math.round(img.width * sc)); cv.height = Math.max(1, Math.round(img.height * sc));
+        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+        const u = cv.toDataURL("image/jpeg", q); if(u.length <= MAXLEN) return { data: u, type: "image/jpeg", name: f.name.replace(/\.[^.]+$/, "") + ".jpg" };
+        q = Math.max(0.35, q - 0.08); maxDim = Math.round(maxDim * 0.85);
+      }
+      throw new Error(f.name + ": 사진을 충분히 줄이지 못했습니다.");
+    }
+    $("nSave").onclick = async () => {
+      if(!ctx.canWrite() || busy) return; const site = $("nSite").value;
+      if(!site){ alert("현장을 선택해 주세요."); return; } if(!picked.length){ alert("올릴 파일을 선택해 주세요."); return; }
+      busy = true; $("nSave").disabled = true; let ok = 0;
+      try{
+        for(const f of picked){
+          $("nSave").textContent = `저장 중… (${ok + 1}/${picked.length})`;
+          const d = await toData(f), ref = db.collection("dv_files").doc();
+          await db.collection("dv_blobs").doc(ref.id).set({ data: d.data });
+          await ref.set({ site, cab: $("nCab").value, docType: $("nDoc").value, title: $("nTitle").value.trim(), date: $("nDate").value, note: $("nNote").value.trim(), fileName: d.name, mime: d.type, bytes: d.data.length, createdAt: FL.iso(), createdByName: ctx.name });
+          ok++;
+        }
+        picked = []; showPicked(); $("nTitle").value = ""; $("nNote").value = ""; FL.banner(""); alert(`${ok}개 파일을 저장했습니다.`); load();
+      }catch(e){ if(e && e.code) FL.onErr(e); else alert((e && e.message) || "저장하지 못했습니다."); if(ok) load(); }
+      busy = false; $("nSave").disabled = false; $("nSave").textContent = "보관함에 저장";
+    };
+
+    async function load(){
+      try{ const s = await db.collection("dv_files").orderBy("createdAt", "desc").limit(500).get(); LIST = s.docs.map(d => ({ id: d.id, ...d.data() })); FL.banner(""); }catch(e){ FL.onErr(e); }
+      renderList();
+    }
+    function renderList(){
+      const site = $("lSite").value, cab = $("lCab").value, q = $("lQ").value.trim().toLowerCase();
+      const rows = LIST.filter(x => (!site || x.site === site) && (!cab || x.cab === cab) && (!q || [x.title, x.note, x.docType, x.fileName].join(" ").toLowerCase().includes(q)));
+      $("lBody").innerHTML = rows.length ? rows.map(x => `<div style="border:1px solid var(--line);padding:10px;margin-top:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" data-id="${esc(x.id)}">
+        <div style="flex:1;min-width:200px"><b>${esc(x.docType)}</b>${x.title ? " · " + esc(x.title) : ""}<div style="font-size:12px;color:var(--ink-soft)">${esc(x.site)} · ${esc(cabName(x.cab))} · ${esc(x.date || "")} · ${esc(x.mime === "application/pdf" ? "PDF" : "사진")} · ${Math.round((x.bytes || 0) * 0.75 / 1024)}KB${x.createdByName ? " · " + esc(x.createdByName) : ""}</div>${x.note ? `<div style="font-size:12px">${esc(x.note)}</div>` : ""}</div>
+        <button class="sbtn" type="button" data-act="view">보기</button>${ctx.canDelete() ? `<button class="sbtn" type="button" data-act="del">삭제</button>` : ""}</div>`).join("") : `<div class="empty">보관된 서류가 없습니다.</div>`;
+    }
+    let curUrl = "";
+    async function openFile(id){
+      const x = LIST.find(a => a.id === id); if(!x) return;
+      try{
+        const s = await db.collection("dv_blobs").doc(id).get(); if(!s.exists){ alert("파일 본문을 찾지 못했습니다."); return; }
+        const data = s.data().data, bin = atob(data.split(",")[1]), arr = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        if(curUrl) URL.revokeObjectURL(curUrl); curUrl = URL.createObjectURL(new Blob([arr], { type: x.mime }));
+        $("mBody").innerHTML = x.mime === "application/pdf" ? `<iframe src="${curUrl}" style="width:90vw;height:78vh;border:0"></iframe>` : `<img src="${curUrl}" style="max-width:90vw;max-height:78vh;display:block">`;
+        $("mDl").href = curUrl; $("mDl").download = x.fileName || "file"; $("dvModal").style.display = "flex";
+      }catch(e){ FL.onErr(e); }
+    }
+    $("mClose").onclick = () => { $("dvModal").style.display = "none"; $("mBody").innerHTML = ""; };
+    $("mPrint").onclick = () => { const f = $("mBody").querySelector("iframe"); if(f){ try{ f.contentWindow.print(); }catch(e){ window.open(curUrl); } } else { const w = window.open(""); if(w){ w.document.write(`<img src="${curUrl}" style="max-width:100%" onload="print()">`); w.document.close(); } } };
+    $("v-l").addEventListener("click", async e => {
+      const b = e.target.closest("[data-act]"); if(!b) return; const id = b.closest("[data-id]").dataset.id;
+      if(b.dataset.act === "view") openFile(id);
+      else if(b.dataset.act === "del"){ if(!ctx.canDelete() || !confirm("이 서류를 삭제할까요? 되돌릴 수 없습니다.")) return;
+        try{ await db.collection("dv_blobs").doc(id).delete(); await db.collection("dv_files").doc(id).delete(); LIST = LIST.filter(a => a.id !== id); renderList(); }catch(err){ FL.onErr(err); } }
+    });
+    ["lSite", "lCab"].forEach(i => $(i).onchange = renderList); $("lQ").oninput = renderList;
+    FL.onSites(() => { FL.fillSite($("nSite")); FL.fillSite($("lSite"), true); renderList(); });
+    if(!ctx.canWrite()){ $("nSave").disabled = true; $("nSave").textContent = "저장 권한이 없습니다"; }
+    load();
+  }
+});
+</script>
+</body>
+</html>
