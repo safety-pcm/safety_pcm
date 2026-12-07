@@ -68,6 +68,7 @@ FL.start({
     function fillDoc(){ const c = CAB.find(a => a[0] === $("nCab").value); $("nDoc").innerHTML = (c ? c[2] : []).concat(["기타"]).map(d => `<option>${esc(d)}</option>`).join(""); }
     function showPicked(){ $("nPicked").innerHTML = picked.length ? picked.map(p => `· ${esc(p.name)} (${Math.round(p.size / 1024)}KB 원본)`).join("<br>") : "선택한 파일이 없습니다."; }
     function addFiles(fl){ [...fl].forEach(f => { if(/^image\//.test(f.type) || f.type === "application/pdf") picked.push(f); else alert(f.name + ": 사진 또는 PDF만 올릴 수 있습니다."); }); showPicked(); }
+    const hc = decodeURIComponent(location.hash.replace("#", "")); if(CAB.some(c => c[0] === hc)){ $("nCab").value = hc; $("lCab").value = hc; }
     $("nCab").onchange = fillDoc; fillDoc(); $("nDate").value = FL.today();
     $("bCam").onclick = () => $("fCam").click(); $("bFile").onclick = () => $("fFile").click();
     $("fCam").onchange = e => { addFiles(e.target.files); e.target.value = ""; }; $("fFile").onchange = e => { addFiles(e.target.files); e.target.value = ""; };

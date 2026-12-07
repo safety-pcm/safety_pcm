@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>현장 서류 현황</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "ds";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   현장 서류 현황 (도구 키: ds, 컬렉션 ds_docs)
+   - 파일철(5-2~10-1)의 서류 항목별로 보유·작성일·갱신 예정일·담당을 기록합니다.
+   - 서류 보관함(dv_files)에 올린 파일 수가 항목마다 함께 표시되고, 보관함으로 바로 이동합니다.
+   - 문서 번호: <현장키>_<서류번호>.  메뉴에서 #6-2 처럼 파일철 번호를 붙여 열면 그 파일철만 보여 줍니다.
+   ========================================================================= */
+const CAB = [
+  ["5-2","선임·조직", ["5-2-1 방침 및 목표 사진","5-2-2 현장 안전관리조직도","5-2-3 안전보건총괄책임자 지정서","5-2-4 안전보건관리책임자 선임서","5-2-5 안전관리자·보건관리자 선임서","5-2-6 관리감독자 지정서","5-2-7 업무분장표","5-2-8 안전보건조정자 선임(지정)서"]],
+  ["5-3","근로자 협의·참여", ["5-3-1 노사협의체 회의록","5-3-2 안전보건협의체 회의록","5-3-3 종사자 의견청취·작업중지 요청 기록"]],
+  ["6-1","위험성평가", ["6-1-1 최초 위험성평가","6-1-2 수시 위험성평가","6-1-3 정기 위험성평가","6-1-4~6 월·주·일 위험성평가","6-1-7 유해위험요인 체크리스트"]],
+  ["6-2","법규·법정 계획서", ["6-2-1 안전관리계획서","6-2-2 유해위험방지계획서","6-2-3 건설공사 안전보건대장","6-2-4 산업안전보건법령 요지 게시","6-2-5 안전보건관리규정"]],
+  ["6-3","목표·세부추진계획", ["6-3-1 현장 안전보건 목표 및 세부추진계획"]],
+  ["7-2","근로자 출입등록", ["7-2 근로자 출입등록 관련 서류"]],
+  ["7-3","의사소통·문서관리", ["7-3-1 배포 매뉴얼·절차서 및 배포 대장","7-3-2 문서접수·발송 대장, 보존 목록"]],
+  ["8-1","작업계획서·장비·보호구·보건", ["8-1-2 작업계획서","8-1-3 장비 반입·점검","8-1-4 보호구 지급대장","8-1-5 보건관리(MSDS·건강진단 사후관리)"]],
+  ["8-2","협력업체 관리", ["8-2-1 협력업체 안전보건관리계획서","8-2-2 안전수칙 준수 서약서","8-2-3 협력업체 반기 평가표"]],
+  ["8-3","비상대응", ["8-3-1 비상조치계획 및 비상연락망","8-3-2 비상대응훈련 계획 및 결과보고서"]],
+  ["9-1","합동점검·평가", ["9-1-3 합동 안전보건점검일지","9-1-6 세부추진계획 이행 기록","9-1-7 안전보건관계자 업무수행 평가표"]],
+  ["9-2","중처법 반기 이행점검", ["9-2-1 이행점검 결과 및 개선조치 결과보고서"]],
+  ["9-3","내부심사 대응", ["9-3-1 내부심사 결과 및 부적합 보고서"]],
+  ["10-1","재해 발생 보고·조사", ["10-1-1 중대재해 발생 보고","10-1-2 재해조사 결과·재발방지 대책 보고서","10-1-3 산업재해조사표 사본"]]
+];
+const ST = ["보유", "작성중", "미보유", "해당없음"];
+FL.start({
+  key: "ds", title: "현장 서류 현황",
+  tabs: [["s", "서류 현황"]],
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc;
+    let SITE = "", REC = {}, VAULT = {};
+    const code = n => String(n).split(" ")[0];
+    const docId = c => FL.key(SITE) + "_" + c;
+    const pre = decodeURIComponent(location.hash.replace("#", "")).trim();
+
+    $("v-s").innerHTML = `<div class="card"><h2>서류 현황</h2>
+      <div class="row2"><div><label class="first">현장</label><select id="sSite"></select></div>
+      <div><label class="first">파일철</label><select id="sCab"><option value="">전체</option>${CAB.map(c => `<option value="${c[0]}">${esc(c[0] + " " + c[1])}</option>`).join("")}</select></div></div>
+      <div id="sSum" class="hint"></div>
+      <div class="btns"><button class="sbtn" type="button" id="sPrint">서류 목록 출력</button><a class="sbtn" id="sVault" style="text-decoration:none">서류 보관함 열기</a></div></div>
+      <div id="sBody"></div>`;
+    if(CAB.some(c => c[0] === pre)) $("sCab").value = pre;
+
+    const dueOver = r => r && r.status !== "해당없음" && r.due && r.due < FL.today();
+    async function load(){
+      if(!SITE){ REC = {}; VAULT = {}; render(); return; }
+      try{
+        const [a, b] = await Promise.all([db.collection("ds_docs").where("site", "==", SITE).limit(500).get(), db.collection("dv_files").where("site", "==", SITE).limit(1000).get()]);
+        REC = {}; a.docs.forEach(d => { REC[d.data().code] = { id: d.id, ...d.data() }; });
+        VAULT = {}; b.docs.forEach(d => { const c = code(d.data().docType || ""); VAULT[c] = (VAULT[c] || 0) + 1; });
+        FL.banner("");
+      }catch(e){ FL.onErr(e); }
+      render();
+    }
+    function list(){ const cab = $("sCab").value; return CAB.filter(c => !cab || c[0] === cab); }
+    function render(){
+      $("sVault").href = "doc-vault.html" + (SITE ? "?site=" + encodeURIComponent(SITE) : "") + ($("sCab").value ? "#" + $("sCab").value : "");
+      if(!SITE){ $("sBody").innerHTML = `<div class="card"><div class="empty">현장을 선택해 주세요.</div></div>`; $("sSum").textContent = ""; return; }
+      let tot = 0, have = 0, miss = 0, over = 0;
+      list().forEach(c => c[2].forEach(n => { const r = REC[code(n)], s = r ? r.status : "미보유"; if(s === "해당없음") return; tot++; if(s === "보유") have++; if(s === "미보유") miss++; if(dueOver(r)) over++; }));
+      $("sSum").innerHTML = `대상 ${tot}건 · 보유 ${have}건 · 미보유 ${miss}건 · <b style="color:${over ? "var(--bad)" : "inherit"}">갱신 기한 경과 ${over}건</b>`;
+      const ro = !ctx.canWrite(), inp = "padding:5px 6px;font-size:13px";
+      $("sBody").innerHTML = list().map(c => `<div class="card"><h2>${esc(c[0] + " " + c[1])}</h2>${c[2].map(n => { const k = code(n), r = REC[k] || {}, s = r.status || "미보유", v = VAULT[k] || 0;
+        return `<div style="border-top:1px solid var(--line);padding:8px 0" data-code="${esc(k)}"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1;min-width:200px">${esc(n)}</b>
+          ${dueOver(r) ? `<span class="tag bad">갱신 경과</span>` : ""}<a class="sbtn" style="text-decoration:none" href="doc-vault.html?site=${encodeURIComponent(SITE)}#${esc(c[0])}">파일 ${v}개</a></div>
+          <div class="row4" style="margin-top:6px"><div><select data-f="status" style="${inp}" ${ro ? "disabled" : ""}>${ST.map(x => `<option${x === s ? " selected" : ""}>${x}</option>`).join("")}</select></div>
+          <div><input type="date" data-f="date" value="${esc(r.date || "")}" title="작성·개정일" style="${inp}" ${ro ? "disabled" : ""}></div>
+          <div><input type="date" data-f="due" value="${esc(r.due || "")}" title="갱신 예정일" style="${inp}" ${ro ? "disabled" : ""}></div>
+          <div><input data-f="owner" value="${esc(r.owner || "")}" placeholder="담당·메모" style="${inp}" ${ro ? "disabled" : ""}></div></div></div>`; }).join("")}</div>`).join("");
+    }
+    $("sBody").addEventListener("change", async e => {
+      const f = e.target.dataset.f; if(!f || !ctx.canWrite()) return; const row = e.target.closest("[data-code]"), k = row.dataset.code;
+      const g = x => row.querySelector(`[data-f="${x}"]`).value;
+      const o = { site: SITE, code: k, status: g("status"), date: g("date"), due: g("due"), owner: g("owner").trim(), updatedAt: FL.iso(), updatedByName: ctx.name };
+      try{ await db.collection("ds_docs").doc(docId(k)).set(o, { merge: true }); REC[k] = { ...(REC[k] || {}), ...o }; FL.banner(""); render(); }catch(err){ FL.onErr(err); }
+    });
+    $("sPrint").onclick = () => {
+      if(!SITE) return; const rows = list().flatMap(c => c[2].map(n => { const k = code(n), r = REC[k] || {}; return `<tr><td style="text-align:left">${esc(n)}</td><td class="c">${esc(r.status || "미보유")}</td><td class="c">${esc(r.date || "")}</td><td class="c">${esc(r.due || "")}</td><td class="c">${VAULT[k] || 0}</td><td style="text-align:left">${esc(r.owner || "")}</td></tr>`; }));
+      FL.showDoc(`<div class="fm"><h1 style="font-size:16pt;letter-spacing:2pt">현장 서류 현황표</h1><div class="meta"><div>현장 : <b>${esc(SITE)}</b> · 기준일 ${esc(FL.today())}</div>${FL.signBox(["작성", "검토", "승인"])}</div><table><tr><th>서류</th><th>상태</th><th>작성·개정일</th><th>갱신 예정일</th><th>보관 파일</th><th>담당·메모</th></tr>${rows.join("")}</table></div>`, false);
+    };
+    $("sSite").onchange = () => { SITE = $("sSite").value; load(); }; $("sCab").onchange = render;
+    FL.onSites(() => { FL.fillSite($("sSite")); const s = $("sSite").value; if(s !== SITE){ SITE = s; load(); } });
+  }
+});
+</script>
+</body>
+</html>

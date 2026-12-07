@@ -35,12 +35,13 @@ FL.start({
     async function fetchAll(){
       if(busy) return; busy = true; failed = []; $("btnReload") && ($("btnReload").disabled = true);
       const q = async (name, col, field, n) => { try{ const s = await db.collection(col).orderBy(field, "desc").limit(n).get(); return s.docs.map(d => ({ id: d.id, ...d.data() })); }catch(e){ console.warn(name, e); failed.push(name); return []; } };
-      const [ap, dl, pt, ca, si, mr, cl] = await Promise.all([
+      const [ap, dl, pt, ca, si, mr, cl, ac, ds, ct, gp] = await Promise.all([
         q("선임 현황", "ap_records", "appointDate", 500), q("일일안전일지", "dl_logs", "date", 800), q("순회점검", "nm_patrols", "createdAt", 400),
-        q("시정조치", "nm_actions", "createdAt", 600), q("산안비 사용내역", "sc_items", "usedAt", 2000), q("월간 실적", "mr_reports", "month", 300), q("중처법 점검", "cl_checks", "period", 300)
+        q("시정조치", "nm_actions", "createdAt", 600), q("산안비 사용내역", "sc_items", "usedAt", 2000), q("월간 실적", "mr_reports", "month", 300), q("중처법 점검", "cl_checks", "period", 300),
+        q("재해 보고·조사", "ac_reports", "at", 300), q("서류 현황", "ds_docs", "updatedAt", 1500), q("협력업체", "ct_partners", "createdAt", 500), q("목표·추진계획", "gp_plans", "year", 100)
       ]);
       let ss = []; try{ const s = await db.collection("sc_sites").get(); ss = s.docs.map(d => ({ id: d.id, ...d.data() })); }catch(e){ failed.push("산안비 기본정보"); }
-      D = { ap, dl, pt, ca, si, mr, cl, ss }; loadedAt = FL.nowInput().replace("T", " "); busy = false; render();
+      D = { ap, dl, pt, ca, si, mr, cl, ss, ac, ds, ct, gp }; loadedAt = FL.nowInput().replace("T", " "); busy = false; render();
     }
 
     /* 현장 1개 요약 */
@@ -65,6 +66,23 @@ FL.start({
       if(r.pt && r.ptAgo >= 14) r.flags.push(["warn", `순회점검 ${r.ptAgo}일째 없음(마지막 ${String(r.pt.date).slice(0, 10)})`]);
       if(!r.mrOk) r.flags.push(["warn", `${r.mrNeed} 월간 실적보고서 미작성`]);
       if(r.cl && r.cl.fldCount >= 5) r.flags.push(["warn", `중처법 점검(${r.cl.period}) 현장 지적 ${r.cl.fldCount}건`]);
+      /* 재해 보고·조사(10-1) */
+      const ac = D.ac.filter(x => x.site === site); r.acN = ac.length; r.acOpen = ac.reduce((a, x) => a + (x.measures || []).filter(m => m.item && !m.done).length, 0);
+      const acOver = ac.filter(x => x.formDue && !x.formDate && x.formDue < t);
+      if(acOver.length) r.flags.push(["bad", `산업재해조사표 제출 기한 경과 ${acOver.length}건`]);
+      if(r.acOpen) r.flags.push(["warn", `재해 재발방지 대책 미이행 ${r.acOpen}건`]);
+      /* 서류 현황(파일철) */
+      const ds = D.ds.filter(x => x.site === site && x.status !== "해당없음"); r.dsN = ds.length; r.dsOver = ds.filter(x => x.due && x.due < t).length; r.dsMiss = ds.filter(x => x.status === "미보유").length;
+      if(r.dsOver) r.flags.push(["warn", `서류 갱신 기한 경과 ${r.dsOver}건`]);
+      /* 협력업체(8-2) */
+      const ct = D.ct.filter(x => x.site === site && x.active !== false), hy = t.slice(0, 4) + (+t.slice(5, 7) <= 6 ? "-상반기" : "-하반기"); r.ctN = ct.length;
+      r.ctDoc = ct.filter(x => !x.planDate || !x.pledgeDate).length; r.ctEval = ct.filter(x => !(x.evals || []).some(e => e.period === hy)).length;
+      if(r.ctDoc) r.flags.push(["warn", `협력업체 안전서류 미접수 ${r.ctDoc}곳`]);
+      if(r.ctEval) r.flags.push(["warn", `협력업체 ${hy} 평가 미실시 ${r.ctEval}곳`]);
+      /* 목표·세부추진계획(6-3) */
+      r.gp = D.gp.find(x => x.site === site && String(x.year) === t.slice(0, 4)) || null;
+      if(!r.gp) r.flags.push(["warn", `${t.slice(0, 4)}년 안전보건 목표·세부추진계획 미작성`]);
+      else { let lag = 0; const m = +t.slice(5, 7); (r.gp.tasks || []).forEach(k => (k.st || []).forEach((v, i) => { if(v === 1 && i + 1 < m) lag++; })); r.gpLag = lag; if(lag) r.flags.push(["warn", `세부추진과제 지난 달까지 미이행 ${lag}건`]); }
       return r;
     }
 
@@ -80,8 +98,8 @@ FL.start({
         <div class="btns"><button class="sbtn pri" id="btnReload" type="button" data-act="reload">새로고침</button><button class="sbtn" type="button" data-act="print">현황표 출력</button></div>
         <div class="hint">기준: ${esc(loadedAt)} · 현장 ${rows.length}곳 · 즉시 확인 ${bad}건 · 점검 필요 ${warn}건${failed.length ? ` · <b style="color:var(--bad)">읽지 못한 기록: ${esc(failed.join(", "))}</b>` : ""}</div></div>
         <div class="card"><h2>확인 필요</h2>${all.length ? all.sort((a, b) => (a.cls === "bad" ? 0 : 1) - (b.cls === "bad" ? 0 : 1)).map(x => `<div style="margin:5px 0">${chip(x.cls, x.cls === "bad" ? "즉시" : "확인")} <b>${esc(x.site)}</b> — ${esc(x.t)}</div>`).join("") : `<div class="empty">확인이 필요한 항목이 없습니다.</div>`}</div>
-        <div class="card"><h2>현장별 현황</h2><div style="overflow-x:auto"><table style="width:100%;min-width:860px;border-collapse:collapse">
-        <tr><th style="${th}">현장</th><th style="${th}">필수 선임</th><th style="${th}">일일안전일지</th><th style="${th}">순회점검</th><th style="${th}">미조치 시정</th><th style="${th}">산안비 집행</th><th style="${th}">월간 실적</th><th style="${th}">중처법 점검</th></tr>
+        <div class="card"><h2>현장별 현황</h2><div style="overflow-x:auto"><table style="width:100%;min-width:1040px;border-collapse:collapse">
+        <tr><th style="${th}">현장</th><th style="${th}">필수 선임</th><th style="${th}">일일안전일지</th><th style="${th}">순회점검</th><th style="${th}">미조치 시정</th><th style="${th}">산안비 집행</th><th style="${th}">월간 실적</th><th style="${th}">중처법 점검</th><th style="${th}">재해·대책</th><th style="${th}">협력업체</th><th style="${th}">서류·계획</th></tr>
         ${rows.map(r => `<tr><td style="${td};text-align:left"><b>${esc(r.site)}</b></td>
           <td style="${td}">${!r.apN ? `<span style="color:var(--ink-faint)">미등록</span>` : r.miss.length ? chip("bad", `공백 ${r.miss.length}`) : chip("good", "완료")}${r.overdue.length ? `<div>${chip("bad", "보고 경과 " + r.overdue.length)}</div>` : ""}</td>
           <td style="${td}">${cellDate(r.dlLast, r.dlAgo)}</td>
@@ -89,7 +107,10 @@ FL.start({
           <td style="${td}">${r.open ? chip("warn", r.open + "건") : "0"}</td>
           <td style="${td}">${r.rate == null ? `<span style="color:var(--ink-faint)">${r.used ? r.used.toLocaleString() + "원" : "-"}</span>` : `${r.rate.toFixed(1)}%<div style="font-size:11px;color:var(--ink-faint)">${r.used.toLocaleString()}원</div>`}</td>
           <td style="${td}">${r.mrOk ? chip("good", r.mrLast) : chip("warn", "미작성")}</td>
-          <td style="${td}">${r.cl ? `${esc(r.cl.period)}<div style="font-size:11px">서류 ${esc(r.cl.docScore)}/${esc(r.cl.docMax)} · 지적 ${esc(r.cl.fldCount)}</div>` : `<span style="color:var(--ink-faint)">기록 없음</span>`}</td></tr>`).join("") || `<tr><td style="${td}" colspan="8">등록된 현장이 없습니다.</td></tr>`}
+          <td style="${td}">${r.cl ? `${esc(r.cl.period)}<div style="font-size:11px">서류 ${esc(r.cl.docScore)}/${esc(r.cl.docMax)} · 지적 ${esc(r.cl.fldCount)}</div>` : `<span style="color:var(--ink-faint)">기록 없음</span>`}</td>
+          <td style="${td}">${r.acN ? `${r.acN}건${r.acOpen ? `<div>${chip("warn", "미이행 " + r.acOpen)}</div>` : ""}` : "-"}</td>
+          <td style="${td}">${r.ctN ? `${r.ctN}곳${r.ctDoc || r.ctEval ? `<div style="font-size:11px">서류 ${r.ctDoc} · 평가 ${r.ctEval} 미비</div>` : ""}` : "-"}</td>
+          <td style="${td}">${r.dsN ? `서류 ${r.dsN}건${r.dsOver ? `<div>${chip("warn", "경과 " + r.dsOver)}</div>` : ""}` : "서류 -"}<div style="font-size:11px">${r.gp ? "추진계획 " + (r.gp.pct >= 0 ? r.gp.pct + "%" : "작성") : "추진계획 없음"}</div></td></tr>`).join("") || `<tr><td style="${td}" colspan="11">등록된 현장이 없습니다.</td></tr>`}
         </table></div></div>`;
     }
     function printDoc(){

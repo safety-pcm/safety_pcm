@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>목표·세부추진계획</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "gp";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   현장 안전보건 목표·세부추진계획 (도구 키: gp, 컬렉션 gp_plans)  — 파일철 6-3 · 9-1-6 이행 기록
+   - 현장·연도별 1건(문서 번호: <연도>_<현장키>). 목표와 세부추진과제를 적고,
+     과제마다 월별로 계획(○)과 이행(●)을 눌러 기록합니다. 칸을 누를 때마다 빈칸 → 계획 → 이행 순으로 바뀝니다.
+   - 이행률은 이번 달까지 계획한 칸 중 이행한 비율이며, 본사 「현장 현황 집계」에 표시됩니다.
+   ========================================================================= */
+FL.start({
+  key: "gp", title: "목표·세부추진계획",
+  tabs: [["p", "목표·추진계획"]],
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc;
+    let SITE = "", YEAR = String(new Date().getFullYear()), D = null;
+    const blank = () => ({ goals: [{ title: "", target: "" }], tasks: [{ task: "", owner: "", st: Array(12).fill(0) }], note: "" });
+    const id = () => YEAR + "_" + FL.key(SITE);
+    const curM = () => YEAR === String(new Date().getFullYear()) ? new Date().getMonth() + 1 : (YEAR < String(new Date().getFullYear()) ? 12 : 0);
+    function rate(d){ const m = curM(); let p = 0, k = 0; (d.tasks || []).forEach(t => (t.st || []).forEach((s, i) => { if(s >= 1 && i < m){ p++; if(s === 2) k++; } })); return { p, k, pct: p ? Math.round(k / p * 100) : null }; }
+
+    $("v-p").innerHTML = `<div class="card"><h2>목표·세부추진계획</h2><div class="row3"><div><label class="first">현장</label><select id="gSite"></select></div><div><label class="first">연도</label><input id="gYear" type="number" min="2020" max="2100"></div><div><label class="first">이행률</label><input id="gRate" readonly></div></div></div><div id="gBody"></div>`;
+    $("gYear").value = YEAR;
+    async function load(){
+      if(!SITE){ D = null; render(); return; }
+      try{ const s = await db.collection("gp_plans").doc(id()).get(); D = s.exists ? { ...blank(), ...s.data() } : blank(); FL.banner(""); }catch(e){ FL.onErr(e); D = blank(); }
+      render();
+    }
+    function render(){
+      if(!D){ $("gBody").innerHTML = `<div class="card"><div class="empty">현장을 선택해 주세요.</div></div>`; $("gRate").value = ""; return; }
+      const r = rate(D), ro = !ctx.canWrite(), dis = ro ? "disabled" : ""; $("gRate").value = r.pct == null ? "계획 없음" : `${r.pct}% (${r.k}/${r.p})`;
+      const sym = ["", "○", "●"], cm = curM();
+      $("gBody").innerHTML = `<div class="card"><h2>목표</h2>${D.goals.map((g, i) => `<div class="row2" data-g="${i}" style="margin-bottom:6px"><input data-gk="title" value="${esc(g.title)}" placeholder="안전보건 목표" ${dis}><div style="display:flex;gap:6px"><input data-gk="target" value="${esc(g.target)}" placeholder="목표치(예: 무재해 달성)" ${dis}><button class="sbtn" type="button" data-act="rmG" ${dis}>삭제</button></div></div>`).join("")}<div class="btns"><button class="sbtn" type="button" data-act="addG" ${dis}>목표 추가</button></div></div>
+        <div class="card"><h2>세부추진과제 (○ 계획 · ● 이행)</h2><div style="overflow-x:auto"><table style="width:100%;min-width:820px;border-collapse:collapse"><tr><th style="border:1px solid var(--line);padding:5px">과제</th><th style="border:1px solid var(--line);padding:5px;width:90px">담당</th>${Array.from({ length: 12 }, (_, i) => `<th style="border:1px solid var(--line);padding:5px;width:34px;${i + 1 === cm ? "background:var(--hazard-soft)" : ""}">${i + 1}</th>`).join("")}<th style="width:44px"></th></tr>
+        ${D.tasks.map((t, i) => `<tr data-t="${i}"><td style="border:1px solid var(--line);padding:3px"><input data-tk="task" value="${esc(t.task)}" ${dis}></td><td style="border:1px solid var(--line);padding:3px"><input data-tk="owner" value="${esc(t.owner)}" ${dis}></td>${t.st.map((s, m) => `<td data-m="${m}" style="border:1px solid var(--line);text-align:center;cursor:${ro ? "default" : "pointer"};user-select:none;${s === 1 && m + 1 <= cm ? "color:var(--bad);font-weight:800" : ""}">${sym[s]}</td>`).join("")}<td style="border:1px solid var(--line);text-align:center"><button class="sbtn" type="button" data-act="rmT" ${dis}>×</button></td></tr>`).join("")}</table></div>
+        <div class="hint">지난 달까지 ○로 남아 있는(이행하지 못한) 칸은 붉게 표시됩니다.</div><div class="btns"><button class="sbtn" type="button" data-act="addT" ${dis}>과제 추가</button></div>
+        <label>비고</label><textarea data-nk="note" ${dis}>${esc(D.note || "")}</textarea><button class="primary" type="button" data-act="save" ${dis}>저장</button><div class="btns"><button class="sbtn" type="button" data-act="print">출력</button></div></div>`;
+    }
+    $("gBody").addEventListener("input", e => { const el = e.target; if(el.dataset.gk) D.goals[+el.closest("[data-g]").dataset.g][el.dataset.gk] = el.value; else if(el.dataset.tk) D.tasks[+el.closest("[data-t]").dataset.t][el.dataset.tk] = el.value; else if(el.dataset.nk) D.note = el.value; });
+    $("gBody").addEventListener("click", async e => {
+      const c = e.target.closest("td[data-m]"); if(c && ctx.canWrite()){ const t = D.tasks[+c.closest("[data-t]").dataset.t], m = +c.dataset.m; t.st[m] = (t.st[m] + 1) % 3; render(); return; }
+      const b = e.target.closest("[data-act]"); if(!b) return;
+      if(b.dataset.act === "addG"){ D.goals.push({ title: "", target: "" }); render(); }
+      else if(b.dataset.act === "rmG"){ D.goals.splice(+b.closest("[data-g]").dataset.g, 1); render(); }
+      else if(b.dataset.act === "addT"){ D.tasks.push({ task: "", owner: "", st: Array(12).fill(0) }); render(); }
+      else if(b.dataset.act === "rmT"){ D.tasks.splice(+b.closest("[data-t]").dataset.t, 1); render(); }
+      else if(b.dataset.act === "print") FL.showDoc(doc(), true);
+      else if(b.dataset.act === "save"){
+        const r = rate(D), o = { site: SITE, year: YEAR, goals: D.goals.filter(g => g.title.trim()), tasks: D.tasks.filter(t => t.task.trim()), note: D.note || "", planned: r.p, done: r.k, pct: r.pct == null ? -1 : r.pct, updatedAt: FL.iso(), updatedByName: ctx.name };
+        try{ await db.collection("gp_plans").doc(id()).set(o, { merge: true }); FL.banner(""); alert("저장했습니다."); }catch(err){ FL.onErr(err); }
+      }
+    });
+    function doc(){
+      const sym = ["", "○", "●"], th = "border:1px solid #000;padding:3px";
+      return `<div class="fm"><h1 style="font-size:16pt;letter-spacing:2pt">${esc(YEAR)}년 안전보건 목표 및 세부추진계획</h1><div class="meta"><div>현장 : <b>${esc(SITE)}</b></div>${FL.signBox(["작성", "검토", "승인"])}</div>
+        <table><tr><th style="width:60%">안전보건 목표</th><th>목표치</th></tr>${D.goals.filter(g => g.title).map(g => `<tr><td style="text-align:left">${esc(g.title)}</td><td class="c">${esc(g.target)}</td></tr>`).join("")}</table>
+        <table style="margin-top:8px"><tr><th>세부추진과제</th><th>담당</th>${Array.from({ length: 12 }, (_, i) => `<th>${i + 1}월</th>`).join("")}</tr>${D.tasks.filter(t => t.task).map(t => `<tr><td style="text-align:left">${esc(t.task)}</td><td class="c">${esc(t.owner)}</td>${t.st.map(s => `<td class="c">${sym[s]}</td>`).join("")}</tr>`).join("")}</table><div style="margin-top:6px;font-size:9pt">○ 계획 · ● 이행</div></div>`;
+    }
+    $("gSite").onchange = () => { SITE = $("gSite").value; load(); };
+    $("gYear").onchange = () => { YEAR = String($("gYear").value || YEAR); load(); };
+    FL.onSites(() => { FL.fillSite($("gSite")); const s = $("gSite").value; if(s !== SITE){ SITE = s; load(); } });
+  }
+});
+</script>
+</body>
+</html>

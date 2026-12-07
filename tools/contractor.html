@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>협력업체 관리</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "ct";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   협력업체 관리 (도구 키: ct, 컬렉션 ct_partners)  — 파일철 8-2
+   - 협력업체 1곳 = 문서 1개. 공종·계약 정보, 안전보건관리계획서·안전수칙 준수 서약서 접수일, 반기 평가 점수를 기록합니다.
+   - 선임 현황 대장(ap_records)에 같은 회사명으로 등록된 안전보건 관계자 수를 함께 보여 줍니다(회사명이 같아야 연결됩니다).
+   - 서류 미접수·반기 평가 누락은 본사 「현장 현황 집계」에 표시됩니다.
+   ========================================================================= */
+FL.start({
+  key: "ct", title: "협력업체 관리",
+  tabs: [["l", "협력업체 현황"], ["n", "협력업체 등록·평가"]],
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc, num = FL.num;
+    let LIST = [], AP = [], F = null;
+    const hy = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() < 6 ? "상반기" : "하반기"}`; };
+    const blank = () => ({ id: "", site: "", name: "", trade: "", boss: "", tel: "", amount: "", start: "", end: "", active: true, planDate: "", pledgeDate: "", evals: [], note: "" });
+    $("v-n").innerHTML = `<div class="card"><h2>협력업체 등록·평가</h2><div id="fForm"></div></div>`;
+    $("v-l").innerHTML = `<div class="card"><h2>협력업체 현황</h2><div class="row2"><div><label class="first">현장</label><select id="lSite"></select></div><div><label class="first">보기</label><select id="lAct"><option value="1">진행 중인 업체</option><option value="">종료 포함 전체</option></select></div></div><div id="lBody"></div></div>`;
+    const inp = (k, l, t) => `<div><label>${l}</label><input data-k="${k}" ${t ? `type="${t}"` : ""} value="${esc(F[k] || "")}"></div>`;
+    function renderForm(){
+      $("fForm").innerHTML = `<div class="row2"><div><label class="first">현장</label><select data-k="site" id="fSite"></select></div>${inp("name", "업체명(선임 현황 대장의 회사명과 같게)")}</div>
+        <div class="row3">${inp("trade", "공종")}${inp("boss", "대표·현장대리인")}${inp("tel", "연락처")}</div><div class="row3">${inp("amount", "계약금액(원)")}${inp("start", "공사 시작", "date")}${inp("end", "공사 종료", "date")}</div>
+        <h3>안전보건 서류 접수</h3><div class="row2">${inp("planDate", "안전보건관리계획서 접수일", "date")}${inp("pledgeDate", "안전수칙 준수 서약서 접수일", "date")}</div>
+        <h3>반기 평가</h3>${F.evals.map((v, i) => `<div class="row4" data-i="${i}" style="margin-bottom:6px"><input data-e="period" value="${esc(v.period)}" placeholder="예: 2026-하반기"><input data-e="score" type="number" min="0" max="100" value="${esc(v.score)}" placeholder="점수(100점)"><input data-e="date" type="date" value="${esc(v.date)}"><div style="display:flex;gap:6px"><input data-e="memo" value="${esc(v.memo || "")}" placeholder="조치·메모"><button class="sbtn" type="button" data-act="rmE">삭제</button></div></div>`).join("")}
+        <div class="btns"><button class="sbtn" type="button" data-act="addE">반기 평가 추가</button></div>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-k="active"${F.active ? " checked" : ""}>진행 중인 업체(종료 시 해제)</label><label>비고</label><textarea data-k="note">${esc(F.note || "")}</textarea><button class="primary" type="button" data-act="save">저장</button>`;
+      FL.fillSite($("fSite")); if(!F.site && $("fSite").options.length) F.site = $("fSite").options[0].value; $("fSite").value = F.site; if(!ctx.canWrite()) $("fForm").querySelectorAll("input,select,textarea,button").forEach(x => x.disabled = true);
+    }
+    $("fForm").addEventListener("input", e => { const k = e.target.dataset.k, m = e.target.dataset.e; if(k) F[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value; else if(m) F.evals[+e.target.closest("[data-i]").dataset.i][m] = e.target.value; });
+    $("fForm").addEventListener("click", async e => {
+      const b = e.target.closest("[data-act]"); if(!b) return;
+      if(b.dataset.act === "addE"){ F.evals.push({ period: hy(), score: "", date: FL.today(), memo: "" }); renderForm(); }
+      else if(b.dataset.act === "rmE"){ F.evals.splice(+b.closest("[data-i]").dataset.i, 1); renderForm(); }
+      else if(b.dataset.act === "save"){
+        if(!F.site || !F.name.trim()){ alert("현장과 업체명을 입력해 주세요."); return; }
+        const ref = F.id ? db.collection("ct_partners").doc(F.id) : db.collection("ct_partners").doc(), o = { ...F }; delete o.id; o.name = o.name.trim();
+        o.lastEval = o.evals.length ? o.evals.slice().sort((a, c) => String(c.period).localeCompare(String(a.period)))[0].period : ""; o.updatedAt = FL.iso(); o.updatedByName = ctx.name; if(!F.id){ o.createdAt = FL.iso(); o.createdByName = ctx.name; }
+        try{ await ref.set(o, { merge: true }); FL.banner(""); alert("저장했습니다."); F = blank(); renderForm(); await load(); FL.show("l"); }catch(err){ FL.onErr(err); }
+      }
+    });
+    async function load(){
+      try{ const [a, b] = await Promise.all([db.collection("ct_partners").orderBy("createdAt", "desc").limit(500).get(), db.collection("ap_records").orderBy("appointDate", "desc").limit(500).get()]);
+        LIST = a.docs.map(d => ({ ...d.data(), id: d.id })); AP = b.docs.map(d => d.data()); FL.banner(""); }catch(e){ FL.onErr(e); } renderList();
+    }
+    const apN = r => AP.filter(x => x.site === r.site && (x.company === r.name || x.dept === r.name) && (!x.dismissDate || x.dismissDate > FL.today())).length;
+    function renderList(){
+      const s = $("lSite").value, act = $("lAct").value, rows = LIST.filter(r => (!s || r.site === s) && (!act || r.active !== false));
+      $("lBody").innerHTML = rows.length ? rows.map(r => { const ev = (r.evals || []).slice().sort((a, c) => String(c.period).localeCompare(String(a.period)))[0], n = apN(r);
+        return `<div style="border:1px solid var(--line);padding:10px;margin-top:8px" data-id="${esc(r.id)}"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b style="flex:1;min-width:180px">${esc(r.name)} <span style="font-weight:400;color:var(--ink-soft)">${esc(r.site)} · ${esc(r.trade || "")}</span></b>
+        ${r.active === false ? `<span class="tag off">종료</span>` : ""}${!r.planDate ? `<span class="tag warn">계획서 미접수</span>` : ""}${!r.pledgeDate ? `<span class="tag warn">서약서 미접수</span>` : ""}${n ? `<span class="tag good">선임 ${n}명</span>` : `<span class="tag off">선임 연결 없음</span>`}</div>
+        <div style="font-size:12px;color:var(--ink-soft)">${ev ? `최근 평가 ${esc(ev.period)} · ${esc(ev.score)}점` : "반기 평가 없음"}${r.start ? ` · 공사 ${esc(r.start)} ~ ${esc(r.end || "")}` : ""}</div>
+        <div class="btns"><button class="sbtn" type="button" data-act="open">열기·수정</button>${ctx.canDelete() ? `<button class="sbtn" type="button" data-act="del">삭제</button>` : ""}</div></div>`; }).join("") : `<div class="empty">등록된 협력업체가 없습니다.</div>`;
+    }
+    $("v-l").addEventListener("click", async e => {
+      const b = e.target.closest("[data-act]"); if(!b) return; const id = b.closest("[data-id]").dataset.id, r = LIST.find(x => x.id === id); if(!r) return;
+      if(b.dataset.act === "open"){ F = FL.clone(r); F.evals = F.evals || []; renderForm(); FL.show("n"); }
+      else if(b.dataset.act === "del"){ if(!ctx.canDelete() || !confirm("이 협력업체 기록을 삭제할까요?")) return; try{ await db.collection("ct_partners").doc(id).delete(); LIST = LIST.filter(x => x.id !== id); renderList(); }catch(err){ FL.onErr(err); } }
+    });
+    $("lSite").onchange = renderList; $("lAct").onchange = renderList;
+    FL.onSites(() => { FL.fillSite($("lSite"), true); if(F){ const v = F.site; FL.fillSite($("fSite")); if(!v && $("fSite").options.length) F.site = $("fSite").options[0].value; $("fSite").value = F.site; } });
+    F = blank(); renderForm(); load();
+  }
+});
+</script>
+</body>
+</html>

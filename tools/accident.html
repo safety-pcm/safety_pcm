@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>재해 발생 보고·조사</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "ac";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   재해 발생 보고·조사 (도구 키: ac, 컬렉션 ac_reports)  — 파일철 10-1
+   - 재해 1건 = 문서 1개. 발생 보고, 조사 결과(원인), 재발방지 대책 이행, 산업재해조사표 제출을 한 건에 모읍니다.
+   - 재발방지 대책 중 미이행 건은 본사 「현장 현황 집계」에 표시됩니다.
+   - 법정 기한(발생 보고·조사표 제출)은 안내용입니다. 실제 기한은 산업안전보건법령으로 확인하세요.
+   ========================================================================= */
+const KINDS = ["사망·중대재해", "휴업 3일 이상 재해", "휴업 3일 미만 재해", "물적 피해·기타"];
+const STAT = ["조사중", "대책 이행중", "종결"];
+FL.start({
+  key: "ac", title: "재해 발생 보고·조사",
+  tabs: [["l", "재해 목록"], ["n", "재해 등록·조사"]],
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc, num = FL.num;
+    let LIST = [], F = null;
+    const blank = () => ({ id: "", site: "", at: FL.nowInput(), kind: KINDS[1], victim: "", co: "", job: "", age: "", body: "", lost: "", place: "", summary: "", direct: "", root: "", reportedAt: "", reportedTo: "", formDate: "", status: STAT[0], measures: [{ item: "", owner: "", due: "", done: false }], note: "" });
+    const needForm = r => r.kind === KINDS[0] || r.kind === KINDS[1] || num(r.lost) >= 3;
+    const formDue = r => needForm(r) && r.at ? FL.ymd(new Date(new Date(r.at.slice(0, 10) + "T00:00:00").setMonth(new Date(r.at.slice(0, 10) + "T00:00:00").getMonth() + 1))) : "";
+    const openM = r => (r.measures || []).filter(m => m.item && !m.done);
+
+    $("v-n").innerHTML = `<div class="card"><h2 id="fTitle">재해 등록·조사</h2><div id="fForm"></div></div>`;
+    $("v-l").innerHTML = `<div class="card"><h2>재해 목록</h2><div class="row2"><div><label class="first">현장</label><select id="lSite"></select></div><div><label class="first">상태</label><select id="lSt"><option value="">전체</option>${STAT.map(s => `<option>${s}</option>`).join("")}</select></div></div><div id="lBody"></div></div>`;
+
+    const f = (k, label, type) => `<div><label>${label}</label><input data-k="${k}" ${type ? `type="${type}"` : ""} value="${esc(F[k] || "")}"></div>`;
+    const ta = (k, label) => `<label>${label}</label><textarea data-k="${k}">${esc(F[k] || "")}</textarea>`;
+    function renderForm(){
+      const due = formDue(F);
+      $("fForm").innerHTML = `<div class="row2"><div><label class="first">현장</label><select data-k="site" id="fSite"></select></div><div><label class="first">발생 일시</label><input data-k="at" type="datetime-local" value="${esc(F.at)}"></div></div>
+        <div class="row2"><div><label>재해 구분</label><select data-k="kind">${KINDS.map(k => `<option${k === F.kind ? " selected" : ""}>${k}</option>`).join("")}</select></div><div><label>진행 상태</label><select data-k="status">${STAT.map(k => `<option${k === F.status ? " selected" : ""}>${k}</option>`).join("")}</select></div></div>
+        <h3>재해자</h3><div class="row3">${f("victim", "성명")}${f("co", "소속(협력업체)")}${f("job", "직종")}</div><div class="row3">${f("age", "연령")}${f("body", "부상 부위·유형")}${f("lost", "휴업(예상)일수")}</div>
+        <h3>발생 및 조사</h3>${f("place", "발생 장소")}${ta("summary", "재해 발생 경위")}${ta("direct", "직접 원인(불안전한 상태·행동)")}${ta("root", "근본 원인(관리·시스템 측면)")}
+        <h3>보고</h3><div class="row3">${f("reportedAt", "발생 보고 일시", "datetime-local")}${f("reportedTo", "보고 대상(본사·노동청 등)")}${f("formDate", "산업재해조사표 제출일", "date")}</div>
+        <div class="hint">${F.kind === KINDS[0] ? "사망·중대재해는 지체 없이 본사와 관할 노동관서에 보고해야 합니다. " : ""}${due ? `산업재해조사표 제출 안내 기한: <b>${esc(due)}</b>(발생일부터 1개월)${F.formDate ? " — 제출 완료" : ""}` : "휴업 3일 이상 또는 사망 재해는 산업재해조사표를 발생일부터 1개월 안에 제출해야 합니다."}</div>
+        <h3>재발방지 대책 이행</h3>${F.measures.map((m, i) => `<div class="row4" data-i="${i}" style="margin-bottom:6px"><input data-m="item" value="${esc(m.item)}" placeholder="대책"><input data-m="owner" value="${esc(m.owner)}" placeholder="담당"><input data-m="due" type="date" value="${esc(m.due)}"><label style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" data-m="done"${m.done ? " checked" : ""}>완료 <button class="sbtn" type="button" data-act="rmM">삭제</button></label></div>`).join("")}
+        <div class="btns"><button class="sbtn" type="button" data-act="addM">대책 추가</button></div>${ta("note", "비고")}
+        <button class="primary" type="button" data-act="save">저장</button>`;
+      FL.fillSite($("fSite")); if(!F.site && $("fSite").options.length) F.site = $("fSite").options[0].value; $("fSite").value = F.site;
+      if(!ctx.canWrite()) $("fForm").querySelectorAll("input,select,textarea,button").forEach(x => x.disabled = true);
+    }
+    $("fForm").addEventListener("input", e => { const k = e.target.dataset.k, m = e.target.dataset.m; if(k) F[k] = e.target.value; else if(m){ const i = +e.target.closest("[data-i]").dataset.i; F.measures[i][m] = m === "done" ? e.target.checked : e.target.value; } });
+    $("fForm").addEventListener("change", e => { if(e.target.dataset.k === "kind" || e.target.dataset.k === "lost" || e.target.dataset.k === "at" || e.target.dataset.k === "formDate") renderForm(); });
+    $("fForm").addEventListener("click", async e => {
+      const b = e.target.closest("[data-act]"); if(!b) return;
+      if(b.dataset.act === "addM"){ F.measures.push({ item: "", owner: "", due: "", done: false }); renderForm(); }
+      else if(b.dataset.act === "rmM"){ F.measures.splice(+b.closest("[data-i]").dataset.i, 1); renderForm(); }
+      else if(b.dataset.act === "save"){
+        if(!F.site){ alert("현장을 선택해 주세요."); return; } if(!F.victim.trim() && !F.summary.trim()){ alert("재해자 또는 발생 경위를 입력해 주세요."); return; }
+        const ref = F.id ? db.collection("ac_reports").doc(F.id) : db.collection("ac_reports").doc(), o = { ...F }; delete o.id; o.measures = o.measures.filter(m => m.item.trim());
+        o.formDue = formDue(F); o.openCount = openM(o).length; o.updatedAt = FL.iso(); o.updatedByName = ctx.name; if(!F.id){ o.createdAt = FL.iso(); o.createdByName = ctx.name; }
+        try{ await ref.set(o, { merge: true }); FL.banner(""); alert("저장했습니다."); F = null; await load(); FL.show("l"); }catch(err){ FL.onErr(err); }
+      }
+    });
+    function openRec(r){ F = FL.clone(r); if(!F.measures || !F.measures.length) F.measures = [{ item: "", owner: "", due: "", done: false }]; renderForm(); FL.show("n"); }
+    async function load(){ try{ const s = await db.collection("ac_reports").orderBy("at", "desc").limit(300).get(); LIST = s.docs.map(d => ({ ...d.data(), id: d.id })); FL.banner(""); }catch(e){ FL.onErr(e); } renderList(); }
+    function renderList(){
+      const s = $("lSite").value, st = $("lSt").value, rows = LIST.filter(r => (!s || r.site === s) && (!st || r.status === st));
+      $("lBody").innerHTML = rows.length ? rows.map(r => { const o = openM(r).length, over = needForm(r) && !r.formDate && formDue(r) && formDue(r) < FL.today();
+        return `<div style="border:1px solid var(--line);padding:10px;margin-top:8px" data-id="${esc(r.id)}"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b style="flex:1;min-width:200px">${esc(r.at.replace("T", " "))} · ${esc(r.site)} · ${esc(r.kind)}</b>${over ? `<span class="tag bad">조사표 기한 경과</span>` : ""}${o ? `<span class="tag warn">미이행 대책 ${o}</span>` : ""}<span class="tag">${esc(r.status)}</span></div>
+        <div style="font-size:13px">${esc(r.victim || "")}${r.co ? " (" + esc(r.co) + ")" : ""} ${esc(r.body || "")}</div><div style="font-size:12px;color:var(--ink-soft)">${esc((r.summary || "").slice(0, 120))}</div>
+        <div class="btns"><button class="sbtn" type="button" data-act="open">열기·수정</button><button class="sbtn" type="button" data-act="print">보고서 출력</button>${ctx.canDelete() ? `<button class="sbtn" type="button" data-act="del">삭제</button>` : ""}</div></div>`; }).join("") : `<div class="empty">등록된 재해가 없습니다.</div>`;
+    }
+    function doc(r){
+      const row = (a, b) => `<tr><th style="width:22%">${a}</th><td style="text-align:left">${b}</td></tr>`;
+      return `<div class="fm"><h1 style="font-size:16pt;letter-spacing:2pt">재해 발생 보고 및 조사 결과</h1><div class="meta"><div>현장 : <b>${esc(r.site)}</b></div>${FL.signBox(["작성", "검토", "승인"])}</div>
+        <table>${row("발생 일시", esc(r.at.replace("T", " ")))}${row("재해 구분", esc(r.kind))}${row("재해자", `${esc(r.victim)} (${esc(r.co)}) · ${esc(r.job)} · ${esc(r.age)}세`)}${row("부상 부위·유형", `${esc(r.body)} · 휴업(예상) ${esc(r.lost)}일`)}${row("발생 장소", esc(r.place))}
+        ${row("발생 경위", esc(r.summary).replace(/\n/g, "<br>"))}${row("직접 원인", esc(r.direct).replace(/\n/g, "<br>"))}${row("근본 원인", esc(r.root).replace(/\n/g, "<br>"))}${row("보고", `${esc((r.reportedAt || "").replace("T", " "))} → ${esc(r.reportedTo)}`)}${row("산업재해조사표", r.formDate ? "제출 " + esc(r.formDate) : (formDue(r) ? "제출 예정(기한 " + esc(formDue(r)) + ")" : "해당 없음"))}</table>
+        <table style="margin-top:8px"><tr><th>재발방지 대책</th><th>담당</th><th>기한</th><th>이행</th></tr>${(r.measures || []).map(m => `<tr><td style="text-align:left">${esc(m.item)}</td><td class="c">${esc(m.owner)}</td><td class="c">${esc(m.due)}</td><td class="c">${m.done ? "완료" : "미완료"}</td></tr>`).join("")}</table></div>`;
+    }
+    $("v-l").addEventListener("click", async e => {
+      const b = e.target.closest("[data-act]"); if(!b) return; const id = b.closest("[data-id]").dataset.id, r = LIST.find(x => x.id === id); if(!r) return;
+      if(b.dataset.act === "open") openRec(r); else if(b.dataset.act === "print") FL.showDoc(doc(r), false);
+      else if(b.dataset.act === "del"){ if(!ctx.canDelete() || !confirm("이 재해 기록을 삭제할까요? 되돌릴 수 없습니다.")) return; try{ await db.collection("ac_reports").doc(id).delete(); LIST = LIST.filter(x => x.id !== id); renderList(); }catch(err){ FL.onErr(err); } }
+    });
+    $("lSite").onchange = renderList; $("lSt").onchange = renderList;
+    FL.onSites(() => { FL.fillSite($("lSite"), true); if(!F){ F = blank(); renderForm(); } else { const v = F.site; FL.fillSite($("fSite")); if(!v && $("fSite").options.length) F.site = $("fSite").options[0].value; $("fSite").value = F.site; } });
+    F = blank(); renderForm(); load();
+  }
+});
+</script>
+</body>
+</html>
