@@ -35,7 +35,7 @@ FL.start({
     const RN = ROLES.map(r => r[0]), REPORT = r => (ROLES.find(x => x[0] === r) || [])[2];
     const ORG = ["원청(본사·현장)", "협력업체", "발주처", "기타"];
     const blank = () => ({ site: FL.siteList[0] || "", role: RN[0], name: "", org: ORG[0], dept: "", appointDate: FL.today(),
-      dismissDate: "", cert: "", reportDate: "", scope: "", note: "" });
+      dismissDate: "", cert: "", reportDate: "", scope: "", note: "", company: "", period: "", amount: "", eduDate: "" });
     let F = blank(), editId = null, recs = [], lastSite = "";
     const isActive = r => !r.dismissDate || r.dismissDate > FL.today();
     const due = r => REPORT(r.role) && r.appointDate ? FL.addDays(r.appointDate, 14) : "";
@@ -49,6 +49,8 @@ FL.start({
       $("v-w").innerHTML = `<div class="card"><h2>${editId ? "선임·해임 내용 수정" : "선임·해임 등록"}</h2>
         <div class="row2"><div><label>현장</label>${FL.sel("site", F.site, FL.siteList, false, ro)}</div><div><label>구분(직책)</label>${FL.sel("role", F.role, RN, false, ro)}</div></div>
         <div class="row2"><div><label>성명</label>${FL.inp("name", F.name, {ro})}</div><div><label>소속</label>${FL.sel("org", F.org, ORG, false, ro)}</div></div>
+        <div class="row2"><div><label>회사명</label>${FL.inp("company", F.company, {ph:"예: 대라수건설(주) / ○○건설(협력업체)", ro})}</div><div><label>교육일자 (직무교육 이수일)</label>${FL.inp("eduDate", F.eduDate, {type:"date", ro})}</div></div>
+        <div class="row2"><div><label>공사기간 (협력업체 공사)</label>${FL.inp("period", F.period, {ph:"예: 2026.03.01 ~ 2027.02.28", ro})}</div><div><label>공사금액 (원)</label>${FL.inp("amount", F.amount, {ph:"예: 2,500,000,000", ro})}</div></div>
         <div class="row2"><div><label>직위·부서(협력업체명 등)</label>${FL.inp("dept", F.dept, {ph:"예: 대라수건설 / 철근콘크리트 협력업체", ro})}</div><div><label>자격·교육 이수</label>${FL.inp("cert", F.cert, {ph:"예: 건설안전기사, 신규교육 이수", ro})}</div></div>
         <div class="row2"><div><label>선임(지정)일</label>${FL.inp("appointDate", F.appointDate, {type:"date", ro})}</div><div><label>해임·교체일 (재직 중이면 비움)</label>${FL.inp("dismissDate", F.dismissDate, {type:"date", ro})}</div></div>
         ${rep ? `<div class="row2"><div><label>고용노동관서 보고일 (선임 후 14일 이내)</label>${FL.inp("reportDate", F.reportDate, {type:"date", ro})}</div><div><label>보고 기한</label><input readonly value="${esc(due(F) || "")}"></div></div>` : ""}
@@ -124,7 +126,7 @@ FL.start({
         const hold = act.filter(r => r.role === role);
         const old = hist ? all.filter(r => r.role === role && !isActive(r)) : [];
         const status = hold.length ? "" : (must ? `<span class="tag bad">미선임</span>` : `<span class="tag">해당 시</span>`);
-        const line = (r, gone) => `<div style="margin:3px 0;${gone ? "color:var(--ink-faint)" : ""}">${gone ? "(해임) " : ""}<b>${esc(r.name)}</b> <span style="font-size:12.5px">${esc(r.org)}${r.dept ? " · " + esc(r.dept) : ""} · 선임 ${fmt(r.appointDate)}${r.dismissDate ? " ~ " + esc(r.dismissDate) : ""}</span>
+        const line = (r, gone) => `<div style="margin:3px 0;${gone ? "color:var(--ink-faint)" : ""}">${gone ? "(해임) " : ""}<b>${esc(r.name)}</b> <span style="font-size:12.5px">${esc(r.company || r.org)}${r.dept ? " · " + esc(r.dept) : ""} · 선임 ${fmt(r.appointDate)}${r.dismissDate ? " ~ " + esc(r.dismissDate) : ""}</span>
           ${overdue(r) ? `<span class="tag bad">보고 기한 경과</span>` : pending(r) ? `<span class="tag warn">보고 대기(~${esc(due(r))})</span>` : r.reportDate ? `<span class="tag good">보고 ${esc(r.reportDate)}</span>` : ""}
           ${ctx.canWrite() ? ` <button class="sbtn" data-act="edit" data-id="${esc(r.id)}">수정</button>` : ""}${ctx.canDelete() ? ` <button class="sbtn danger" data-act="del" data-id="${esc(r.id)}">삭제</button>` : ""}</div>`;
         return `<tr><td style="white-space:nowrap;vertical-align:top;padding:6px 8px;border-top:1px solid var(--line)"><b>${esc(role)}</b>${must ? "" : ""}</td><td style="padding:6px 8px;border-top:1px solid var(--line)">${hold.map(r => line(r, false)).join("")}${old.map(r => line(r, true)).join("")}${status}</td></tr>`;
@@ -136,14 +138,26 @@ FL.start({
 
     /* ---------- 출력 ---------- */
     function siteDoc(site){
-      const all = siteRecs(site).slice().sort((a, b) => RN.indexOf(a.role) - RN.indexOf(b.role) || (a.appointDate || "").localeCompare(b.appointDate || ""));
-      const pad = all.concat(Array.from({ length: Math.max(0, 10 - all.length) }, () => null));
-      const t = r => r ? ["", esc(r.role), esc(r.name), esc(r.org) + (r.dept ? "<br>" + esc(r.dept) : ""), esc(r.cert), esc(r.appointDate), esc(r.dismissDate), esc(due(r) ? (r.reportDate || "미보고") : "해당없음"), esc(r.scope || r.note)] : ["", "", "", "", "", "", "", "", ""];
-      return `<div class="fm"><h1 style="font-size:17pt;letter-spacing:2pt">안전보건관계자 선임 현황 대장</h1>
-        <div class="meta"><div>현장명 : <b>${esc(site)}</b><br>작성일 : ${esc(FL.today())}</div>${FL.signBox(["작성", "검토", "승인"])}</div>
-        <table><tr>${["No.", "구분", "성명", "소속·직위", "자격·교육", "선임(지정)일", "해임·교체일", "관서 보고", "담당 업무·비고"].map((h, i) => `<th style="${["5%", "13%", "10%", "17%", "13%", "10%", "10%", "9%", ""][i] ? "width:" + ["5%", "13%", "10%", "17%", "13%", "10%", "10%", "9%", ""][i] : ""}">${h}</th>`).join("")}</tr>
-        ${pad.map((r, i) => { const c = t(r); c[0] = r ? i + 1 : ""; return `<tr>${c.map(x => `<td class="c" style="height:22pt">${x}</td>`).join("")}</tr>`; }).join("")}</table>
-        <div class="note">※ 안전관리자·보건관리자는 선임일로부터 14일 이내 관할 지방고용노동관서에 선임 보고를 해야 하며, 선임서(사본)는 현장 캐비넷 5-2에 3년간 보관합니다.</div></div>`;
+      const act = siteRecs(site).filter(isActive).sort((x, y) => (x.appointDate || "").localeCompare(y.appointDate || ""));
+      const isCo = r => r.org === "협력업체";
+      const G = [
+        ["안전보건 총괄 책임자", act.filter(r => r.role === "안전보건총괄책임자"), 2],
+        ["안전보건관리자 (안전관리자·보건관리자)", act.filter(r => r.role === "안전관리자" || r.role === "보건관리자"), 8],
+        ["안전관리책임자 (20억 이상 협력사)", act.filter(r => r.role === "안전보건관리책임자" && isCo(r)), 8],
+        ["안전보건관리책임자 (원청)", act.filter(r => r.role === "안전보건관리책임자" && !isCo(r)), 0],
+        ["그 밖의 관계자 (관리감독자·안전보건조정자 등)", act.filter(r => ["관리감독자", "안전보건조정자", "기타"].includes(r.role)), 0]
+      ].filter(g => g[1].length || g[2]);
+      const heads = ["NO", "회사명", "공사기간", "공사금액", "성명", "선임일자", "교육일자", "비고"], W = ["5%", "20%", "17%", "13%", "11%", "11%", "11%", ""];
+      const d = v => v ? esc(String(v).slice(2).replace(/-/g, ".")) : "";
+      const tbl = g => {
+        const rows = g[1].concat(Array.from({ length: Math.max(0, g[2] - g[1].length) }, () => null));
+        return `<div class="sec">${esc(g[0])}</div><table><tr>${heads.map((h, i) => `<th style="width:${W[i] || "auto"}">${h}</th>`).join("")}</tr>
+        ${rows.map((r, i) => `<tr>${(r ? [i + 1, esc(r.company || r.dept || ""), esc(r.period), esc(r.amount), esc(r.name), d(r.appointDate), d(r.eduDate), esc(([["안전관리자", "보건관리자"].includes(r.role) ? r.role : "", ["관리감독자", "안전보건조정자", "기타"].includes(r.role) ? r.role : "", r.scope || r.note].filter(Boolean)).join(" · "))] : [i + 1, "", "", "", "", "", "", ""]).map((x, j) => `<td class="${j === 1 ? "" : "c"}" style="height:21pt">${x}</td>`).join("")}</tr>`).join("")}</table>`;
+      };
+      return `<div class="fm"><h1 style="font-size:17pt;letter-spacing:2pt">안전보건 관계자 선임 현황표</h1>
+        <div class="meta"><div>■ 현장명 : <b>${esc(site)}</b><br>■ 기준일 : ${esc(FL.today().replace(/-/g, ". "))}</div>${FL.signBox(["작성", "검토", "승인"])}</div>
+        ${G.map(tbl).join("")}
+        <div class="note">※ 안전관리자·보건관리자는 선임일로부터 14일 이내 관할 지방고용노동관서에 선임 보고를 해야 하며, 선임서(사본)는 현장 캐비넷 5-2에 보관합니다.</div></div>`;
     }
     function allDoc(){
       const head = ["현장", ...ROLES.slice(0, 6).map(r => r[0])];

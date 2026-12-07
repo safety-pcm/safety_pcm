@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>중처법 반기 이행점검</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "cl";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   중대재해처벌법 반기 이행점검 + 개선조치 결과보고서  (도구 키: cl)
+   - 현장 서류 캐비넷 9-2-1 / P-19 붙임 1 「안전·보건 확보의무 이행 점검표」, 붙임 10 「개선조치결과보고서」
+   - 저장 컬렉션: cl_checks (문서 ID = 연도-반기_현장)
+   - 점검표(서류 57행)는 양식의 배점 규칙을 그대로 따릅니다.
+       우수 = 배점 전부 / 보통 = 3점(해당 행만) / 미흡 = 0점 / N/A = 배점에서 제외
+       현장점검(13-1)은 지적사항 1건당 -5점, 100점 만점
+   ========================================================================= */
+const SECS = [{"t":"안전ㆍ보건 경영방침과 목표의 설정","law":"법 제4조 1항, 시행령 제4조 제1항","rows":[{"r":5,"no":"1","cont":false,"x":"■ 안전보건 방침 및 목표 수립의 적정성\n 1) 공사특성,유해위험요인,규모 등을 고려한 실현·구체성 여부\n 2) 본사 안전보건경영방침·목표와의 연계성·일관성 여부  \n 3) 안전보건 목표의 정량화","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":6,"no":"1","cont":true,"x":"4) 안전보건방침 및 목표에 대한 세부추진계획 수립\n 5) 세부추진계획의 적정성","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":7,"no":"2","cont":false,"x":"■ 안전보건 방침 및 목표의 인식\n 1) 방침 및 목표 게시\n     - 현장소장실, 현장사무실, 안전교육장, 안전조회장, 식당 등\n     - 현장 내 2개소 이상\n 2) 현장소장 서명 여부 (우측하단)","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":8,"no":"2","cont":true,"x":"3) 방침 목표의 숙지여부 (인터뷰)\n   - 관리감독자 2인\n   - 협력업체 관리책임자 2인","m":"우수: 모두 숙지(5점)\n보통: 일부 숙지(3점)\n미흡: 미숙지(0점)","max":5,"mid":true},{"r":9,"no":"3","cont":false,"x":"■ 안전보건 방침 및 목표 성과측정\n 1) 분기1회 성과측정 실시여부 (담당ㆍ승인자 서명)","m":"우수: 매분기 실시(5점)\n보통: 1회 누락(3점)\n미흡: 2회이상 누락(0점)","max":5,"mid":true},{"r":10,"no":"4","cont":false,"x":"2) 성과측정의 적정 실시 여부\n     - 성과측정에 대한 근거자료\n     - 목표달성ㆍ미달성에 대한 추가 계획 등","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true}]},{"t":"안전ㆍ보건 업무를 총괄ㆍ관리하는 전담 조직 설치","law":"법 제4조 1항, 시행령 제4조 제2항","rows":[{"r":13,"no":"1","cont":false,"x":"■ 전담조직 조직구성 및 참여(현장)\n 1) 현장 안전보건조직 구성 (조직도)\n 2) 안전조직의 STAFF 구성\n 3) LINE 조직의 관리감독자 참여 여부 (누락확인)","m":"우수: 모두 적정(5점)\n보통:일부만 적정(3점)\n미흡:모두 부적정(0점)","max":5,"mid":true},{"r":14,"no":"2","cont":false,"x":"■ 전담조직 대외 보고 현황\n 1) 고용노동부 공문발송 현황과 적정성\n 2) 감리ㆍ건설산업관리단 공문발송 현황과 적정성\n 3) 문서의 보관의 적정성","m":"우수: 모두 적정(5점)\n보통:일부만 적정(3점)\n미흡:모두 부적정(0점)","max":5,"mid":true},{"r":15,"no":"3","cont":false,"x":"■ 전담조직 규모, 형태와 관련한 의사결정과정 문서\n 1) 업무분장에 의한 책임과 권한 설정 여부(서명 확인)\n 2) 업무분장 숙지여부 (인터뷰)\n   - 현장소장 / 안전관리자1 / 관리감독자1","m":"우수: 모두 적정(5점)\n보통:일부만 적정(3점)\n미흡:모두 부적정(0점)","max":5,"mid":true}]},{"t":"유해ㆍ위험요인 확인 개선 절차 마련, 점검 및 조치","law":"법 제4조 1항, 시행령 제4조 제3항","rows":[{"r":18,"no":"1","cont":false,"x":"■ 위험성평가실시규정,최초,정기 위험성평가 실시\n 1) 적정시기에 따른 작성 및 실시여부\n 2) 참여대상자의 적정성 (현장소장/공사팀장)\n 3) 작성내용의 적정성 (재해사례등 반영)","m":"우수: 모두 적정(5점)\n보통:일부만 적정(3점)\n미흡:모두 부적정(0점)","max":5,"mid":true},{"r":19,"no":"2","cont":false,"x":"■ 수시 위험성평가 실시\n 1) 해당공종 수시위험성평가 실시 여부\n 2) 관리감독자 검토의견 작성 여부\n 3) 현장소장 승인의견 작성 여부\n 4) 대상자의 위험성평가 참석여부\n   - 현장소장/각팀장/협력사소장\n 5) 중대재해 또는 산업재해 발생시 해당작업 재개 전 실시여부","m":"우수: 모두 적정(5점)\n보통:일부만 적정(3점)\n미흡:모두 부적정(0점)","max":5,"mid":true},{"r":20,"no":"2","cont":true,"x":"6) 대상별 유해·위험요인 누락여부\n   - 현장 작업 확인","m":"우수: 모두 적정(5점)\n보통:일부만 적정(3점)\n미흡:모두 부적정(0점)","max":5,"mid":true},{"r":21,"no":"4","cont":false,"x":"■ 위험성평가 근로자 참여\n 1) 수시 위험성평가표 작성시  근로자 참여 여부\n 2) 수시 위험성평가회의에 주요공정 근로자 참여 여부\n 3) 회의록 작성 및 결재 여부","m":"우수: 모두 적정(5점)\n보통:일부만 적정(3점)\n미흡:모두 부적정(0점)","max":5,"mid":true},{"r":22,"no":"5","cont":false,"x":"■ 위험성평가 유해위험요인 교육\n 1) 위험성평가 근로자 전파 교육 실시 여부\n   - 당일 출력인원 대비 (임의 선정 2개)","m":"우수: 모두 적정(5점)\n보통:일부만 적정(3점)\n미흡:모두 부적정(0점)","max":5,"mid":true},{"r":23,"no":"6","cont":false,"x":"■  기록 및 보존\n 1) 위험성평가를 위한 사전조사 한 안전보건정보\n   - 출처의 확인 가능한 정보\n 2) 위험성평가 대상의 유해위험요인\n 3) 위험성 결정 내용 및 결정에 따른 조치내용\n 4) 위험성평가 실시규정 작성여부","m":"우수: 모두 적정(5점)\n보통:일부만 적정(3점)\n미흡:모두 부적정(0점)","max":5,"mid":true},{"r":24,"no":"7","cont":false,"x":"■ 위험성평가 내실화\n 1) 중점관리항목의 점검실시 이행 여부 \n 2) 추가위험발굴  및 조치 이행 여부\n 3) 부적합사항 개선대책 이행 여부","m":"우수: 모두 적정(5점)\n보통:일부만 적정(3점)\n미흡:모두 부적정(0점)","max":5,"mid":true}]},{"t":"안전ㆍ보건에 관한 인력ㆍ시설ㆍ장비 구비와 유해ㆍ위험요인 개선 예산 편성 및 집행","law":"법 제4조 1항, 시행령 제4조 제4항","rows":[{"r":27,"no":"1","cont":false,"x":"■ 안전보건예산 편성 및 사용내역 관리\n 1) 실질적 재해예방 소요 비용 예산 편성\n     (인력, 시설, 장비, 위험요인개선)","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":28,"no":"2","cont":false,"x":"■ 인력ㆍ시설ㆍ장비의 구비, 유해ㆍ위험요인개선 등 구분\n 1) 안전보건에 관한 인력(선임), 시설 및 장비의 구비\n 2) 유해ㆍ위험요인의 개선(위험성평가) 소요 비용\n   - 산업안전보건관리비 자율결정항목 적정성 확인","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":29,"no":"3","cont":false,"x":"■ 산업안전보건관리비 사용계획 및 집행 실적\n 1) 공사규모 및 종류별 계상기준 적합여부\n 2) 안전보건 목적외 사용 여부 확인\n 3) 공사진척에 따른 사용비율 적정 여부\n 4) 사용내역서 적정시기 작성여부(다음달 10일이내)","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":30,"no":"4","cont":false,"x":"■ 현장 예산사용 관련 세부위임 전결규정\n 1) 안전보건관리책임자 예산 집행 권한부여 여부\n   - 산업안전보건관리비 사전집행 승인 확인","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true}]},{"t":"안전보건관리책임자등의 충실한 업무수행 지원","law":"법 제4조 1항, 시행령 제4조 제5항","rows":[{"r":33,"no":"1","cont":false,"x":"■ 안전보건총괄책임자 선임\n 1) 선임서류 작성 및 보관 여부\n 2) 선임일자(발령일자,공사 시작일,변경일)일치 여부\n 3) 작업장 순회점검 업무 이행 여부\n   - 현장소장 참석 확인","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":34,"no":"2","cont":false,"x":"■ 안전보건관리책임자 선임(20억 이상 공사)\n 1) 대상자 : 원청 및 협력업체 소장(하수급인)\n 2) 선임서류 작성 및 보관 여부\n 3) 선임일자 (발령일자,공사 시작일,변경일) 일치 여부\n 4) 협력사 관리책임자 안전활동 실시 여부","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":35,"no":"3","cont":false,"x":"■ 관리감독자 선임\n 1) 대상자 지정 및 명단 작성 여부(협력업체 포함)\n 2) 관리감독자 지정 서류 보관 여부\n 3) 업무분장 작성 및 보관 여부\n 4) 관리감독자 업무 수행 적정 여부\n     - 업무분장표상 역할\n     - 관리감독자 업무일지 작성 여부","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":36,"no":"4","cont":false,"x":"■ 산업안전보건관리비 계상금액 100% 이상 집행 지원 유무\n   - 산업안전보건관리비 外 안전보건활동 지원\n    (안전시설물 공사내역 반영 件 등)","m":"우수: 지원 적정(10점)\n미흡: 지원 부적정(0점)","max":10,"mid":false}]},{"t":"산업안전보건법에 따른 전문인력 배치","law":"법 제4조 1항, 시행령 제4조 제6항","rows":[{"r":39,"no":"1","cont":false,"x":"■ 안전관리자, 보건관리자 선임\n 1) 선임서류 작성 및 보관 여부(선임일 확인)\n 2) 자격증 및 재직증명서 보관 여부","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":40,"no":"2","cont":false,"x":"■ 안전관리자, 보건관리자 업무전담\n 1) 안전 · 보건 업무 전담 여부\n   - 업무일지 확인","m":"우수: 모두 전담(5점)\n미흡: 일부 겸업(0점)","max":5,"mid":false},{"r":41,"no":"3","cont":false,"x":"■ 안전·보건관리자의 지도·조언업무\n 1) 안전·보건기술에 관한한 지도·조언\n    - 안전·보건업무일지 내용 확인\n 2) 지도·조언에 의한 조치사항 이행결과     \n    - 순회점검 지시사항 조치내용 확인","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":42,"no":"4","cont":false,"x":"■ 계층별 직무교육 이수(신규 및 보수)\n 1) 안전보건관리책임자(원청, 20억 이상 협력업체)\n 2) 안전관리자\n 3) 보건관리자\n 4) 관리감독자(반기 8시간)","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true}]},{"t":"종사자 의견 청취 절차마련, 청취 및 개선방안 마련ㆍ이행 여부 점검","law":"법 제4조 1항, 시행령 제4조 제7항","rows":[{"r":45,"no":"1","cont":false,"x":"■ 노사협의체 및 산업안전보건위원회 운영\n 1) 대상:120억(토목150억)이상 협력업체 구성 여부\n 2) 사용자, 근로자 위원 동수 구성 여부\n 3) 20억 이상 관계수급인 구성 여부 \n 4) 근로자대표 선임 여부(지정서 확인)\n 5) 2개월/1회 실시 여부, 공사 착공 후 2개월 이내 실시 여부\n 6) 회의 내용 기록 및 보존 여부(사진, 서명지 포함)\n 7) 현장소장 회의 참석 여부 확인\n 8) 심의의결사항 게시 여부","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":46,"no":"2","cont":false,"x":"■ 노사협의체 심의의결 이행\n 1) 심의 의결 이행사항 기록 있음\n 2) 심의 의결 사항만 기록 되어 있음\n 3) 심의 의결 사항 없음 또는 반복적인 사항만 있음","m":"우수: 이행기록 있음(5점)\n보통: 의결사항만 있음(3점)\n미흡: 의결 사항 없음 또는 \n반복적 사항만 관리(0점)","max":5,"mid":true},{"r":47,"no":"3","cont":false,"x":"■ 안전보건협의체 회의 운영(노사협의체 운영시 미실시)\n 1) 도급인, 수급인 구성 여부\n 2) 1개월/1회 실시 여부\n 3) 협의내용 적합 여부\n 4) 회의 내용 기록 및 보존 여부(사진, 서명지 포함)","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":48,"no":"4","cont":false,"x":"■ 안전보건관리규정 작성\n 1) 근로자대표 동의 여부 \n 2) 심의 의결 사항 반영 여부\n 3) 규정의 작성시기 및 심의 의결시기의 적정성","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":49,"no":"5","cont":false,"x":"■ 종사자 의견을 반영한 개선방안 이행 점검 서류\n 1) 종사자의 의견에 따른 개선방안 이행 여부\n 2) 제안자에게 개선결과 피드백 실시 여부\n   - 월간 2건 이상","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true}]},{"t":"중대산업재해 발생 시 등 조치 매뉴얼 마련 및 조치 여부 점검","law":"법 제4조 1항, 시행령 제4조 제8항","rows":[{"r":52,"no":"1","cont":false,"x":"■ 현장여건에 맞는 중대산업재해 매뉴얼 수립 여부\n 1) 화재, 폭발, 추락, 흙막이 붕괴, 장비 사고 등\n 2) 비상대응 조직도 수립 여부\n 3) 내외부 연락체계 작성 및 게시 여부\n 4) 비상시 개인별 업무분장표 작성 및 숙지여부\n   - 인터뷰: 원도급인 관리감독자1 / 하수급인 관리감독자1","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":53,"no":"2","cont":false,"x":"■ 비상사태대비훈련 실시\n 1) 반기별 실시 여부\n 2) 계층별 참여도(직원,근로자,협력업체)","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":54,"no":"3","cont":false,"x":"■ 비상사태훈련 Feed Back 실시\n 1) 실시결과보고서 작성 여부\n 2) 훈련결과 미흡사항 및 보완대책","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true}]},{"t":"도급, 용역, 위탁 시 평가기준ㆍ절차 및 관리비용, 업무수행기관 관련 기준 마련ㆍ이행 여부 점검","law":"법 제4조 1항, 시행령 제4조 제9항","rows":[{"r":57,"no":"1","cont":false,"x":"■ 도급, 용역, 위탁 등을 받는 자의 산업재해 예방을 위한 \n    조치 능력과 기술에 관한 평가기준ㆍ절차\n 1) 협력업체 평가표 작성 여부\n 2) 미흡 업체 Feed-Back 여부","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":58,"no":"2","cont":false,"x":"■ 도급, 용역, 위탁 등을 받는 자의 안전ㆍ보건을 위한 \n    관리비용에 관한 기준\n 1) 협력사 산업안전보건관리비 월별 집행 여부\n 2) 협력사 산업안전보건관리비 사용계획 수립 여부","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":59,"no":"3","cont":false,"x":"■ 도급, 용역, 위탁 등을 받는 자의 안전ㆍ보건을 위한 \n    공사기간에 관한 기준\n 1) 협력사 전체 공정에 대한 공사기간 적정성 근거 확인\n      (예정공정표, 인원 투입 계획 등)\n 2) 협력사 전체 공정에 대한 안전관리계획 수립 여부\n   - 각 협력사 안전관리계획 수립 여부","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true}]},{"t":"재해발생 시 재발방지 대책의 수립 및 그 이행에 관한 조치","law":"법 제4조 제1항 제2호","rows":[{"r":62,"no":"1","cont":false,"x":"■ 재발방지대책\n 1) 재발방지계획 수립 여부\n 2) 재발방지계획 토의 여부 (참석자 확인)\n   - 현장소장/관리감독자/협력사소장/협력사대표 등","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":63,"no":"2","cont":false,"x":"■ 수립된 대책 이행에 관한 조치 결과\n 1) 관리감독자 전파 실시 여부\n 2) 근로자 전파(교육) 실시 여부\n   - 협력사 대표 실시 여부 확인\n 3) 이행결과 확인(현장)","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":64,"no":"3","cont":false,"x":"■ 재해발생시 관계기관 보고의 적정성 유무\n 1) 당사 보고체계 준수 여부 \n   - 12시간 이내 서면보고\n 2) 고용노동부\n    : 발생일로 부터 1개월 이내 산업재해조사표 제출 \n      (중대재해는 지체없이)","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true}]},{"t":"중앙행정기관ㆍ지방자치단체가 관계 법령에 따라 개선, 시정 등을 명한 사항의 이행에 관한 조치","law":"법 제4조 제1항 제3호","rows":[{"r":67,"no":"1","cont":false,"x":"■ 중앙행정기관, 지방자치단체등 외부기관 점검에 대한 \n    결과서 관리여부\n 1) 관계기관 점검 본사 보고 여부\n 2) 관계기관으로부터 개선·시정명령 받은 문서의 관리 여부","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":68,"no":"2","cont":false,"x":"■ 시정명령에 대한 조치 여부\n  1) 시정명령에 대해 조치사항 발송·기록관리 여부(공문 포함)\n  2) 조치결과에 대한 지속 이행여부 (현장확인)","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true}]},{"t":"유해ㆍ위험 작업에 대한 안전ㆍ보건 교육의 실시 여부를 점검","law":"법 제4조 제1항 제4호, 시행령 제5조 제2항 제3호","rows":[{"r":71,"no":"1","cont":false,"x":"■ 안전보건교육(관리감독자)\n 1) 정기교육 연간 16시간 이상\n 2) 채용 시 교육 8시간 이상\n 3) 관리감독자 지정서 명단과 교육실시 일치 확인\n 4) 법적교육내용 포함 여부","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":72,"no":"2","cont":false,"x":"■ 안전보건교육(근로자 정기안전교육)\n 1) 매반기 12시간 이상 실시 여부\n 2) 교육서류 작성 여부(서명지 및 사진대지)\n 3) 작업일보 또는 출력일보 명단 일치 여부 확인\n 4) 법적교육내용 포함 여부","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":73,"no":"3","cont":false,"x":"■ 안전보건교육(특별안전교육)\n 1) 해당 교육대상별 이수시간 준수여부\n 2) 교육서류 작성 여부(서명지 및 사진대지)\n 3) 공종별 대상자 교육 여부 확인(작업일보)\n 4) 법적교육내용 포함 여부\n 5) 타워크레인 신호작업 근로자 8시간이상","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":74,"no":"4","cont":false,"x":"■ 안전보건교육(채용시안전교육ㆍ작업내용변경시 교육)\n 1) 기초안전보건교육 이수 확인\n 2) 교육서류 작성 여부(서명지 및 사진대지)\n 3) 작업일보 또는 출력일보 명단 일치 여부 확인\n 4) 법적교육내용 포함 여부\n 5) 일용근로자 1시간 이상, 제외 근로자 8시간 이상","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":75,"no":"5","cont":false,"x":"■ 안전보건교육(특수형태근로자)\n 1) 최초 노무제공시 교육 2시간 /  단기간, 간헐적 작업 1시간\n 2) 특별교육 16시간 이상(최초 4시간, 12시간 3개월내 분할)\n 3) 교육서류 작성 여부(서명지 및 사진대지)\n 4) 작업일보 또는 출력일보 명단 일치 여부 확인 (건설기계 확인)\n 5) 법적교육내용 포함 여부","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true}]},{"t":"안전ㆍ보건 관계 법령에 따른 의무 이행 여부에 대한 점검","law":"법 제4조 제1항 제4호, 시행령 제5조 제2항 제1호","rows":[{"r":78,"no":"1","cont":false,"x":"■ 법령 요지 등 게시\n 1) 법령 요지 게시(사무실, 안전교육장)\n 2) 근로자가 쉽게 볼수 있는 장소 게시 여부\n 3) 안전보건관리규정 게시(사무실, 안전교육장)","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":79,"no":"2","cont":false,"x":"■ 유해위험방지계획서\n 1) 자체심사 및 확인점검 결과서 작성 및 보관 여부\n 2) 변경 사항 반영 여부 \n    (주요공법 및 작업방법 변경시 계획서 변경 이력관리)\n 3) 관리책임자 변경 이력 관리 상황","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":80,"no":"3","cont":false,"x":"■ 공사안전보건대장 이행확인 점검\n 1) 점검결과서 및 조치사항 작성 및 보관 여부\n 2) 변경 사항 반영 여부\n 3) 점검결과 주기 준수 여부(3개월마다)","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":81,"no":"4","cont":false,"x":"■ 건설기계 및 안전인증 대상 건설장비\n 1) 설치,해체,인상등 작업계획 수립여부\n 2) 법정 안전검사 外 진행사항\n 3) 안전검사 준수 여부(완성검사,정기검사,비파괴 등)\n 4) 사용연한 준수여부","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":82,"no":"5","cont":false,"x":"■ 물질안전보건자료\n 1) 취급하는 대상물질 1종당 자료 보관 및 현장 게시\n 2) 취급 작업자 교육 및 적절한 조치 여부\n 3) 사용 용기 경고표지 부착","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":83,"no":"6","cont":false,"x":"■ 허가및관리대상유해물질 취급\n 1) 특별안전보건교육 실시여부\n 2) 특별관리물질 취급일지 작성 여부","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":84,"no":"7","cont":false,"x":"■ 건강검진(특수건강검진)\n 1) 유해인자 노출 작업자 배치 전 건강검진 실시 여부\n 2) 유해인자별 정한 시기 및 주기에 따라 건강검진 여부\n 3) 2차건강진단 대상자 건강진단 실시 여부\n 4) 안전보건관리규정에 특수건강진단 실시 시기 규정여부\n 5) 건강진단 결과에 따른 사후관리 여부","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true},{"r":85,"no":"8","cont":false,"x":"■ 작업환경측정\n 1) 작업환경측정 여부 확인(착공 1개월내, 6개월마다)\n 2) 허용기준치 초과시 측정기간 단축 및 조치여부\n 3) 유해인자측정 누락 여부 확인\n 4) 작업환경측정 결과 근로자 공지 여부\n 5) 노출기준 초과 시 개선계획 보고 여부","m":"우수: 모두 적정(5점)\n보통: 일부만 적정(3점)\n미흡: 모두 부적정(0점)","max":5,"mid":true}]}];
+const FLD_MAX = 20;
+const ACT = [
+  ["1. 안전보건목표와 경영방침에 따른 이행점검 및 평가 개선점검", [1]],
+  ["2. 안전보건총괄책임자 등 안전보건업무 충실이행점검 및 평가 개선점검", [2, 4, 5, 6]],
+  ["3. 유해위험요인 확인(위험성평가) 및 개선 이행점검 및 평가 개선점검", [3]],
+  ["4. 종사자 참여 활성화 및 의견청취 이행점검 및 평가 개선점검", [7]],
+  ["5. 도급·용역·위탁시 안전보건관리 이행점검 및 평가 개선점검", [9]],
+  ["6. 재해발생 및 급박한 위험대비 신속대응 이행점검 및 평가 개선점검", [8, 10]],
+  ["7. 안전보건교육 실시 이행점검 및 평가 개선점검", [12]],
+  ["8. 산업안전보건법 등 안전보건관계법령 이행 점검 및 평가 개선점검", [11, 13]]
+];
+FL.start({
+  key: "cl", title: "중처법 반기 이행점검",
+  tabs: [["w", "점검 작성"], ["l", "점검 목록"]],
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc, COL = "cl_checks";
+    const st = document.createElement("style"); st.textContent = ".seg button.on.w{background:var(--hazard-soft);color:var(--hazard)}.cl-row{border-top:1px solid var(--line);padding:9px 0}.cl-x{white-space:pre-line;font-size:13px;line-height:1.5}.cl-m{white-space:pre-line;font-size:11.5px;color:var(--ink-faint);margin-top:3px}.cl-sub{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}.cl-sub button{flex:1;min-width:84px}"; document.head.appendChild(st);
+    const thisYear = () => FL.today().slice(0, 4), halfNow = () => (+FL.today().slice(5, 7) <= 6 ? "상반기" : "하반기");
+    const blank = () => ({ site: FL.siteList[0] || "", year: thisYear(), half: halfNow(), date: FL.today(),
+      info: { period: "", client: "", amount: "", contract: "", plan: "", approved: "", spent: "", rate: "", progress: "", headcount: "", accident: "", sales: "", work: "",
+        manager: "", lead: "", safety: "", org: "", tLead: "", tMember: "" },
+      sc: {}, memo: {}, fld: [{ area: "", issue: "", req: "" }, { area: "", issue: "", req: "" }, { area: "", issue: "", req: "" }],
+      summary: "", act: ACT.map(() => ""), opinion: "" });
+    let F = blank(), editId = null, checks = [], sub = "a";
+    const periodOf = o => `${o.year}-${o.half}`, idOf = o => `${periodOf(o)}_${FL.key(o.site)}`;
+    const norm = o => { const b = blank(); const r = Object.assign(b, FL.clone(o)); r.info = Object.assign(blank().info, r.info || {}); r.sc = r.sc || {}; r.memo = r.memo || {};
+      r.fld = (r.fld && r.fld.length) ? r.fld : blank().fld; r.act = ACT.map((x, i) => (r.act || [])[i] || ""); return r; };
+
+    /* ---------- 점수 ---------- */
+    const pts = (it, v) => v === "우수" ? it.max : v === "보통" ? 3 : 0;
+    function calc(L){
+      const secs = SECS.map(s => { let mx = 0, sc = 0, none = 0;
+        s.rows.forEach(it => { const v = (L.sc || {})["r" + it.r] || ""; if(v === "N/A") return; mx += it.max; if(v) sc += pts(it, v); else none++; });
+        return { mx, sc, none, pct: mx ? Math.round(sc / mx * 1000) / 10 : null }; });
+      const n = (L.fld || []).filter(f => (f.issue || "").trim()).length;
+      const tmx = secs.reduce((a, x) => a + x.mx, 0), tsc = secs.reduce((a, x) => a + x.sc, 0), tnone = secs.reduce((a, x) => a + x.none, 0);
+      return { secs, n, fp: Math.max(0, 100 - 5 * n), tmx, tsc, tnone };
+    }
+    const fmtPct = p => p == null ? "-" : p.toFixed(1);
+
+    /* ---------- 작성 화면 ---------- */
+    const SUBS = [["a", "① 개요"], ["b", "② 서류 점검"], ["c", "③ 현장 점검"], ["d", "④ 결과·개선조치"]];
+    function renderForm(){
+      const y = window.scrollY, ro = !ctx.canWrite(), C = calc(F);
+      const head = `<div class="card"><h2>${editId ? "점검 수정" : "반기 이행점검 작성"}${editId ? ` <span class="tag info">${esc(periodOf(F))} · ${esc(F.site)}</span>` : ""}</h2>
+        <div class="row3"><div><label>현장</label>${FL.sel("site", F.site, FL.siteList, false, ro)}</div><div><label>연도</label>${FL.inp("year", F.year, {type:"number", ro})}</div><div><label>반기</label>${FL.sel("half", F.half, ["상반기", "하반기"], false, ro)}</div></div>
+        <div class="cl-sub" style="margin-top:12px">${SUBS.map(([k, t]) => `<button type="button" class="sbtn${sub === k ? " pri" : ""}" data-act="sub" data-v="${k}">${t}</button>`).join("")}</div>`;
+      let body = "";
+      if(sub === "a"){
+        const I = F.info, f = (k, l, o) => `<div><label>${l}</label>${FL.inp("info." + k, I[k], Object.assign({ ro }, o || {}))}</div>`;
+        body = `${ro ? "" : `<div class="btns"><button class="sbtn wr" type="button" data-act="load">현장 기본정보·안전관리자 불러오기</button></div><div class="hint">산업안전보건관리비 도구의 기본정보(공사기간·발주자·공사금액)와 선임 현황의 안전관리자를 가져옵니다. 불러온 뒤 수정할 수 있습니다.</div>`}
+          <h3>점검 개요</h3>
+          <div class="row2">${f("period", "공사기간", {ph:"2026.03.01 ~ 2027.02.28"})}${f("client", "발주자")}</div>
+          <div class="row2">${f("amount", "공사금액(VAT포함, 원)")}<div><label>점검일</label>${FL.inp("date", F.date, {type:"date", ro})}</div></div>
+          <div class="row3">${f("contract", "산안비 도급")}${f("plan", "산안비 실행")}${f("approved", "집행승인")}</div>
+          <div class="row3">${f("spent", "산안비 집행")}${f("rate", "집행율(%)")}${f("progress", "공정율(%)")}</div>
+          <div class="row3">${f("headcount", "출력인원")}${f("accident", "산업재해")}${f("sales", "전월매출액(원)")}</div>
+          ${f("work", "작업내용")}
+          <h3>참여자</h3><div class="row3">${f("manager", "현장소장")}${f("lead", "공사팀장")}${f("safety", "안전관리자")}</div>
+          <h3>점검자</h3><div class="row3">${f("org", "안전점검기관")}${f("tLead", "점검팀장")}${f("tMember", "점검팀원")}</div>`;
+      } else if(sub === "b"){
+        body = `<div class="hint" style="margin:0 0 6px">우수(배점) · 보통(3점) · 미흡(0점) · N/A(배점 제외). 평가하지 않은 행은 배점에는 포함되고 점수는 0점입니다.</div>` + SECS.map((s, si) => {
+          const c = C.secs[si];
+          return `<h3 style="margin-top:16px">${si + 1}. ${esc(s.t)} <span class="tag ${c.pct == null ? "off" : c.pct >= 80 ? "good" : c.pct >= 60 ? "warn" : "bad"}">${c.sc} / ${c.mx}점 · ${fmtPct(c.pct)}</span></h3>
+          <div class="hint" style="margin:0 0 4px">${esc(s.law)}</div>` + s.rows.map(it => {
+            const k = "r" + it.r, v = F.sc[k] || "";
+            return `<div class="cl-row"><div class="cl-x">${it.cont ? "" : `<b>${esc(it.no)}.</b> `}${esc(it.x)}</div><div class="cl-m">${esc(it.m)}</div>
+              <div style="margin-top:6px">${FL.segHtml("sc." + k, v, [["우수", "g"], ...(it.mid ? [["보통", "w"]] : []), ["미흡", "b"], ["N/A", "n"]], ro)} <span style="font-size:12px;color:var(--ink-faint)">배점 ${it.max}</span></div>
+              <div style="margin-top:6px">${FL.inp("memo." + k, F.memo[k] || "", {ph:"문제점 및 개선요청 사항", ro})}</div></div>`;
+          }).join("");
+        }).join("");
+      } else if(sub === "c"){
+        const rows = F.fld.map((r, i) => `<div class="cl-row"><div class="row2" style="grid-template-columns:90px 1fr"><div><label>분야</label>${FL.sel("fld." + i + ".area", r.area, [...SECS.map((_, n) => String(n + 1)), "기타"], true, ro)}</div><div><label>지적사항 ${i + 1}</label>${FL.inp("fld." + i + ".issue", r.issue, {ro})}</div></div>
+          <label>개선 요구사항</label>${FL.inp("fld." + i + ".req", r.req, {ro})}${ro ? "" : `<div class="btns" style="margin-top:6px"><button class="sbtn danger" type="button" data-act="fdel" data-i="${i}">이 줄 삭제</button></div>`}</div>`).join("");
+        body = `<h3>13-1. 현장 점검 (지적사항 1건당 -5점)</h3><div class="hint" id="fldHint">현재 지적 ${C.n}건 → 환산점수 <b>${C.fp}점</b></div>${rows}${ro || F.fld.length >= FLD_MAX ? "" : `<div class="btns"><button class="sbtn wr" type="button" data-act="fadd">+ 지적사항 추가 (최대 ${FLD_MAX}건)</button></div>`}`;
+      } else {
+        body = `<h3>점검 결과</h3>
+          <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="background:var(--surface-2)"><th style="border:1px solid var(--line);padding:5px">구분</th><th style="border:1px solid var(--line);padding:5px">배점</th><th style="border:1px solid var(--line);padding:5px">점수</th><th style="border:1px solid var(--line);padding:5px">환산</th></tr>
+          ${SECS.map((s, i) => `<tr><td style="border:1px solid var(--line);padding:5px">${i + 1}. ${esc(s.t)}</td><td style="border:1px solid var(--line);padding:5px;text-align:center">${C.secs[i].mx}</td><td style="border:1px solid var(--line);padding:5px;text-align:center">${C.secs[i].sc}</td><td style="border:1px solid var(--line);padding:5px;text-align:center"><b>${fmtPct(C.secs[i].pct)}</b></td></tr>`).join("")}
+          <tr><td style="border:1px solid var(--line);padding:5px">13-1. 현장 점검(지적 ${C.n}건)</td><td style="border:1px solid var(--line);padding:5px;text-align:center">100</td><td style="border:1px solid var(--line);padding:5px;text-align:center">${C.fp}</td><td style="border:1px solid var(--line);padding:5px;text-align:center"><b>${C.fp.toFixed(1)}</b></td></tr></table></div>
+          <div class="hint">서류 점검 합계(참고): ${C.tsc} / ${C.tmx}점${C.tnone ? ` · 아직 평가하지 않은 행 ${C.tnone}개` : ""}</div>
+          <label>점검결과 요약</label>${FL.ta("summary", F.summary, "점검 결과 요약", ro)}
+          <h3 style="margin-top:18px">개선조치 결과 (붙임 10)</h3>
+          ${ro ? "" : `<div class="btns"><button class="sbtn wr" type="button" data-act="draft">미흡·지적 내용으로 초안 채우기</button></div><div class="hint">서류 점검의 미흡·보통 행(문제점 기재분)과 현장 점검 지적사항을 8개 항목으로 묶어 개선조치 칸에 채웁니다. 묶음은 아래 대응표 기준이며 자유롭게 고칠 수 있습니다.</div>`}
+          ${ACT.map(([t, ns], i) => `<label>${esc(t)}</label>${FL.ta("act." + i, F.act[i], "개선조치 내용", ro)}`).join("")}
+          <label>사업주 의견사항</label>${FL.ta("opinion", F.opinion, "수기 작성 가능", ro)}
+          <div class="hint">대응: ${ACT.map(([t, ns], i) => `${i + 1}항=${ns.join("·")}`).join(" / ")} (점검표 분야 번호)</div>`;
+      }
+      const foot = `${ro ? "" : `<button class="primary wr" id="btnSave" type="button">${editId ? "수정 저장" : "점검 저장"}</button>`}
+        <div class="btns"><button class="sbtn wr" type="button" data-act="printA">점검 결과 출력</button><button class="sbtn wr" type="button" data-act="printB">개선조치결과보고서 출력</button>${ro ? "" : `<button class="sbtn wr" type="button" data-act="new">새 점검</button>`}</div>
+        <div class="hint">같은 현장·같은 반기로 다시 저장하면 기존 점검이 수정됩니다.</div></div>`;
+      $("v-w").innerHTML = head + body + foot;
+      window.scrollTo(0, y);
+    }
+    FL.bind($("v-w"), () => F, k => { if(k === "site" || k === "year" || k === "half") checkExisting();
+      else if(k.startsWith("fld.") && $("fldHint")){ const C = calc(F); $("fldHint").innerHTML = `현재 지적 ${C.n}건 → 환산점수 <b>${C.fp}점</b>`; } });
+    FL.bindSeg($("v-w"), () => F, () => renderForm());
+    $("v-w").addEventListener("click", e => {
+      if(e.target.id === "btnSave") return save();
+      const b = e.target.closest("[data-act]"); if(!b) return; const a = b.dataset.act, i = +b.dataset.i;
+      if(a === "sub"){ sub = b.dataset.v; renderForm(); window.scrollTo(0, 0); }
+      else if(a === "fadd"){ F.fld.push({ area: "", issue: "", req: "" }); renderForm(); }
+      else if(a === "fdel"){ F.fld.splice(i, 1); if(!F.fld.length) F.fld.push({ area: "", issue: "", req: "" }); renderForm(); }
+      else if(a === "new"){ if(confirm("작성 중인 내용을 지우고 새로 시작할까요?")){ const k = { site: F.site }; F = blank(); Object.assign(F, k); editId = null; sub = "a"; renderForm(); } }
+      else if(a === "printA") FL.showDoc(docHtml(F), false);
+      else if(a === "printB") FL.showDoc(actDoc(F), false);
+      else if(a === "load") loadBasics();
+      else if(a === "draft") draft();
+    });
+    let askedFor = "";
+    function checkExisting(){
+      if(!F.site || !/^\d{4}$/.test(F.year || "")) return; const id = idOf(F);
+      if(id === editId || id === askedFor) return;
+      if(checks.find(r => r.id === id)){ askedFor = id; if(confirm(`${periodOf(F)} ${F.site} 점검이 이미 있습니다. 불러와서 수정할까요?`)) openCheck(id); }
+    }
+    async function loadBasics(){
+      if(!F.site){ alert("현장을 먼저 선택해 주세요."); return; }
+      const miss = [];
+      try{
+        const d = await db.collection("sc_sites").doc(FL.key(F.site)).get();
+        if(d.exists){ const x = d.data(); if(x.start || x.end) F.info.period = [x.start, x.end].filter(Boolean).join(" ~ "); if(x.client) F.info.client = x.client; if(x.amount) F.info.amount = x.amount; }
+        else miss.push("산업안전보건관리비 기본정보");
+      }catch(e){ miss.push("산업안전보건관리비(권한 확인)"); }
+      try{
+        const s = await db.collection("ap_records").orderBy("appointDate", "desc").limit(500).get();
+        const t = FL.today(), me = s.docs.map(d => d.data()).filter(r => r.site === F.site && r.role === "안전관리자" && (!r.dismissDate || r.dismissDate > t));
+        if(me.length) F.info.safety = me.map(r => r.name).join(", "); else miss.push("안전관리자 선임 기록");
+        const mg = s.docs.map(d => d.data()).filter(r => r.site === F.site && r.role === "안전보건총괄책임자" && (!r.dismissDate || r.dismissDate > t));
+        if(mg.length && !F.info.manager) F.info.manager = mg.map(r => r.name).join(", ");
+      }catch(e){ miss.push("선임 현황(권한 확인)"); }
+      renderForm();
+      alert("불러왔습니다." + (miss.length ? `\n\n※ 가져오지 못한 정보: ${miss.join(", ")}` : ""));
+    }
+    function draft(){
+      if(F.act.some(x => x.trim()) && !confirm("이미 적은 개선조치 내용이 있습니다. 덮어쓸까요?")) return;
+      F.act = ACT.map(([t, ns]) => {
+        const lines = [];
+        ns.forEach(n => { const s = SECS[n - 1];
+          s.rows.forEach(it => { const v = F.sc["r" + it.r], m = (F.memo["r" + it.r] || "").trim();
+            if((v === "미흡" || v === "보통") && m) lines.push(`[${n}-${it.no}] ${m}`); });
+          F.fld.forEach(f => { if((f.issue || "").trim() && f.area === String(n)) lines.push(`[현장 ${n}] ${f.issue.trim()}${(f.req || "").trim() ? " → " + f.req.trim() : ""}`); }); });
+        if(!ns.length) return "";
+        F.fld.forEach(f => { if((f.issue || "").trim() && f.area === "기타" && ns[0] === 1) lines.push(`[현장 기타] ${f.issue.trim()}${(f.req || "").trim() ? " → " + f.req.trim() : ""}`); });
+        return lines.join("\n");
+      });
+      renderForm(); alert("초안을 채웠습니다. 내용을 확인하고 고쳐 주세요.");
+    }
+
+    /* ---------- 저장 ---------- */
+    async function save(){
+      if(!ctx.canWrite()) return;
+      if(!F.site){ alert("현장을 선택해 주세요."); return; }
+      if(!/^\d{4}$/.test(F.year || "")){ alert("연도를 4자리로 입력해 주세요."); return; }
+      const id = idOf(F);
+      if(checks.some(r => r.id === id) && editId !== id && !confirm(`${periodOf(F)} ${F.site} 점검이 이미 있습니다. 덮어쓸까요?`)) return;
+      const btn = $("btnSave"); btn.disabled = true; btn.textContent = "저장 중…";
+      try{
+        const prev = checks.find(r => r.id === id), C = calc(F);
+        await db.collection(COL).doc(id).set({ ...FL.clone(F), period: periodOf(F), fldCount: C.n, fieldScore: C.fp, docScore: C.tsc, docMax: C.tmx,
+          createdAt: (prev && prev.createdAt) || FL.iso(), createdByName: (prev && prev.createdByName) || ctx.name, updatedAt: FL.iso(), updatedByName: ctx.name });
+        editId = id; askedFor = id; FL.banner(""); renderForm(); alert("저장했습니다.");
+      }catch(e){ FL.onErr(e); alert("저장하지 못했습니다. 잠시 후 다시 시도해 주세요."); btn.disabled = false; btn.textContent = editId ? "수정 저장" : "점검 저장"; }
+    }
+    function openCheck(id){
+      const r = checks.find(x => x.id === id); if(!r) return;
+      const { id: _i, createdAt, createdByName, updatedAt, updatedByName, period, fldCount, fieldScore, docScore, docMax, ...rest } = r;
+      F = norm(rest); editId = id; askedFor = id; sub = "a"; renderForm(); FL.show("w"); window.scrollTo(0, 0);
+    }
+
+    /* ---------- 출력 ---------- */
+    function docHtml(L){
+      const C = calc(L), I = L.info, n = v => (v === "" || v == null) ? "" : esc(v);
+      const kv = (rows) => `<table>${rows.map(r => `<tr>${r.map((c, i) => i % 2 === 0 ? `<th style="width:${r.length === 2 ? "21%" : "14%"}">${c}</th>` : `<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
+      const cover = `<div class="fm"><h1 style="font-size:16pt;letter-spacing:1pt">『중대재해처벌법 안전·보건 확보 의무 이행』 점검 결과</h1>
+        <div class="meta"><div>점검대상 : <b>${esc(L.site)}</b> (${esc(L.year)}년 ${esc(L.half)})</div>${FL.signBox(["작성", "검토", "승인"])}</div>
+        <div class="sec">■ 점검개요</div>
+        ${kv([["현장명", n(L.site)], ["공사기간", n(I.period)], ["발주자", n(I.client)], ["공사금액(VAT포함)", n(I.amount) + (I.amount ? " 원" : "")], ["점검일", n(L.date)]])}
+        ${kv([["산업안전보건관리비 도급", n(I.contract), "실행", n(I.plan), "집행승인", n(I.approved)], ["집행", n(I.spent), "집행율", n(I.rate) + (I.rate ? " %" : ""), "공정율", n(I.progress) + (I.progress ? " %" : "")], ["출력인원", n(I.headcount), "산업재해", n(I.accident), "전월매출액", n(I.sales)]])}
+        ${kv([["작업내용", n(I.work)]])}
+        <div class="sec">■ 참여자 / 점검자</div>
+        ${kv([["현장소장", n(I.manager) + " (인)"], ["공사팀장", n(I.lead) + " (인)"], ["안전관리자", n(I.safety) + " (인)"], ["안전점검기관", n(I.org)], ["점검팀장", n(I.tLead) + " (인)"], ["점검팀원", n(I.tMember) + " (인)"]])}</div>`;
+      const score = `<div class="fm" style="page-break-before:always"><h1 style="font-size:15pt">항목별 배점 및 점수표</h1>
+        <table><tr><th>구분</th><th style="width:11%">배점</th><th style="width:11%">점수</th><th style="width:13%">환산점수</th></tr>
+        ${SECS.map((s, i) => `<tr><td>${i + 1}. ${esc(s.t)}</td><td class="c">${C.secs[i].mx}</td><td class="c">${C.secs[i].sc}</td><td class="c"><b>${fmtPct(C.secs[i].pct)}</b></td></tr>`).join("")}
+        <tr><td>13-1. 현장 점검 (지적 ${C.n}건, 1건당 -5점)</td><td class="c">100</td><td class="c">${C.fp}</td><td class="c"><b>${C.fp.toFixed(1)}</b></td></tr></table>
+        <div class="sec">점검결과 요약</div><table><tr><td class="t" style="height:90pt">${esc(L.summary)}</td></tr></table></div>`;
+      const doc = `<div class="fm" style="page-break-before:always"><h1 style="font-size:15pt">안전·보건 사고예방 확인점검 (법적서류 분야)</h1>
+        ${SECS.map((s, si) => `<div class="sec">${si + 1}. ${esc(s.t)} (${esc(s.law)})</div>
+        <table><tr><th style="width:5%">No</th><th>세부 평가항목</th><th style="width:6%">우수</th><th style="width:6%">보통</th><th style="width:6%">미흡</th><th style="width:6%">N/A</th><th style="width:6%">배점</th><th style="width:6%">점수</th><th style="width:22%">문제점 및 개선요청 사항</th></tr>
+        ${s.rows.map(it => { const v = L.sc["r" + it.r] || "", mk = x => v === x ? "○" : "";
+          return `<tr><td class="c">${it.cont ? "" : esc(it.no)}</td><td style="white-space:pre-line;font-size:8pt;text-align:left">${esc(it.x)}</td><td class="c">${mk("우수")}</td><td class="c">${it.mid ? mk("보통") : "-"}</td><td class="c">${mk("미흡")}</td><td class="c">${mk("N/A")}</td><td class="c">${v === "N/A" ? "N/A" : it.max}</td><td class="c">${v === "N/A" ? "N/A" : v ? pts(it, v) : ""}</td><td style="font-size:8pt;text-align:left">${esc(L.memo["r" + it.r] || "")}</td></tr>`; }).join("")}
+        <tr><td class="c" colspan="2"><b>소 계</b></td><td class="c" colspan="4"></td><td class="c"><b>${C.secs[si].mx}</b></td><td class="c"><b>${C.secs[si].sc}</b></td><td></td></tr></table>`).join("")}</div>`;
+      const fl = (L.fld || []).filter(f => f.issue || f.req || f.area), pad = fl.concat(Array.from({ length: Math.max(0, 10 - fl.length) }, () => ({})));
+      const fld = `<div class="fm" style="page-break-before:always"><h1 style="font-size:15pt">현장 점검 (지적사항 감점)</h1>
+        <table><tr><th style="width:5%">No</th><th style="width:12%">점검 분야</th><th>지적사항</th><th style="width:33%">개선 요구사항</th><th style="width:8%">감점</th></tr>
+        ${pad.map((f, i) => `<tr><td class="c" style="height:22pt">${i + 1}</td><td class="c">${n(f.area)}</td><td style="text-align:left">${n(f.issue)}</td><td style="text-align:left">${n(f.req)}</td><td class="c">${(f.issue || "").trim() ? "-5" : ""}</td></tr>`).join("")}
+        <tr><td class="c" colspan="2"><b>지적 건수</b></td><td class="c"><b>${C.n}</b></td><td class="c"><b>환산점수</b></td><td class="c"><b>${C.fp}</b></td></tr></table></div>`;
+      return cover + score + doc + fld;
+    }
+    function actDoc(L){
+      const n = v => esc(v || "");
+      return `<div class="fm"><h1 style="font-size:17pt;letter-spacing:2pt">개선조치결과보고서</h1>
+        <div class="meta"><div>현장명 : <b>${esc(L.site)}</b><br>점검일자 : ${n(L.date)}<br>점검자 : ${n([L.info.tLead, L.info.tMember].filter(Boolean).join(", ") || L.info.org)}</div>${FL.signBox(["작성", "검토", "승인"])}</div>
+        <table><tr><th style="width:34%">항목</th><th>개선조치내용</th></tr>
+        ${ACT.map(([t], i) => `<tr><td style="font-size:9.5pt;text-align:left">${esc(t)}</td><td style="white-space:pre-line;height:56pt;text-align:left">${n(L.act[i])}</td></tr>`).join("")}</table>
+        <div class="sec">사업주 의견사항 (수기작성)</div><table><tr><td class="t" style="height:80pt;text-align:left">${n(L.opinion)}</td></tr></table></div>`;
+    }
+
+    /* ---------- 목록 ---------- */
+    function renderList(){
+      const host = $("v-l");
+      if(!host.dataset.built){
+        host.dataset.built = "1";
+        host.innerHTML = `<div class="card"><h2>작성한 반기 점검</h2><div class="filters"><select id="lSite"></select></div><div id="lList"></div></div>`;
+        $("lSite").onchange = renderList;
+        $("lList").addEventListener("click", async e => {
+          const b = e.target.closest("[data-act]"); if(!b) return; const id = b.closest(".rec").dataset.id, r = checks.find(x => x.id === id);
+          if(b.dataset.act === "edit") openCheck(id);
+          else if(b.dataset.act === "pa") FL.showDoc(docHtml(norm(r)), false);
+          else if(b.dataset.act === "pb") FL.showDoc(actDoc(norm(r)), false);
+          else if(b.dataset.act === "del"){
+            if(!confirm("이 점검 기록을 삭제할까요? 되돌릴 수 없습니다.")) return;
+            try{ await db.collection(COL).doc(id).delete(); if(editId === id){ F = blank(); editId = null; renderForm(); } }catch(err){ FL.onErr(err); alert("삭제하지 못했습니다."); }
+          }
+        });
+      }
+      FL.fillSite($("lSite"), true);
+      const fs = $("lSite").value, rows = checks.filter(r => !fs || r.site === fs);
+      $("lList").innerHTML = rows.length ? rows.map(r => {
+        const C = calc(norm(r)), low = C.secs.filter(x => x.pct != null && x.pct < 60).length;
+        return `<div class="rec" data-id="${esc(r.id)}"><div class="rec-h" style="cursor:default"><span><div class="t">${esc(r.period || periodOf(r))} · ${esc(r.site)}</div><div class="s">서류 ${C.tsc}/${C.tmx}점 · 현장 지적 ${C.n}건(${C.fp}점)${r.updatedByName ? " · " + esc(r.updatedByName) : ""}</div></span>
+          ${low ? `<span class="tag bad">60점 미만 ${low}개 분야</span>` : C.tnone ? `<span class="tag warn">미평가 ${C.tnone}행</span>` : `<span class="tag good">점검 완료</span>`}</div>
+          <div class="rec-b"><div class="btns"><button class="sbtn" data-act="pa">점검결과 출력</button><button class="sbtn" data-act="pb">개선조치 출력</button>${ctx.canWrite() ? `<button class="sbtn pri" data-act="edit">수정</button>` : ""}${ctx.canDelete() ? `<button class="sbtn danger" data-act="del">삭제</button>` : ""}</div></div></div>`;
+      }).join("") : `<div class="empty">작성한 점검이 없습니다.</div>`;
+    }
+
+    /* ---------- 시작 ---------- */
+    renderForm(); renderList();
+    FL.onSites(() => {
+      if(!F.site || !FL.siteList.includes(F.site)){ if(!editId) F.site = FL.siteList[0] || ""; }
+      const a = document.activeElement; if(!(a && a.closest && a.closest("#v-w") && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) renderForm();
+      renderList();
+    });
+    db.collection(COL).orderBy("period", "desc").limit(300).onSnapshot(s => { checks = s.docs.map(d => ({ id: d.id, ...d.data() })); FL.banner(""); renderList(); }, FL.onErr);
+  }
+});
+</script>
+</body>
+</html>
