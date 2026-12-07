@@ -271,7 +271,7 @@ FL.start({
           <tr>${th("선임 등<br>연ㆍ월ㆍ일")}${cell(p ? `${kd2(p.appointDate)}&emsp;&emsp;(전담 ${p.duty === "전담" ? "[ ○ ]" : "[&nbsp;&nbsp;&nbsp;]"} 겸임 ${p.duty === "겸임" ? "[ ○ ]" : "[&nbsp;&nbsp;&nbsp;]"})` : "(전담 [&nbsp;&nbsp;&nbsp;] 겸임 [&nbsp;&nbsp;&nbsp;])", { cs: 3 })}</tr>`;
       };
       const rd = r.reportDate || FL.today();
-      return `<div class="fm" style="font-size:9.5pt"><div style="font-size:8.5pt">■ 산업안전보건법 시행규칙 [별지 제3호서식] &lt;개정 2025. 4. 29.&gt;</div>
+      return `<div class="fm" style="font-size:9pt;zoom:.8;line-height:1.2" data-rep="1"><div style="font-size:8pt">■ 산업안전보건법 시행규칙 [별지 제3호서식] &lt;개정 2025. 4. 29.&gt;</div>
         <h1 style="font-size:14pt;letter-spacing:1pt;margin:4pt 0 8pt">안전관리자ㆍ보건관리자ㆍ산업보건의의 선임 등 보고서(건설업)</h1>
         <table>${cg}<tr>${th("본<br>사", { rs: 3 })}${th("사업장명")}${cell(E(I.hq.name))}${th("사업자등록번호")}${cell(E(I.hq.bizNo))}</tr>
         <tr>${th("사업주 또는 대표자")}${cell(E(I.hq.boss))}${th("전화번호")}${cell(E(I.hq.tel))}</tr><tr>${th("소재지")}${cell(E(I.hq.addr), { cs: 3 })}</tr>
@@ -330,7 +330,7 @@ FL.start({
       if(kind === "rep" || kind === "dis"){ if(!r.birth) miss.push("생년월일"); }
       if(miss.length && !confirm(`출력용 정보가 비어 있습니다: ${miss.join(", ")}\n비어 있는 칸은 공란으로 출력됩니다. (「출력용 기본정보」 탭, 선임 등록 화면에서 입력할 수 있습니다.)\n계속 출력할까요?`)) return;
       const html = kind === "let" ? letterDoc(r, I) : kind === "coo" ? coordDoc(r, I) : kind === "dis" ? disDoc(r, I) : repDoc(r, I);
-      FL.showDoc(html, false);
+      FL.showDoc(kind === "rep" ? html.replace(/padding:3pt 5pt;font-size:9\.5pt;/g, "padding:1.2pt 4pt;font-size:9pt;") : html, false);
     }
 
     /* ---------- 출력용 기본정보 탭 ---------- */
