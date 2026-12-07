@@ -202,14 +202,16 @@ FL.start({
     const cell = (t, o = {}) => `<td${o.cs ? ` colspan="${o.cs}"` : ""}${o.rs ? ` rowspan="${o.rs}"` : ""} style="${o.th ? TH : S0}${o.st || ""}">${t == null || t === "" ? "&nbsp;" : t}</td>`;
     const th = (t, o = {}) => cell(t, { ...o, th: true });
 
-    /* 지정서·선임서(5-2-3·4·6·8 공통 틀) */
+    /* 지정서·선임서(5-2-3·4·6·8 공통 틀) — A4 한 장을 가득 채우는 배치 */
     function letter(o){
-      return `<div class="fm" style="font-size:11pt"><div style="border:1.5px solid #000;padding:20pt 24pt;min-height:640pt"><h1 style="font-size:20pt;letter-spacing:6pt;margin:4pt 0 22pt">${o.title}</h1>
-        <div style="margin:0 0 16pt 30pt;line-height:2.1;font-size:12pt">${o.rows.map(([a, b]) => `○ ${a}&nbsp;: <b>${E(b)}</b>`).join("<br>")}</div>
-        <p style="line-height:1.9;margin:0 0 16pt;font-size:11.5pt;text-indent:10pt">${o.body}</p>
-        ${o.duties ? `<div style="font-weight:800;margin:8pt 0 4pt">${o.dutyTitle || "수행업무"}</div><div style="border:1px solid #000;padding:8pt 10pt;line-height:1.7;font-size:10pt">${o.duties}</div>` : ""}
-        <div style="text-align:center;margin:30pt 0 18pt;font-size:12.5pt">${o.date}</div>
-        ${o.signs.map(([a, b]) => `<div style="text-align:right;margin:10pt 0;font-size:12pt">${a}&emsp;성명&nbsp;: ${E(b)}&emsp;&emsp;서명&nbsp;:&emsp;&emsp;&emsp;&emsp;(인)</div>`).join("")}</div></div>`;
+      const k = o.k || 1, f = (n) => (n * k).toFixed(1) + "pt";
+      return `<div class="fm" style="font-size:${f(13)}"><div style="border:2px solid #000;box-sizing:border-box;height:254mm;padding:18mm 15mm 14mm;display:flex;flex-direction:column;justify-content:space-between">
+        <div><h1 style="font-size:${f(27)};letter-spacing:${f(5)};white-space:nowrap;margin:0 0 ${f(10)}">${o.title}</h1></div>
+        <div style="margin:0 0 0 ${f(26)};line-height:2.3;font-size:${f(16)}">${o.rows.map(([a, b]) => `○ ${a}&nbsp;: <b>${E(b)}</b>`).join("<br>")}</div>
+        <p style="line-height:2;margin:0;font-size:${f(15)};text-indent:${f(14)}">${o.body}</p>
+        ${o.duties ? `<div style="flex:1;display:flex;flex-direction:column;justify-content:center;margin:${f(8)} 0"><div style="font-weight:800;margin:0 0 ${f(6)};font-size:${f(14)}">${o.dutyTitle || "수행업무"}</div><div style="border:1.5px solid #000;padding:${f(12)} ${f(14)};line-height:${o.lh || 1.95};font-size:${f(12.5)}">${o.duties}</div></div>` : ""}
+        <div style="text-align:center;margin:${f(6)} 0;font-size:${f(17)}">${o.date}</div>
+        <div>${o.signs.map(([a, b]) => `<div style="text-align:right;margin:${f(12)} 0;font-size:${f(16)}">${a}&emsp;성명&nbsp;: ${E(b)}&emsp;&emsp;서명&nbsp;:&emsp;&emsp;&emsp;&emsp;&emsp;(인)</div>`).join("")}</div></div></div>`;
     }
     const li = a => a.map(x => `<div>${x}</div>`).join("");
     const DUTY = {
@@ -222,15 +224,13 @@ FL.start({
       const rows = [["현 장 명", r.site], ["소&emsp;&emsp;속", r.company], ["직&emsp;&emsp;책", r.dept || r.role], ["성&emsp;&emsp;명", r.name]];
       const boss = I.signer.n, st = I.signer.t, date = kd(r.appointDate);
       if(r.role === "안전보건총괄책임자") return letter({ title: "안전보건총괄책임자 지정서", rows, body: "위 사람을 산업안전보건법 제62조에 의거 도급인의 근로자와 관계수급인 근로자의 산업재해를 예방하기 위한 안전·보건 업무를 총괄하여 관리하는 안전보건총괄책임자로 지정합니다.", duties: DUTY.tot, date, signs: [[st, boss]] });
-      if(r.role === "안전보건관리책임자") return letter({ title: "안전보건관리책임자 선임서", rows, body: "위 사람을 산업안전보건법 제15조에 의거 안전·보건 업무를 총괄하여 관리하는 안전보건관리책임자로 선임합니다.", duties: DUTY.mgr, date, signs: [[st, boss]] });
-      if(r.role === "관리감독자") return letter({ title: "관리감독자 지정서", rows, body: "위 사람을 산업안전보건법 제16조 및 시행령 제15조에 의거 사업장 안전보건에 대한 업무를 수행하기 위한 관리감독자로 지정합니다." + (r.scope ? `<br>담당 업무·관리 범위 : <b>${E(r.scope)}</b>` : ""), duties: DUTY.sup, date, signs: [["현장소장", I.mgr], ["관리감독자", r.name]] });
+      if(r.role === "안전보건관리책임자") return letter({ title: "안전보건관리책임자 선임서", rows, body: "위 사람을 산업안전보건법 제15조에 의거 안전·보건 업무를 총괄하여 관리하는 안전보건관리책임자로 선임합니다.", k: 0.88, lh: 1.8, duties: DUTY.mgr, date, signs: [[st, boss]] });
+      if(r.role === "관리감독자") return letter({ title: "관리감독자 지정서", rows, body: "위 사람을 산업안전보건법 제16조 및 시행령 제15조에 의거 사업장 안전보건에 대한 업무를 수행하기 위한 관리감독자로 지정합니다." + (r.scope ? `<br>담당 업무·관리 범위 : <b>${E(r.scope)}</b>` : ""), k: 0.78, lh: 1.6, duties: DUTY.sup, date, signs: [["현장소장", I.mgr], ["관리감독자", r.name]] });
       /* 안전보건조정자 지정서 */
-      return `<div class="fm" style="font-size:11pt"><div style="border:1.5px solid #000;padding:20pt 24pt;min-height:640pt"><h1 style="font-size:20pt;letter-spacing:6pt;margin:4pt 0 22pt">안전보건조정자 지정서</h1>
-        <div style="margin:0 0 16pt 30pt;line-height:2.1;font-size:12pt">소&emsp;&emsp;속 : <b>${E(r.company)}</b><br>직&emsp;&emsp;책 : <b>${E(r.dept || r.role)}</b><br>성&emsp;&emsp;명 : <b>${E(r.name)}</b></div>
-        <p style="line-height:1.9;font-size:11.5pt;text-indent:10pt">위 사람을 산업안전보건법 제68조에 의거 “<b>${E(r.site)}</b>”의 안전보건관리에 대한 업무를 수행하기 위하여 안전보건조정자로 지정합니다.</p>
-        <div style="font-weight:800;margin:10pt 0 4pt">※ 안전보건조정자의 업무 (시행령 제57조)</div><div style="border:1px solid #000;padding:8pt 10pt;line-height:1.7;font-size:10pt">${DUTY.coo}</div>
-        <p style="line-height:1.8;font-size:10.5pt;margin-top:10pt">발주자는 안전보건조정자에게 업무를 수행할 수 있도록 필요한 권한을 부여하고 시설ㆍ장비ㆍ예산 기타 업무수행에 필요한 지원을 하도록 한다.</p>
-        <div style="text-align:center;margin:28pt 0 16pt;font-size:12.5pt">${kd(r.appointDate)}</div><div style="text-align:right;margin:10pt 0;font-size:12pt">지정인(발주자)&emsp;${E(I.client)}&emsp;&emsp;(인)</div></div></div>`;
+      return letter({ title: "안전보건조정자 지정서", k: 0.9, lh: 1.8, rows: [["소&emsp;&emsp;속", r.company], ["직&emsp;&emsp;책", r.dept || r.role], ["성&emsp;&emsp;명", r.name]],
+        body: `위 사람을 산업안전보건법 제68조에 의거 “<b>${E(r.site)}</b>”의 안전보건관리에 대한 업무를 수행하기 위하여 안전보건조정자로 지정합니다.`,
+        dutyTitle: "※ 안전보건조정자의 업무 (시행령 제57조)", duties: DUTY.coo + `<div style="margin-top:8pt">발주자는 안전보건조정자에게 업무를 수행할 수 있도록 필요한 권한을 부여하고 시설ㆍ장비ㆍ예산 기타 업무수행에 필요한 지원을 하도록 한다.</div>`,
+        date: kd(r.appointDate), signs: [["지정인(발주자)", I.client]] });
     }
     /* 안전보건조정자 선임계(5-2-8, 고용노동청 제출) */
     function coordDoc(r, I){
