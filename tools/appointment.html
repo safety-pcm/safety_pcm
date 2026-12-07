@@ -202,35 +202,40 @@ FL.start({
     const cell = (t, o = {}) => `<td${o.cs ? ` colspan="${o.cs}"` : ""}${o.rs ? ` rowspan="${o.rs}"` : ""} style="${o.th ? TH : S0}${o.st || ""}">${t == null || t === "" ? "&nbsp;" : t}</td>`;
     const th = (t, o = {}) => cell(t, { ...o, th: true });
 
-    /* 지정서·선임서(5-2-3·4·6·8 공통 틀) — A4 한 장을 가득 채우는 배치 */
+    /* 지정서·선임서(5-2-3·4·6 원본 양식 구조): 제목 박스 + 큰 테두리(항목/본문/수행업무 표/날짜·서명), A4 한 장 */
     function letter(o){
-      const k = o.k || 1, f = (n) => (n * k).toFixed(1) + "pt";
-      return `<div class="fm" style="font-size:${f(13)}"><div style="border:2px solid #000;box-sizing:border-box;height:254mm;padding:18mm 15mm 14mm;display:flex;flex-direction:column;justify-content:space-between">
-        <div><h1 style="font-size:${f(27)};letter-spacing:${f(5)};white-space:nowrap;margin:0 0 ${f(10)}">${o.title}</h1></div>
-        <div style="margin:0 0 0 ${f(26)};line-height:2.3;font-size:${f(16)}">${o.rows.map(([a, b]) => `○ ${a}&nbsp;: <b>${E(b)}</b>`).join("<br>")}</div>
-        <p style="line-height:2;margin:0;font-size:${f(15)};text-indent:${f(14)}">${o.body}</p>
-        ${o.duties ? `<div style="flex:1;display:flex;flex-direction:column;justify-content:center;margin:${f(8)} 0"><div style="font-weight:800;margin:0 0 ${f(6)};font-size:${f(14)}">${o.dutyTitle || "수행업무"}</div><div style="border:1.5px solid #000;padding:${f(12)} ${f(14)};line-height:${o.lh || 1.95};font-size:${f(12.5)}">${o.duties}</div></div>` : ""}
-        <div style="text-align:center;margin:${f(6)} 0;font-size:${f(17)}">${o.date}</div>
-        <div>${o.signs.map(([a, b]) => `<div style="text-align:right;margin:${f(12)} 0;font-size:${f(16)}">${a}&emsp;성명&nbsp;: ${E(b)}&emsp;&emsp;서명&nbsp;:&emsp;&emsp;&emsp;&emsp;&emsp;(인)</div>`).join("")}</div></div></div>`;
+      const k = o.k || 1, f = n => (n * k).toFixed(1) + "pt", B = "1px solid #000";
+      return `<div class="fm" style="font-size:${f(13)}"><div style="height:269mm;display:flex;flex-direction:column;gap:7mm">
+        <div style="border:1.5px solid #000;text-align:center;font-size:${f(25)};padding:${f(20)} 0;letter-spacing:${f(2)};white-space:nowrap">${o.title}</div>
+        <div style="flex:1;border:2.5px solid #000;display:flex;flex-direction:column">
+          <div style="padding:${f(10)} ${f(10)};line-height:2.2;font-size:${f(14.5)};font-weight:700;border-bottom:${B}">${o.rows.map(([a, b]) => `○ ${a}: ${E(b)}`).join("<br>")}</div>
+          <div style="padding:${f(12)} ${f(14)};text-align:center;line-height:2;font-weight:700;font-size:${f(14)};border-bottom:${B}">${o.body}</div>
+          <div style="flex:1;display:flex;border-bottom:${B}"><div style="width:15%;background:#f0f0f0;border-right:${B};display:flex;align-items:center;justify-content:center;font-weight:700;font-size:${f(14)}">${o.dutyTitle || "수행업무"}</div>
+            <div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:${f(8)} ${f(10)};line-height:${o.lh || 2.1};font-size:${f(13.5)}">${o.duties}</div></div>
+          <div style="padding:${f(14)} 0 ${f(10)};text-align:center;font-weight:700;font-size:${f(15)}"><div style="margin-bottom:${f(10)}">${o.date}</div>${o.signs.map(([a, b]) => `<div style="margin:${f(8)} 0">${a}&nbsp;성명: ${E(b)}&emsp;&emsp;서명:&emsp;&emsp;&emsp;&emsp;(인)</div>`).join("")}</div>
+        </div></div></div>`;
     }
     const li = a => a.map(x => `<div>${x}</div>`).join("");
     const DUTY = {
       tot: li(["1. 법 36조에 따른 위험성평가의 실시에 관한 사항", "2. 법 제51조 및 제54조에 따른 작업의 중지", "3. 법 제64조에 따른 도급 시 산업 재해 예방 조치", "4. 법 제72조제1항에 따른 산업안전보건관리비의 관계수급인 간의 사용에 관한 협의·조정 및 그 집행의 감독", "5. 안전인증대상기계등과 자율안전확인대상기계등의 사용 여부 확인"]),
       mgr: li(["1. 사업장의 산업재해 예방계획의 수립에 관한 사항", "2. 제25조 및 제26조에 따른 안전보건관리규정의 작성 및 변경에 관한 사항", "3. 제29조에 따른 안전보건교육에 관한 사항", "4. 작업환경측정 등 작업환경의 점검 및 개선에 관한 사항", "5. 제129조부터 제132조까지에 따른 근로자의 건강진단 등 건강관리에 관한 사항", "6. 산업재해의 원인 조사 및 재발 방지대책 수립에 관한 사항", "7. 산업재해에 관한 통계의 기록 및 유지에 관한 사항", "8. 안전장치 및 보호구 구입 시 적격품 여부 확인에 관한 사항", "9. 그 밖에 근로자의 유해위험 방지조치에 관한 사항으로서 고용노동부령으로 정하는 사항"]),
-      sup: `<b>산업안전보건법 시행령 제15조(관리감독자의 업무 등)</b>` + li(["1. 사업장 내 법 제16조제1항에 따른 관리감독자(이하 “관리감독자”라 한다)가 지휘ㆍ감독하는 작업(이하 이 조에서 “해당작업”이라 한다)과 관련된 기계ㆍ기구 또는 설비의 안전ㆍ보건 점검 및 이상 유무의 확인", "2. 관리감독자에게 소속된 근로자의 작업복ㆍ보호구 및 방호장치의 점검과 그 착용ㆍ사용에 관한 교육ㆍ지도", "3. 해당작업에서 발생한 산업재해에 관한 보고 및 이에 대한 응급조치", "4. 해당작업의 작업장 정리ㆍ정돈 및 통로 확보에 대한 확인ㆍ감독", "5. 사업장의 다음 각 목의 어느 하나에 해당하는 사람의 지도ㆍ조언에 대한 협조"]) + `<div style="margin-top:6pt">` + li(["○ 소속 작업자의 공도구 상태 점검 및 시정지시(그라인더, 절단기 커버 덮개 부착 상태, 접지선 탈락 및 접지 여부, 전선 손상 여부 등)", "○ 소속 작업자의 보호구(안전모, 안전화, 안전대 등) 착용상태 확인 및 시정지시", "○ 소속 작업자 산업재해 발생 시 응급조치 후 안전관리자 및 현장소장 보고", "○ 작업구역 정리정돈 및 통로확보 상태 확인 및 시정지시", "○ 안전관리자, 보건관리자 지도ㆍ조언에 대한 협조", "○ 위험성평가 위험요인 파악, 근로자 참여, 개선 조치업무 담당"]) + `</div>`,
+      sup: `<div style="border:1px solid #000;margin-bottom:6pt"><div style="background:#eee;text-align:center;font-weight:700;border-bottom:1px solid #000;padding:3pt">산업안전보건법 시행령 제15조(관리감독자의 업무 등)</div><div style="padding:5pt 8pt;line-height:1.55">` + li(["1. 사업장 내 법 제16조제1항에 따른 관리감독자(이하 “관리감독자”라 한다)가 지휘ㆍ감독하는 작업(이하 이 조에서 “해당작업”이라 한다)과 관련된 기계ㆍ기구 또는 설비의 안전ㆍ보건 점검 및 이상 유무의 확인", "2. 관리감독자에게 소속된 근로자의 작업복ㆍ보호구 및 방호장치의 점검과 그 착용ㆍ사용에 관한 교육ㆍ지도", "3. 해당작업에서 발생한 산업재해에 관한 보고 및 이에 대한 응급조치", "4. 해당작업의 작업장 정리ㆍ정돈 및 통로 확보에 대한 확인ㆍ감독", "5. 사업장의 다음 각 목의 어느 하나에 해당하는 사람의 지도ㆍ조언에 대한 협조"]) + `</div></div>` + li(["○ 소속 작업자의 공도구 상태 점검 및 시정지시(그라인더, 절단기 커버 덮개 부착 상태, 접지선 탈락 및 접지 여부, 전선 손상 여부 등)", "○ 소속 작업자의 보호구(안전모, 안전화, 안전대 등) 착용상태 확인 및 시정지시", "○ 소속 작업자 산업재해 발생 시 응급조치 후 안전관리자 및 현장소장 보고", "○ 작업구역 정리정돈 및 통로확보 상태 확인 및 시정지시", "○ 안전관리자, 보건관리자 지도ㆍ조언에 대한 협조", "○ 위험성평가 위험요인 파악, 근로자 참여, 개선 조치업무 담당"]),
       coo: li(["1. 법 제68조제1항에 따라 같은 장소에서 이루어지는 각각의 공사 간에 혼재된 작업의 파악", "2. 제1호에 따른 혼재된 작업으로 인한 산업재해 발생의 위험성 파악", "3. 제1호에 따른 혼재된 작업으로 인한 산업재해를 예방하기 위한 작업의 시기·내용 및 안전보건 조치 등의 조정", "4. 각각의 공사 도급인의 안전보건관리책임자 간 작업 내용에 관한 정보 공유 여부의 확인"])
     };
     function letterDoc(r, I){
       const rows = [["현 장 명", r.site], ["소&emsp;&emsp;속", r.company], ["직&emsp;&emsp;책", r.dept || r.role], ["성&emsp;&emsp;명", r.name]];
       const boss = I.signer.n, st = I.signer.t, date = kd(r.appointDate);
       if(r.role === "안전보건총괄책임자") return letter({ title: "안전보건총괄책임자 지정서", rows, body: "위 사람을 산업안전보건법 제62조에 의거 도급인의 근로자와 관계수급인 근로자의 산업재해를 예방하기 위한 안전·보건 업무를 총괄하여 관리하는 안전보건총괄책임자로 지정합니다.", duties: DUTY.tot, date, signs: [[st, boss]] });
-      if(r.role === "안전보건관리책임자") return letter({ title: "안전보건관리책임자 선임서", rows, body: "위 사람을 산업안전보건법 제15조에 의거 안전·보건 업무를 총괄하여 관리하는 안전보건관리책임자로 선임합니다.", k: 0.88, lh: 1.8, duties: DUTY.mgr, date, signs: [[st, boss]] });
-      if(r.role === "관리감독자") return letter({ title: "관리감독자 지정서", rows, body: "위 사람을 산업안전보건법 제16조 및 시행령 제15조에 의거 사업장 안전보건에 대한 업무를 수행하기 위한 관리감독자로 지정합니다." + (r.scope ? `<br>담당 업무·관리 범위 : <b>${E(r.scope)}</b>` : ""), k: 0.78, lh: 1.6, duties: DUTY.sup, date, signs: [["현장소장", I.mgr], ["관리감독자", r.name]] });
-      /* 안전보건조정자 지정서 */
-      return letter({ title: "안전보건조정자 지정서", k: 0.9, lh: 1.8, rows: [["소&emsp;&emsp;속", r.company], ["직&emsp;&emsp;책", r.dept || r.role], ["성&emsp;&emsp;명", r.name]],
-        body: `위 사람을 산업안전보건법 제68조에 의거 “<b>${E(r.site)}</b>”의 안전보건관리에 대한 업무를 수행하기 위하여 안전보건조정자로 지정합니다.`,
-        dutyTitle: "※ 안전보건조정자의 업무 (시행령 제57조)", duties: DUTY.coo + `<div style="margin-top:8pt">발주자는 안전보건조정자에게 업무를 수행할 수 있도록 필요한 권한을 부여하고 시설ㆍ장비ㆍ예산 기타 업무수행에 필요한 지원을 하도록 한다.</div>`,
-        date: kd(r.appointDate), signs: [["지정인(발주자)", I.client]] });
+      if(r.role === "안전보건관리책임자") return letter({ title: "안전보건관리책임자 선임서", rows, body: "위 사람을 산업안전보건법 제15조에 의거 안전·보건 업무를 총괄하여 관리하는 안전보건관리책임자로 선임합니다.", k: 0.95, lh: 1.9, duties: DUTY.mgr, date, signs: [[st, boss]] });
+      if(r.role === "관리감독자") return letter({ title: "관리감독자 지정서", rows, body: "위 사람을 산업안전보건법 제16조 및 시행령 제15조에 의거 사업장 안전보건에 대한 업무를 수행하기 위한 관리감독자로 지정합니다." + (r.scope ? `<br>담당 업무·관리 범위 : <b>${E(r.scope)}</b>` : ""), k: 0.82, lh: 1.6, duties: DUTY.sup, date, signs: [["현장소장", I.mgr], ["관리감독자", r.name]] });
+      /* 안전보건조정자 지정서 (원본: 얇은 단일 테두리, 굵은 제목, 서술형) */
+      return `<div class="fm" style="font-size:13pt"><div style="height:269mm;box-sizing:border-box;border:1.5px solid #000;padding:16mm 12mm 12mm;display:flex;flex-direction:column;justify-content:space-between">
+        <div style="text-align:center;font-size:23pt;font-weight:800;margin:0">안전보건조정자 지정서</div>
+        <div style="line-height:2.3;font-size:15pt;font-weight:700">소&emsp;속 : ${E(r.company)}<br>직&emsp;책 : ${E(r.dept || r.role)}<br>성&emsp;명 : ${E(r.name)}</div>
+        <div style="line-height:2;font-size:14.5pt;padding-left:10pt">위 사람을 산업안전보건법 제68조에 의거 “<b>${E(r.site)}</b>”의 안전보건관리에 대한 업무를 수행하기 위하여 안전보건조정자로 지정합니다.</div>
+        <div style="font-size:12.5pt;line-height:1.85"><div style="font-weight:700;margin-bottom:4pt">※ 안전보건조정자의 업무 (시행령 제57조)</div>${DUTY.coo}<div style="margin-top:8pt">발주자는 안전보건조정자에게 업무를 수행할 수 있도록 필요한 권한을 부여하고 시설ㆍ장비ㆍ예산 기타 업무수행에 필요한 지원을 하도록 한다.</div></div>
+        <div style="text-align:center;font-size:15pt">${kd(r.appointDate)}</div>
+        <div style="text-align:center;font-size:15pt;font-weight:700">지정인(발주자) ${E(I.client)}&emsp;&emsp;(인)</div></div></div>`;
     }
     /* 안전보건조정자 선임계(5-2-8, 고용노동청 제출) */
     function coordDoc(r, I){
