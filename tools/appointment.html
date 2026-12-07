@@ -36,7 +36,7 @@ FL.start({
     const ORG = ["원청(본사·현장)", "협력업체", "발주처", "기타"];
     const blank = () => ({ site: FL.siteList[0] || "", role: RN[0], name: "", org: ORG[0], dept: "", appointDate: FL.today(),
       dismissDate: "", cert: "", reportDate: "", scope: "", note: "", company: "", period: "", amount: "", eduDate: "",
-      birth: "", tel: "", email: "", duty: "전담", school: "", major: "", career: "" });
+      birth: "", tel: "", email: "", signTitle: "", signName: "", duty: "전담", school: "", major: "", career: "" });
     let F = blank(), editId = null, recs = [], lastSite = "";
     const isActive = r => !r.dismissDate || r.dismissDate > FL.today();
     const due = r => REPORT(r.role) && r.appointDate ? FL.addDays(r.appointDate, 14) : "";
@@ -55,6 +55,7 @@ FL.start({
         <div class="row2"><div><label>직위·부서(협력업체명 등)</label>${FL.inp("dept", F.dept, {ph:"예: 대라수건설 / 철근콘크리트 협력업체", ro})}</div><div><label>자격·교육 이수</label>${FL.inp("cert", F.cert, {ph:"예: 건설안전기사, 신규교육 이수", ro})}</div></div>
         <div class="row2"><div><label>선임(지정)일</label>${FL.inp("appointDate", F.appointDate, {type:"date", ro})}</div><div><label>해임·교체일 (재직 중이면 비움)</label>${FL.inp("dismissDate", F.dismissDate, {type:"date", ro})}</div></div>
         ${rep ? `<div class="row2"><div><label>고용노동관서 보고일 (선임 후 14일 이내)</label>${FL.inp("reportDate", F.reportDate, {type:"date", ro})}</div><div><label>보고 기한</label><input readonly value="${esc(due(F) || "")}"></div></div>` : ""}
+        ${["안전보건총괄책임자", "안전보건관리책임자"].includes(F.role) ? `<div class="row2"><div><label>선임권자 직책 (선임서 서명란)</label>${FL.inp("signTitle", F.signTitle, {ph: F.org === "협력업체" ? "비우면 협력업체 관리 정보 사용(대표)" : "비우면 CSO", ro})}</div><div><label>선임권자 성명</label>${FL.inp("signName", F.signName, {ph: F.org === "협력업체" ? "비우면 협력업체 관리의 대표자" : "비우면 기본정보의 CSO 성명", ro})}</div></div>` : ""}
         ${rep || F.role === "안전보건조정자" ? `<div class="row3"><div><label>생년월일</label>${FL.inp("birth", F.birth, {type:"date", ro})}</div><div><label>전화번호</label>${FL.inp("tel", F.tel, {ro})}</div><div><label>전담·겸임</label>${FL.sel("duty", F.duty, ["전담", "겸임"], false, ro)}</div></div>` : ""}
         ${rep ? `<div class="row3"><div><label>전자우편주소</label>${FL.inp("email", F.email, {ro})}</div><div><label>학교</label>${FL.inp("school", F.school, {ro})}</div><div><label>학과</label>${FL.inp("major", F.major, {ro})}</div></div>
         <label>경력 (한 줄에 1건: 기관명 | 기간)</label>${FL.ta("career", F.career, "예: ○○건설 | 2015.03~2020.02", ro)}` : ""}
@@ -178,7 +179,7 @@ FL.start({
 
     /* ---------- 선임서·지정서·보고서 출력 (파일철 5-2-3 ~ 5-2-8 양식) ---------- */
     let CFG = { hq: {}, sites: {} };
-    const HQ_F = [["name", "사업장명(본사)"], ["boss", "대표자(사업주)"], ["bizNo", "사업자등록번호"], ["tel", "전화번호"], ["addr", "소재지"]];
+    const HQ_F = [["name", "사업장명(본사)"], ["boss", "대표이사(사업주·선임 보고서 보고인)"], ["cso", "CSO 성명(대라수 선임서·지정서 서명인)"], ["bizNo", "사업자등록번호"], ["tel", "전화번호"], ["addr", "소재지"]];
     const SITE_F = [["openNo", "사업개시번호"], ["mgr", "현장소장 성명"], ["siteTel", "현장 전화번호"], ["siteAddr", "현장 소재지"], ["headcount", "상시근로자 수(명)"], ["start", "공사 시작일", "date"], ["end", "공사 종료일", "date"], ["amount", "공사금액(원)"],
       ["client", "발주자(도급인)명"], ["clientBoss", "발주자 대표자"], ["clientBizNo", "발주자 법인·사업자등록번호"], ["clientAddr", "발주자 주소"], ["clientTel", "발주자 연락처"]];
     const HAZ = ["지상높이 31미터 이상 건축물 또는 인공구조물 건설 등", "연면적 5천제곱미터 이상인 문화 및 집회시설 등 건설 등", "최대 지간 길이 50미터 이상인 다리 건설 등", "다목적댐 등 댐 건설 등", "유해위험방지계획서 제출 대상 아님",
@@ -219,9 +220,9 @@ FL.start({
     };
     function letterDoc(r, I){
       const rows = [["현 장 명", r.site], ["소&emsp;&emsp;속", r.company], ["직&emsp;&emsp;책", r.dept || r.role], ["성&emsp;&emsp;명", r.name]];
-      const boss = r.org === "협력업체" ? "" : (I.hq.boss || ""), date = kd(r.appointDate);
-      if(r.role === "안전보건총괄책임자") return letter({ title: "안전보건총괄책임자 지정서", rows, body: "위 사람을 산업안전보건법 제62조에 의거 도급인의 근로자와 관계수급인 근로자의 산업재해를 예방하기 위한 안전·보건 업무를 총괄하여 관리하는 안전보건총괄책임자로 지정합니다.", duties: DUTY.tot, date, signs: [["대표자", boss]] });
-      if(r.role === "안전보건관리책임자") return letter({ title: "안전보건관리책임자 선임서", rows, body: "위 사람을 산업안전보건법 제15조에 의거 안전·보건 업무를 총괄하여 관리하는 안전보건관리책임자로 선임합니다.", duties: DUTY.mgr, date, signs: [["대표자", boss]] });
+      const boss = I.signer.n, st = I.signer.t, date = kd(r.appointDate);
+      if(r.role === "안전보건총괄책임자") return letter({ title: "안전보건총괄책임자 지정서", rows, body: "위 사람을 산업안전보건법 제62조에 의거 도급인의 근로자와 관계수급인 근로자의 산업재해를 예방하기 위한 안전·보건 업무를 총괄하여 관리하는 안전보건총괄책임자로 지정합니다.", duties: DUTY.tot, date, signs: [[st, boss]] });
+      if(r.role === "안전보건관리책임자") return letter({ title: "안전보건관리책임자 선임서", rows, body: "위 사람을 산업안전보건법 제15조에 의거 안전·보건 업무를 총괄하여 관리하는 안전보건관리책임자로 선임합니다.", duties: DUTY.mgr, date, signs: [[st, boss]] });
       if(r.role === "관리감독자") return letter({ title: "관리감독자 지정서", rows, body: "위 사람을 산업안전보건법 제16조 및 시행령 제15조에 의거 사업장 안전보건에 대한 업무를 수행하기 위한 관리감독자로 지정합니다." + (r.scope ? `<br>담당 업무·관리 범위 : <b>${E(r.scope)}</b>` : ""), duties: DUTY.sup, date, signs: [["현장소장", I.mgr], ["관리감독자", r.name]] });
       /* 안전보건조정자 지정서 */
       return `<div class="fm" style="font-size:11pt"><div style="border:1.5px solid #000;padding:20pt 24pt;min-height:640pt"><h1 style="font-size:20pt;letter-spacing:6pt;margin:4pt 0 22pt">안전보건조정자 지정서</h1>
@@ -306,10 +307,21 @@ FL.start({
       else if(["안전보건총괄책임자", "안전보건관리책임자", "관리감독자"].includes(r.role)) a.push(["let", r.role === "안전보건관리책임자" ? "선임서" : "지정서"]);
       return a.map(([k, t]) => ` <button class="sbtn" data-act="p-${k}" data-id="${esc(r.id)}">${t} 출력</button>`).join("");
     };
+    async function signer(r){
+      if(r.signTitle || r.signName) return { t: r.signTitle || "선임권자", n: r.signName || "" };
+      if(r.org === "협력업체"){
+        try{ const q = await db.collection("ct_partners").where("name", "==", r.company || "").limit(1).get(); if(!q.empty){ const d = q.docs[0].data(); return { t: "대표", n: d.boss || "" }; } }catch(e){}
+        return { t: "대표", n: "" };
+      }
+      return { t: "CSO", n: (CFG.hq || {}).cso || "" };
+    }
     async function printRec(kind, id){
       const r = recs.find(x => x.id === id); if(!r) return; const I = await siteInfo(r.site);
+      I.signer = await signer(r);
       const miss = [];
-      if(!I.hq.name || !I.hq.boss) miss.push("본사 사업장명·대표자");
+      if(!I.hq.name) miss.push("본사 사업장명");
+      if((kind === "rep" || kind === "dis") && !I.hq.boss) miss.push("대표이사 성명");
+      if(kind === "let" && ["안전보건총괄책임자", "안전보건관리책임자"].includes(r.role) && !I.signer.n) miss.push("선임권자 성명");
       if(kind === "rep" || kind === "dis"){ if(!r.birth) miss.push("생년월일"); }
       if(miss.length && !confirm(`출력용 정보가 비어 있습니다: ${miss.join(", ")}\n비어 있는 칸은 공란으로 출력됩니다. (「출력용 기본정보」 탭, 선임 등록 화면에서 입력할 수 있습니다.)\n계속 출력할까요?`)) return;
       const html = kind === "let" ? letterDoc(r, I) : kind === "coo" ? coordDoc(r, I) : kind === "dis" ? disDoc(r, I) : repDoc(r, I);
@@ -321,7 +333,7 @@ FL.start({
       const host = $("v-c"), ro = !ctx.canWrite(), site = (host.querySelector("#cSite") || {}).value || FL.siteList[0] || "", s = (CFG.sites && CFG.sites[FL.key(site)]) || {};
       const f = (id, k, l, v, t) => `<div><label>${l}</label><input id="${id}" data-c="${k}" type="${t || "text"}" value="${esc(v || "")}" ${ro ? "readonly" : ""}></div>`;
       host.innerHTML = `<div class="card"><h2>출력용 기본정보</h2><div class="hint" style="margin:0 0 8px">선임서·지정서·선임 보고서 출력에 들어가는 회사·현장 정보입니다. 한 번 입력하면 계속 쓰이며, 공사기간·금액·발주자는 비워 두면 산업안전보건관리비 기본정보 값을 따라갑니다.</div>
-        <h3>본사</h3><div class="row2">${HQ_F.slice(0, 2).map(([k, l]) => f("h_" + k, "hq." + k, l, (CFG.hq || {})[k])).join("")}</div><div class="row2">${HQ_F.slice(2, 4).map(([k, l]) => f("h_" + k, "hq." + k, l, (CFG.hq || {})[k])).join("")}</div>${f("h_addr", "hq.addr", "소재지", (CFG.hq || {}).addr)}
+        <h3>본사</h3><div class="row2">${HQ_F.slice(0, 2).map(([k, l]) => f("h_" + k, "hq." + k, l, (CFG.hq || {})[k])).join("")}</div><div class="row3">${HQ_F.slice(2, 5).map(([k, l]) => f("h_" + k, "hq." + k, l, (CFG.hq || {})[k])).join("")}</div>${f("h_addr", "hq.addr", "소재지", (CFG.hq || {}).addr)}
         <h3>현장</h3><div class="row2"><div><label class="first">현장</label><select id="cSite">${FL.siteList.map(n => `<option${n === site ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></div></div>
         <div class="row2">${SITE_F.slice(0, 2).map(([k, l, t]) => f("s_" + k, "s." + k, l, s[k], t)).join("")}</div><div class="row2">${SITE_F.slice(2, 4).map(([k, l, t]) => f("s_" + k, "s." + k, l, s[k], t)).join("")}</div>
         <div class="row3">${SITE_F.slice(4, 8).map(([k, l, t]) => f("s_" + k, "s." + k, l, s[k], t)).join("")}</div>
