@@ -35,13 +35,36 @@ FL.start({
     async function fetchAll(){
       if(busy) return; busy = true; failed = []; $("btnReload") && ($("btnReload").disabled = true);
       const q = async (name, col, field, n) => { try{ const s = await db.collection(col).orderBy(field, "desc").limit(n).get(); return s.docs.map(d => ({ id: d.id, ...d.data() })); }catch(e){ console.warn(name, e); failed.push(name); return []; } };
-      const [ap, dl, pt, ca, si, mr, cl, ac, ds, ct, gp] = await Promise.all([
+      const [ap, dl, pt, ca, si, mr, cl, ac, ds, ct, gp, pm, po] = await Promise.all([
         q("선임 현황", "ap_records", "appointDate", 500), q("일일안전일지", "dl_logs", "date", 800), q("순회점검", "nm_patrols", "createdAt", 400),
         q("시정조치", "nm_actions", "createdAt", 600), q("산안비 사용내역", "sc_items", "usedAt", 2000), q("월간 실적", "mr_reports", "month", 300), q("중처법 점검", "cl_checks", "period", 300),
-        q("재해 보고·조사", "ac_reports", "at", 300), q("서류 현황", "ds_docs", "updatedAt", 1500), q("협력업체", "ct_partners", "createdAt", 500), q("목표·추진계획", "gp_plans", "year", 100)
+        q("재해 보고·조사", "ac_reports", "at", 300), q("서류 현황", "ds_docs", "updatedAt", 1500), q("협력업체", "ct_partners", "createdAt", 500), q("목표·추진계획", "gp_plans", "year", 100), q("협의체 회의", "pc_meetings", "date", 1500), q("의견 접수", "pc_opinions", "receivedDate", 2000)
       ]);
+      let pcCfg = { cycles: {}, na: {} }; try{ const s = await db.collection("pc_meetings").doc("_config").get(); if(s.exists) pcCfg = { cycles: s.data().cycles || {}, na: s.data().na || {} }; }catch(e){ if(!failed.includes("협의체 회의")) failed.push("협의체 설정"); }
       let ss = []; try{ const s = await db.collection("sc_sites").get(); ss = s.docs.map(d => ({ id: d.id, ...d.data() })); }catch(e){ failed.push("산안비 기본정보"); }
-      D = { ap, dl, pt, ca, si, mr, cl, ss, ac, ds, ct, gp }; loadedAt = FL.nowInput().replace("T", " "); busy = false; render();
+      D = { ap, dl, pt, ca, si, mr, cl, ss, ac, ds, ct, gp, pm: pm.filter(x => x.id !== "_config"), po, pcCfg }; loadedAt = FL.nowInput().replace("T", " "); busy = false; render();
+    }
+
+
+    /* 근로자 협의·참여(5-3): 협의체 회의 주기 상태 + 의견 접수대장 지표 */
+    const PC_CYC = { m1: 2, m2: 1 }, PC_NAME = { m1: "노사협의체", m2: "안전보건협의체" };
+    const addMonths = (ymd, n) => { const d = new Date(ymd + "T00:00:00"); d.setMonth(d.getMonth() + n); return FL.ymd(d); };
+    function pcSummary(site){
+      const t = today(), key = FL.key(site), out = { m: {} };
+      ["m1", "m2"].forEach(ty => {
+        const k = key + "__" + ty, na = !!(D.pcCfg.na || {})[k], cyc = +(D.pcCfg.cycles || {})[k] || PC_CYC[ty];
+        const list = D.pm.filter(x => x.site === site && x.type === ty && x.date).sort((a, b) => b.date.localeCompare(a.date)), reg = list.filter(x => x.kind !== "임시");
+        const o = { na, cyc, last: list.length ? list[0].date : "", lastReg: reg.length ? reg[0].date : "", n: list.length, thisMonth: list.some(x => x.date.slice(0, 7) === t.slice(0, 7)) };
+        if(!o.lastReg){ o.next = ""; o.c = "warn"; o.t = "기록 없음"; }
+        else { o.next = addMonths(o.lastReg, cyc); const left = Math.round((new Date(o.next + "T00:00:00") - new Date(t + "T00:00:00")) / 864e5); o.c = left < 0 ? "bad" : left <= 7 ? "warn" : "good"; o.t = left < 0 ? "경과" : left <= 7 ? "도래" : "정상"; }
+        out.m[ty] = o;
+      });
+      const po = D.po.filter(x => x.site === site), open = po.filter(x => !x.actionDate && !x.closed), done = po.filter(x => x.actionDate && x.receivedDate).map(x => Math.max(0, Math.round((new Date(x.actionDate + "T00:00:00") - new Date(x.receivedDate + "T00:00:00")) / 864e5)));
+      out.n = po.length; out.open = open.length; out.over30 = open.filter(x => x.receivedDate && Math.round((new Date(t + "T00:00:00") - new Date(x.receivedDate + "T00:00:00")) / 864e5) > 30).length;
+      out.stopOpen = open.filter(x => x.kind === "작업중지 요청").length; out.avg = done.length ? Math.round(done.reduce((a, b) => a + b, 0) / done.length * 10) / 10 : null;
+      /* 이번 달 협의체 미개최: 월 1회 주기(1개월) 협의체가 이번 달에 열리지 않은 경우 */
+      out.monthMiss = ["m1", "m2"].filter(ty => !out.m[ty].na && out.m[ty].cyc === 1 && !out.m[ty].thisMonth).map(ty => PC_NAME[ty]);
+      return out;
     }
 
     /* 현장 1개 요약 */
@@ -83,6 +106,12 @@ FL.start({
       r.gp = D.gp.find(x => x.site === site && String(x.year) === t.slice(0, 4)) || null;
       if(!r.gp) r.flags.push(["warn", `${t.slice(0, 4)}년 안전보건 목표·세부추진계획 미작성`]);
       else { let lag = 0; const m = +t.slice(5, 7); (r.gp.tasks || []).forEach(k => (k.st || []).forEach((v, i) => { if(v === 1 && i + 1 < m) lag++; })); r.gpLag = lag; if(lag) r.flags.push(["warn", `세부추진과제 지난 달까지 미이행 ${lag}건`]); }
+      /* 근로자 협의·참여(5-3) */
+      r.pc = pcSummary(site);
+      ["m1", "m2"].forEach(ty => { const o = r.pc.m[ty]; if(o.na) return; if(!o.lastReg) r.flags.push(["warn", `${PC_NAME[ty]} 정기회의 기록 없음(해당 없는 현장이면 협의·참여 화면에서 「해당 없음」 설정)`]); else if(o.c === "bad") r.flags.push(["bad", `${PC_NAME[ty]} 정기회의 기한 경과(마지막 ${o.lastReg}, 주기 ${o.cyc}개월)`]); else if(o.c === "warn") r.flags.push(["warn", `${PC_NAME[ty]} 정기회의 도래(~${o.next})`]); });
+      r.pc.monthMiss.forEach(n => r.flags.push(["warn", `이번 달 ${n} 미개최`]));
+      if(r.pc.over30) r.flags.push(["warn", `30일 넘게 미조치된 종사자 의견 ${r.pc.over30}건`]);
+      if(r.pc.stopOpen) r.flags.push(["bad", `작업중지 요청 미조치 ${r.pc.stopOpen}건`]);
       return r;
     }
 
@@ -98,6 +127,7 @@ FL.start({
         <div class="btns"><button class="sbtn pri" id="btnReload" type="button" data-act="reload">새로고침</button><button class="sbtn" type="button" data-act="print">현황표 출력</button></div>
         <div class="hint">기준: ${esc(loadedAt)} · 현장 ${rows.length}곳 · 즉시 확인 ${bad}건 · 점검 필요 ${warn}건${failed.length ? ` · <b style="color:var(--bad)">읽지 못한 기록: ${esc(failed.join(", "))}</b>` : ""}</div></div>
         <div class="card"><h2>확인 필요</h2>${all.length ? all.sort((a, b) => (a.cls === "bad" ? 0 : 1) - (b.cls === "bad" ? 0 : 1)).map(x => `<div style="margin:5px 0">${chip(x.cls, x.cls === "bad" ? "즉시" : "확인")} <b>${esc(x.site)}</b> — ${esc(x.t)}</div>`).join("") : `<div class="empty">확인이 필요한 항목이 없습니다.</div>`}</div>
+        ${pcCard(rows)}
         <div class="card"><h2>현장별 현황</h2><div style="overflow-x:auto"><table style="width:100%;min-width:1040px;border-collapse:collapse">
         <tr><th style="${th}">현장</th><th style="${th}">필수 선임</th><th style="${th}">일일안전일지</th><th style="${th}">순회점검</th><th style="${th}">미조치 시정</th><th style="${th}">산안비 집행</th><th style="${th}">월간 실적</th><th style="${th}">중처법 점검</th><th style="${th}">재해·대책</th><th style="${th}">협력업체</th><th style="${th}">서류·계획</th></tr>
         ${rows.map(r => `<tr><td style="${td};text-align:left"><b>${esc(r.site)}</b></td>
@@ -113,6 +143,26 @@ FL.start({
           <td style="${td}">${r.dsN ? `서류 ${r.dsN}건${r.dsOver ? `<div>${chip("warn", "경과 " + r.dsOver)}</div>` : ""}` : "서류 -"}<div style="font-size:11px">${r.gp ? "추진계획 " + (r.gp.pct >= 0 ? r.gp.pct + "%" : "작성") : "추진계획 없음"}</div></td></tr>`).join("") || `<tr><td style="${td}" colspan="11">등록된 현장이 없습니다.</td></tr>`}
         </table></div></div>`;
     }
+
+    function pcCard(rows){
+      const th = "border:1px solid var(--line);padding:6px 6px;font-size:12px;background:var(--surface-2);white-space:nowrap", td = "border:1px solid var(--line);padding:6px 6px;font-size:13px;text-align:center;vertical-align:top";
+      const miss = rows.filter(r => r.pc.monthMiss.length), over = rows.reduce((a, r) => a + r.pc.over30, 0);
+      const mcell = o => o.na ? `<span style="color:var(--ink-faint)">해당 없음</span>` : `${chip(o.c, o.t)}<div style="font-size:11px">${o.last ? "최근 " + esc(o.last.slice(5)) : "기록 없음"}${o.next ? " · 다음 " + esc(o.next.slice(5)) : ""}</div>`;
+      return `<div class="card"><h2>근로자 협의·참여 현장 비교 (5-3)</h2>
+        <div style="margin:4px 0"><b>이번 달 협의체 미개최 현장</b>: ${miss.length ? miss.map(r => `${esc(r.site)}(${esc(r.pc.monthMiss.join("·"))})`).join(", ") : "없음"}</div>
+        <div style="margin:4px 0"><b>30일 넘게 미조치된 의견</b>: 총 ${over}건</div>
+        <div class="btns"><button class="sbtn" type="button" data-act="pcprint">협의·참여 현황 출력</button></div>
+        <div style="overflow-x:auto"><table style="width:100%;min-width:760px;border-collapse:collapse"><tr><th style="${th}">현장</th><th style="${th}">노사협의체</th><th style="${th}">안전보건협의체</th><th style="${th}">의견 접수</th><th style="${th}">미조치</th><th style="${th}">30일 초과</th><th style="${th}">작업중지 미조치</th><th style="${th}">평균 처리일</th></tr>
+        ${rows.map(r => `<tr><td style="${td};text-align:left"><b>${esc(r.site)}</b></td><td style="${td}">${mcell(r.pc.m.m1)}</td><td style="${td}">${mcell(r.pc.m.m2)}</td><td style="${td}">${r.pc.n}건</td><td style="${td}">${r.pc.open ? chip("warn", r.pc.open + "건") : "0"}</td><td style="${td}">${r.pc.over30 ? chip("bad", r.pc.over30 + "건") : "0"}</td><td style="${td}">${r.pc.stopOpen ? chip("bad", r.pc.stopOpen + "건") : "0"}</td><td style="${td}">${r.pc.avg == null ? "-" : r.pc.avg + "일"}</td></tr>`).join("") || `<tr><td style="${td}" colspan="8">현장이 없습니다.</td></tr>`}</table></div></div>`;
+    }
+    function pcPrint(){
+      const rows = FL.siteList.map(summarize), pm = o => o.na ? "해당 없음" : `${o.t}<br>최근 ${esc(o.last || "-")}<br>다음 ${esc(o.next || "-")}`;
+      return `<div class="fm"><h1 style="font-size:16pt;letter-spacing:2pt">근로자 협의·참여 현황 (현장 비교)</h1>
+        <div class="meta"><div>기준일시 : <b>${esc(loadedAt)}</b></div>${FL.signBox(["작성", "검토", "승인"])}</div>
+        <table><tr>${["현장", "노사협의체(5-3-1)", "안전보건협의체(5-3-2)", "이번 달 미개최", "의견 접수", "미조치", "30일 초과", "작업중지 미조치", "평균 처리일"].map(h => `<th>${h}</th>`).join("")}</tr>
+        ${rows.map(r => `<tr><td style="text-align:left"><b>${esc(r.site)}</b></td><td class="c">${pm(r.pc.m.m1)}</td><td class="c">${pm(r.pc.m.m2)}</td><td class="c">${esc(r.pc.monthMiss.join(", ") || "-")}</td><td class="c">${r.pc.n}</td><td class="c">${r.pc.open}</td><td class="c">${r.pc.over30}</td><td class="c">${r.pc.stopOpen}</td><td class="c">${r.pc.avg == null ? "-" : r.pc.avg}</td></tr>`).join("")}</table>
+        <div class="note">※ 협의체 정기회의 주기는 현장별 설정(기본: 노사협의체 2개월, 안전보건협의체 1개월)에 따릅니다. 반기 이행점검 근거 자료로 활용합니다.</div></div>`;
+    }
     function printDoc(){
       const rows = FL.siteList.map(summarize), n = v => v == null || v === "" ? "-" : esc(v);
       return `<div class="fm"><h1 style="font-size:16pt;letter-spacing:2pt">현장 안전보건 현황표</h1>
@@ -121,7 +171,7 @@ FL.start({
         ${rows.map(r => `<tr><td style="text-align:left"><b>${esc(r.site)}</b></td><td class="c">${!r.apN ? "미등록" : r.miss.length ? "공백 " + r.miss.length : "완료"}${r.overdue.length ? "<br>보고경과 " + r.overdue.length : ""}</td><td class="c">${n(r.dlLast)}</td><td class="c">${r.pt ? esc(String(r.pt.date).slice(0, 10)) + " / " + esc(r.pt.score) + "%" : "-"}</td><td class="c">${r.open}</td><td class="c">${r.rate == null ? "-" : r.rate.toFixed(1) + "%"}</td><td class="c">${r.mrOk ? esc(r.mrLast) : "미작성"}</td><td class="c">${r.cl ? esc(r.cl.period) + "<br>지적 " + esc(r.cl.fldCount) + "건" : "-"}</td><td style="text-align:left;font-size:8.5pt">${r.flags.map(f => esc(f[1])).join("<br>")}</td></tr>`).join("")}</table></div>`;
     }
     $("v-d").addEventListener("click", e => { const b = e.target.closest("[data-act]"); if(!b) return;
-      if(b.dataset.act === "reload") fetchAll(); else if(b.dataset.act === "print"){ if(!D) return; FL.showDoc(printDoc(), true); } });
+      if(b.dataset.act === "reload") fetchAll(); else if(b.dataset.act === "print"){ if(!D) return; FL.showDoc(printDoc(), true); } else if(b.dataset.act === "pcprint"){ if(!D) return; FL.showDoc(pcPrint(), true); } });
     render();
     FL.onSites(() => { if(D) render(); });
     fetchAll();

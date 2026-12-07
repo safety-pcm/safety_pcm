@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>근로자 협의·참여</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "pc";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   근로자 협의·참여  (도구 키: pc, 캐비넷 5-3)
+   - 5-3-1 노사협의체 / 5-3-2 안전보건협의체 : 회의 이력형 (컬렉션 pc_meetings)
+       회의 1건 = 개최일·구분(정기/임시)·참석 인원·주요 안건·회의록 파일.
+       상단에 최근 개최일·법정 주기·다음 도래일·상태(정상/도래/경과)를 자동 계산합니다.
+       주기 기본값: 노사협의체 2개월, 안전보건협의체 1개월 — 현장 적용 주기는 법령으로 확인해 현장별로 조정.
+       현장별 설정(주기·해당 없음)은 pc_meetings/_config 문서에 저장합니다.
+   - 5-3-3 의견청취·작업중지 요청 : 접수대장형 (컬렉션 pc_opinions)
+       접수일·구분·접수 경로·내용·조치 내용·조치일·회신·종결. 이름 비공개/익명 접수 가능.
+       지표는 미조치 건수·평균 처리일·30일 초과 미조치.
+   - 회의록·수료증 파일은 서류 보관함(dv_files / dv_blobs)의 5-3 파일철에 저장합니다.
+   - TBM 일지 화면의 「의견 접수」 버튼이  participation.html?site=…&route=TBM#op  로 연결됩니다.
+   ========================================================================= */
+FL.start({
+  key: "pc", title: "근로자 협의·참여 (5-3)",
+  tabs: [["m1", "5-3-1 노사협의체"], ["m2", "5-3-2 안전보건협의체"], ["o", "5-3-3 의견 접수대장"], ["op", "의견 접수"]],
+  hashMap: { "5-3-1": "m1", "5-3-2": "m2", "5-3-3": "o" },
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc;
+    const MC = "pc_meetings", OC = "pc_opinions";
+    const TY = {
+      m1: { name: "노사협의체", doc: "5-3-1 노사협의체 회의록", cyc: 2 },
+      m2: { name: "안전보건협의체", doc: "5-3-2 안전보건협의체 회의록", cyc: 1 }
+    };
+    const KIND = ["정기", "임시"], OKIND = ["의견", "제안", "작업중지 요청"], ROUTE = ["TBM", "제안함", "설문", "면담"], ANON = ["실명", "이름 비공개", "익명"];
+    const MAXLEN = 900000;
+    const q = new URLSearchParams(location.search);
+    const today = () => FL.today();
+    const days = (a, b) => Math.round((new Date(a + "T00:00:00") - new Date(b + "T00:00:00")) / 864e5);
+    const addMonths = (ymd, n) => { const d = new Date(ymd + "T00:00:00"); d.setMonth(d.getMonth() + n); return FL.ymd(d); };
+    const uid = () => "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+    let CFG = { cycles: {}, na: {} }, meets = [], ops = [];
+    const SEL = { m1: "", m2: "", o: "" };
+    const cfgKey = (site, t) => FL.key(site) + "__" + t;
+    const cycleOf = (site, t) => +(CFG.cycles || {})[cfgKey(site, t)] || TY[t].cyc;
+    const naOf = (site, t) => !!(CFG.na || {})[cfgKey(site, t)];
+
+    /* ---------- 상태 계산 ---------- */
+    function mstat(site, t){
+      const list = meets.filter(x => x.site === site && x.type === t && x.date).sort((a, b) => b.date.localeCompare(a.date));
+      const reg = list.filter(x => x.kind !== "임시"), cyc = cycleOf(site, t);
+      const last = list.length ? list[0].date : "", lastReg = reg.length ? reg[0].date : "";
+      if(!lastReg) return { list, last, lastReg, cyc, next: "", c: "bad", t: "경과", why: "정기회의 기록 없음" };
+      const next = addMonths(lastReg, cyc), left = days(next, today());
+      if(left < 0) return { list, last, lastReg, cyc, next, left, c: "bad", t: "경과", why: Math.abs(left) + "일 경과" };
+      if(left <= 7) return { list, last, lastReg, cyc, next, left, c: "warn", t: "도래", why: left === 0 ? "오늘까지" : "D-" + left };
+      return { list, last, lastReg, cyc, next, left, c: "good", t: "정상", why: "D-" + left };
+    }
+
+    /* ---------- 파일 ---------- */
+    const readURL = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+    const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+    async function toData(f){
+      if(f.type === "application/pdf"){ const u = await readURL(f); if(u.length > MAXLEN) throw new Error(f.name + ": PDF가 너무 큽니다(약 700KB 이하만 가능). 사진으로 올려 주세요."); return { data: u, type: f.type, name: f.name }; }
+      const img = await loadImg(await readURL(f)); let maxDim = 1800, qv = 0.72;
+      for(let n = 0; n < 8; n++){
+        const sc = Math.min(1, maxDim / Math.max(img.width, img.height)), cv = document.createElement("canvas");
+        cv.width = Math.max(1, Math.round(img.width * sc)); cv.height = Math.max(1, Math.round(img.height * sc));
+        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+        const u = cv.toDataURL("image/jpeg", qv); if(u.length <= MAXLEN) return { data: u, type: "image/jpeg", name: f.name.replace(/\.[^.]+$/, "") + ".jpg" };
+        qv = Math.max(0.35, qv - 0.08); maxDim = Math.round(maxDim * 0.85);
+      }
+      throw new Error(f.name + ": 사진을 충분히 줄이지 못했습니다.");
+    }
+    async function openFile(fileId, mime, pending){
+      try{
+        let url;
+        if(pending) url = URL.createObjectURL(pending);
+        else {
+          const s = await db.collection("dv_blobs").doc(fileId).get(); if(!s.exists){ alert("파일 본문을 찾지 못했습니다. 서류 보관함(5-3)에서 확인해 주세요."); return; }
+          const data = s.data().data, bin = atob(data.split(",")[1]), arr = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          url = URL.createObjectURL(new Blob([arr], { type: mime || "image/jpeg" }));
+        }
+        window.open(url, "_blank");
+      }catch(err){ FL.onErr(err); }
+    }
+
+    /* =====================================================================
+       회의 이력 (5-3-1, 5-3-2)
+       ===================================================================== */
+    const blankM = () => ({ date: today(), kind: "정기", count: "", agenda: "", files: [] });
+    const M = { m1: blankM(), m2: blankM() }, mEdit = { m1: null, m2: null }, mf = {}, mBusy = {};
+
+    function skeleton(t){
+      const host = $("v-" + t);
+      host.innerHTML = `<div class="card"><h2>${esc(TY[t].doc)} — 회의 이력</h2>
+        <div class="row2"><div><label class="first">현장</label><select id="mSite_${t}"></select></div>
+        <div><label class="first">정기회의 주기</label><select id="mCyc_${t}">${[1, 2, 3, 4, 6, 12].map(n => `<option value="${n}">${n}개월마다</option>`).join("")}</select></div></div>
+        <label style="display:flex;align-items:center;gap:6px;margin-top:8px"><input type="checkbox" id="mNa_${t}" style="width:auto"> 이 현장은 ${esc(TY[t].name)} 해당 없음 (본사 집계에서 제외)</label>
+        <div class="hint">주기 기본값은 ${esc(TY[t].name)} ${TY[t].cyc}개월입니다. 현장 적용 주기는 산업안전보건법 시행령·시행규칙으로 한 번 더 확인해 조정하세요. 임시회의는 다음 도래일 계산에 넣지 않습니다.</div></div>
+        <div id="mS_${t}"></div><div id="mF_${t}"></div><div id="mL_${t}"></div>
+        <input type="file" id="mFile_${t}" accept="image/*,application/pdf" multiple style="display:none">`;
+      $("mSite_" + t).onchange = e => { SEL[t] = e.target.value; M[t] = blankM(); mEdit[t] = null; updMeet(t); formMeet(t); };
+      $("mCyc_" + t).onchange = e => saveCfg(t, "cycles", +e.target.value);
+      $("mNa_" + t).onchange = e => saveCfg(t, "na", e.target.checked);
+      FL.bind(host, () => M[t], null);
+      host.addEventListener("change", e => {
+        if(e.target.id !== "mFile_" + t) return;
+        [...e.target.files].forEach(f => {
+          if(!/^image\//.test(f.type) && f.type !== "application/pdf"){ alert(f.name + ": 사진 또는 PDF만 올릴 수 있습니다."); return; }
+          const id = uid(); mf[id] = f; M[t].files.push({ id, fileId: "", fileName: f.name, mime: f.type });
+        });
+        e.target.value = ""; formMeet(t);
+      });
+      host.addEventListener("click", async e => {
+        const b = e.target.closest("[data-a]"); if(!b) return; const a = b.dataset.a, i = +b.dataset.i;
+        if(a === "save") saveMeet(t);
+        else if(a === "reset"){ M[t] = blankM(); mEdit[t] = null; formMeet(t); }
+        else if(a === "pick") $("mFile_" + t).click();
+        else if(a === "fdel"){ const x = M[t].files[i]; if(x) delete mf[x.id]; M[t].files.splice(i, 1); formMeet(t); }
+        else if(a === "fview"){ const x = M[t].files[i]; if(x) openFile(x.fileId, x.mime, mf[x.id]); }
+        else if(a === "view"){ openFile(b.dataset.f, b.dataset.m); }
+        else if(a === "edit"){ const r = meets.find(x => x.id === b.dataset.id); if(!r) return; SEL[t] = r.site; M[t] = { date: r.date, kind: r.kind || "정기", count: r.count == null ? "" : String(r.count), agenda: r.agenda || "", files: FL.clone(r.files || []) }; mEdit[t] = r.id; fillSite(t); updMeet(t); formMeet(t); $("mF_" + t).scrollIntoView(); }
+        else if(a === "del"){ if(!confirm("이 회의 기록을 삭제할까요? (올린 회의록 파일은 서류 보관함에 남습니다.)")) return; try{ await db.collection(MC).doc(b.dataset.id).delete(); }catch(err){ FL.onErr(err); alert("삭제하지 못했습니다."); } }
+        else if(a === "print"){ if(SEL[t]) FL.showDoc(meetDoc(t, SEL[t]), false); }
+      });
+    }
+    async function saveCfg(t, field, v){
+      if(!ctx.canWrite()) return; const site = SEL[t]; if(!site) return;
+      const next = { cycles: { ...(CFG.cycles || {}) }, na: { ...(CFG.na || {}) } }; next[field][cfgKey(site, t)] = v;
+      try{ await db.collection(MC).doc("_config").set({ ...next, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); CFG = next; updMeet(t); }catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
+    }
+    function fillSite(t){
+      const sel = $("mSite_" + t); if(!sel) return;
+      sel.innerHTML = FL.siteList.length ? FL.siteList.map(n => `<option${n === SEL[t] ? " selected" : ""}>${esc(n)}</option>`).join("") : `<option value="">(등록된 현장 없음)</option>`;
+      if(!FL.siteList.includes(SEL[t])) SEL[t] = FL.siteList[0] || "";
+      sel.value = SEL[t];
+    }
+    function updMeet(t){
+      const site = SEL[t]; if(!$("mS_" + t)) return;
+      $("mCyc_" + t).value = String(site ? cycleOf(site, t) : TY[t].cyc); $("mNa_" + t).checked = site ? naOf(site, t) : false;
+      if(!site){ $("mS_" + t).innerHTML = ""; $("mL_" + t).innerHTML = `<div class="card"><div class="empty">현장을 먼저 등록해 주세요.</div></div>`; return; }
+      const s = mstat(site, t), na = naOf(site, t), ro = !ctx.canWrite();
+      const cell = (l, v) => `<div style="flex:1;min-width:120px;padding:8px 10px;border:1px solid var(--line);background:var(--surface-2)"><div style="font-size:11.5px;color:var(--ink-faint)">${l}</div><div style="font-weight:700;font-size:15px;margin-top:2px">${v}</div></div>`;
+      $("mS_" + t).innerHTML = `<div class="card"><h2>현재 상태</h2>${na ? `<div class="empty">이 현장은 ${esc(TY[t].name)} 해당 없음으로 설정되어 있습니다.</div>` : `
+        <div style="display:flex;gap:8px;flex-wrap:wrap">${cell("최근 개최일", s.last ? esc(s.last) : "-")}${cell("법정 주기", s.cyc + "개월마다")}${cell("다음 도래일", s.next ? esc(s.next) : "-")}${cell("상태", `<span class="tag ${s.c}">${s.t}</span> <span style="font-size:12px;font-weight:500">${esc(s.why)}</span>`)}</div>
+        <div class="hint">다음 도래일 = 마지막 정기회의일 + 주기. 도래 = 7일 이내, 경과 = 기한 초과.</div>`}
+        <div class="btns"><button class="sbtn" type="button" data-a="print">회의 이력 출력</button></div></div>`;
+      const rows = s.list.map(r => `<div class="rec" style="padding:8px 0"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b>${esc(r.date)}</b> <span class="tag ${r.kind === "임시" ? "warn" : "good"}">${esc(r.kind || "정기")}</span> <span style="font-size:12.5px;color:var(--ink-soft)">참석 ${esc(r.count === "" || r.count == null ? "-" : r.count)}명</span></div>
+        ${r.agenda ? `<div style="white-space:pre-wrap;margin:4px 0;font-size:13.5px">${esc(r.agenda)}</div>` : ""}
+        <div class="btns" style="margin-top:4px">${(r.files || []).map(f => `<button class="sbtn" type="button" data-a="view" data-f="${esc(f.fileId)}" data-m="${esc(f.mime || "")}">회의록 ${esc(f.fileName || "보기")}</button>`).join("") || `<span class="tag warn">회의록 미첨부</span>`}
+        ${ro ? "" : `<button class="sbtn" type="button" data-a="edit" data-id="${esc(r.id)}">수정</button>`}${ctx.canDelete() ? `<button class="sbtn danger" type="button" data-a="del" data-id="${esc(r.id)}">삭제</button>` : ""}</div></div>`).join("");
+      $("mL_" + t).innerHTML = `<div class="card"><h2>회의 이력 (${s.list.length}건)</h2>${rows || `<div class="empty">등록된 회의가 없습니다.</div>`}</div>`;
+    }
+    function formMeet(t){
+      const ro = !ctx.canWrite(), m = M[t], host = $("mF_" + t); if(!host) return;
+      if(ro){ host.innerHTML = ""; return; }
+      host.innerHTML = `<div class="card"><h2>${mEdit[t] ? "회의 기록 수정" : "회의 추가"}</h2>
+        <div class="row3"><div><label class="first">개최일</label>${FL.inp("date", m.date, { type: "date" })}</div><div><label class="first">구분</label>${FL.sel("kind", m.kind, KIND, false)}</div><div><label class="first">참석 인원 (명)</label>${FL.inp("count", m.count, { type: "number" })}</div></div>
+        <label>주요 안건</label>${FL.ta("agenda", m.agenda, "예: 추락 방지 대책, 협력업체 작업 조율, 근로자 건의사항 처리 결과")}
+        <label>회의록 파일 (사진·PDF)</label>
+        <div class="btns">${m.files.map((x, i) => `<span style="display:inline-flex;gap:4px;align-items:center"><span class="tag ${mf[x.id] ? "warn" : "good"}">${esc(x.fileName)}${mf[x.id] ? " (저장 전)" : ""}</span><button class="sbtn" type="button" data-a="fview" data-i="${i}">보기</button><button class="sbtn danger" type="button" data-a="fdel" data-i="${i}">빼기</button></span>`).join("")}
+        <button class="sbtn" type="button" data-a="pick">+ 회의록 파일 첨부</button></div>
+        <div class="hint">저장하면 파일은 서류 보관함 5-3 아래에 올라가고, 이 회의와 연결됩니다.</div>
+        <button class="primary" type="button" data-a="save">${mEdit[t] ? "수정 저장" : "회의 기록 저장"}</button>
+        ${mEdit[t] ? `<div class="btns"><button class="sbtn" type="button" data-a="reset">수정 취소</button></div>` : ""}</div>`;
+    }
+    async function saveMeet(t){
+      if(!ctx.canWrite() || mBusy[t]) return; const site = SEL[t], m = M[t];
+      if(!site){ alert("현장을 선택해 주세요."); return; } if(!m.date){ alert("개최일을 입력해 주세요."); return; }
+      mBusy[t] = true; const btn = $("mF_" + t).querySelector('[data-a="save"]'); btn.disabled = true; btn.textContent = "저장 중…";
+      try{
+        for(const x of m.files){ const f = mf[x.id]; if(!f) continue;
+          const d = await toData(f), ref = db.collection("dv_files").doc();
+          await db.collection("dv_blobs").doc(ref.id).set({ data: d.data });
+          await ref.set({ site, cab: "5-3", docType: TY[t].doc, title: `[${TY[t].name}] ${m.date} ${m.kind}회의`, date: m.date, note: "근로자 협의·참여 화면에서 등록", fileName: d.name, mime: d.type, bytes: d.data.length, createdAt: FL.iso(), createdByName: ctx.name });
+          x.fileId = ref.id; x.fileName = d.name; x.mime = d.type; delete mf[x.id]; }
+        const data = { site, type: t, date: m.date, kind: m.kind, count: m.count === "" ? "" : +m.count, agenda: m.agenda.trim(), files: m.files.map(({ fileId, fileName, mime }) => ({ fileId, fileName, mime })), updatedAt: FL.iso(), updatedByName: ctx.name };
+        if(mEdit[t]) await db.collection(MC).doc(mEdit[t]).set(data, { merge: true });
+        else { data.createdAt = FL.iso(); data.createdByName = ctx.name; await db.collection(MC).add(data); }
+        M[t] = blankM(); mEdit[t] = null; FL.banner("");
+      }catch(err){ if(err && err.code) FL.onErr(err); alert((err && !err.code && err.message) ? err.message : "저장하지 못했습니다. 잠시 후 다시 시도해 주세요."); }
+      mBusy[t] = false; formMeet(t); updMeet(t);
+    }
+    function meetDoc(t, site){
+      const s = mstat(site, t), rows = s.list.slice().sort((a, b) => a.date.localeCompare(b.date));
+      return `<div class="fm"><h1 style="font-size:17pt;letter-spacing:2pt">${esc(TY[t].name)} 회의 이력</h1>
+        <div class="meta"><div>■ 현장명 : <b>${esc(site)}</b><br>■ 기준일 : ${esc(today().replace(/-/g, ". "))}<br>■ 정기회의 주기 : ${s.cyc}개월마다 · 최근 개최일 ${esc(s.last || "-")} · 다음 도래일 ${esc(s.next || "-")} · 상태 <b>${s.t}</b></div>${FL.signBox(["작성", "검토", "승인"])}</div>
+        <table><tr><th style="width:5%">NO</th><th style="width:14%">개최일</th><th style="width:8%">구분</th><th style="width:9%">참석(명)</th><th>주요 안건</th><th style="width:11%">회의록</th></tr>
+        ${rows.map((r, i) => `<tr><td class="c">${i + 1}</td><td class="c">${esc(r.date)}</td><td class="c">${esc(r.kind || "정기")}</td><td class="c">${esc(r.count == null ? "" : r.count)}</td><td style="white-space:pre-wrap">${esc(r.agenda)}</td><td class="c">${(r.files || []).length ? "첨부" : "-"}</td></tr>`).join("") || `<tr><td colspan="6" class="c" style="height:40px">등록된 회의가 없습니다.</td></tr>`}</table>
+        <div class="note">※ 회의록 원본은 현장 서류 캐비넷 5-3에 보관합니다.</div></div>`;
+    }
+
+    /* =====================================================================
+       의견 접수대장 (5-3-3)
+       ===================================================================== */
+    const blankO = () => ({ site: SEL.o || FL.siteList[0] || "", receivedDate: today(), kind: OKIND[0], route: ROUTE.includes(q.get("route")) ? q.get("route") : ROUTE[0], content: "", anon: ANON[0], who: "", actionContent: "", actionDate: "", replied: false, closed: false });
+    let O = blankO(), oEdit = null, oBusy = false;
+    const oState = r => r.closed ? "종결" : r.actionDate ? "조치완료" : "미조치";
+    const oDays = r => (r.actionDate && r.receivedDate) ? Math.max(0, days(r.actionDate, r.receivedDate)) : null;
+    const oOver30 = r => !r.actionDate && !r.closed && r.receivedDate && days(today(), r.receivedDate) > 30;
+    const oName = r => r.anon === "익명" ? "익명" : r.anon === "이름 비공개" ? "비공개" : (r.who || "-");
+    function oMetrics(list){
+      const open = list.filter(r => !r.actionDate && !r.closed), done = list.map(oDays).filter(v => v != null);
+      const stop = list.filter(r => r.kind === "작업중지 요청");
+      return { total: list.length, open: open.length, avg: done.length ? Math.round(done.reduce((a, b) => a + b, 0) / done.length * 10) / 10 : null, over30: open.filter(oOver30).length, stop: stop.length, stopOpen: stop.filter(r => !r.actionDate && !r.closed).length,
+        replyPending: list.filter(r => r.actionDate && !r.replied && r.anon !== "익명").length };
+    }
+
+    function oForm(){
+      const ro = !ctx.canWrite(), host = $("v-op");
+      if(ro){ host.innerHTML = `<div class="card"><div class="empty">조회 전용 권한입니다.</div></div>`; return; }
+      const stop = O.kind === "작업중지 요청";
+      host.innerHTML = `<div class="card"><h2>${oEdit ? "의견 접수 내용 수정" : "의견 접수 (5-3-3)"}</h2>
+        <div class="row3"><div><label class="first">현장</label>${FL.sel("site", O.site, FL.siteList, false)}</div><div><label class="first">접수일</label>${FL.inp("receivedDate", O.receivedDate, { type: "date" })}</div><div><label class="first">접수 경로</label>${FL.sel("route", O.route, ROUTE, false)}</div></div>
+        <label>구분</label><div class="btns" style="margin:0 0 4px">${OKIND.map(k => `<button type="button" class="sbtn${O.kind === k ? " pri" : ""}" data-oa="kind" data-v="${esc(k)}">${esc(k)}</button>`).join("")}</div>
+        ${stop ? `<div style="border:1px solid var(--bad);background:var(--bad-soft);color:var(--bad);padding:8px 10px;margin:6px 0;font-size:13px"><b>작업중지 요청입니다.</b> 요청한 근로자에게 어떠한 불이익도 없어야 하며, 요청 즉시 현장 확인·조치 결과를 아래에 기록하세요. 접수자는 이름 비공개·익명으로 둘 수 있습니다.</div>` : ""}
+        <label>내용 (근로자가 한 말 그대로)</label>${FL.ta("content", O.content, "예: 3층 개구부 덮개가 헐거워 위험하다는 의견 (TBM 중)")}
+        <div class="row2"><div><label>접수자 표시</label>${FL.sel("anon", O.anon, ANON, false)}</div><div><label>접수자 (소속·성명)</label>${O.anon === "익명" ? `<input value="익명 접수 — 이름을 저장하지 않습니다" readonly>` : FL.inp("who", O.who, { ph: "예: 철근팀 홍길동" })}</div></div>
+        <div class="hint" style="margin-top:2px">이름 비공개: 이름은 이 입력 화면에만 보이고 목록·출력에는 「비공개」로 나옵니다. 익명: 이름 자체를 저장하지 않습니다.</div>
+        <h3>조치</h3><label class="first">조치 내용</label>${FL.ta("actionContent", O.actionContent, "예: 덮개 교체 및 고정, 2026-12-09 완료")}
+        <div class="row2"><div><label>조치일</label>${FL.inp("actionDate", O.actionDate, { type: "date" })}</div><div><label>&nbsp;</label><div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;min-height:38px"><label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" data-k="replied" style="width:auto"${O.replied ? " checked" : ""}${O.anon === "익명" ? " disabled" : ""}> 근로자 회신 완료</label><label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" data-k="closed" style="width:auto"${O.closed ? " checked" : ""}> 종결</label></div></div></div>
+        <button class="primary" type="button" data-oa="save">${oEdit ? "수정 저장" : "접수 저장"}</button>
+        ${oEdit ? `<div class="btns"><button class="sbtn" type="button" data-oa="reset">수정 취소</button></div>` : ""}</div>`;
+    }
+    FL.bind($("v-op"), () => O, k => { if(k === "kind" || k === "anon"){ if(k === "anon" && O.anon === "익명"){ O.who = ""; O.replied = false; } oForm(); } });
+    $("v-op").addEventListener("click", e => {
+      const b = e.target.closest("[data-oa]"); if(!b) return; const a = b.dataset.oa;
+      if(a === "kind"){ O.kind = b.dataset.v; oForm(); }
+      else if(a === "save") saveOp();
+      else if(a === "reset"){ O = blankO(); oEdit = null; oForm(); }
+    });
+    async function saveOp(){
+      if(!ctx.canWrite() || oBusy) return;
+      if(!O.site){ alert("현장을 선택해 주세요."); return; } if(!O.receivedDate){ alert("접수일을 입력해 주세요."); return; } if(!O.content.trim()){ alert("내용을 입력해 주세요."); return; }
+      if(O.actionDate && O.actionDate < O.receivedDate){ alert("조치일이 접수일보다 빠릅니다."); return; }
+      oBusy = true; const btn = $("v-op").querySelector('[data-oa="save"]'); btn.disabled = true; btn.textContent = "저장 중…";
+      try{
+        const data = { ...FL.clone(O), content: O.content.trim(), who: O.anon === "익명" ? "" : O.who.trim(), actionContent: O.actionContent.trim(), updatedAt: FL.iso(), updatedByName: ctx.name };
+        if(oEdit) await db.collection(OC).doc(oEdit).set(data, { merge: true });
+        else { data.createdAt = FL.iso(); data.createdByName = ctx.name; await db.collection(OC).add(data); }
+        const s = O.site; SEL.o = s; O = blankO(); O.site = s; oEdit = null; FL.banner(""); oForm(); renderO(); FL.show("o"); alert("저장했습니다.");
+      }catch(err){ FL.onErr(err); alert("저장하지 못했습니다. 잠시 후 다시 시도해 주세요."); btn.disabled = false; btn.textContent = oEdit ? "수정 저장" : "접수 저장"; }
+      oBusy = false;
+    }
+
+    function renderO(){
+      const host = $("v-o");
+      if(!host.dataset.built){
+        host.dataset.built = "1";
+        host.innerHTML = `<div id="oM"></div><div class="card"><h2>의견 접수대장</h2><div class="filters"><select id="oSite"></select><select id="oSt"><option value="">전체 상태</option><option>미조치</option><option>조치완료</option><option>종결</option></select></div>
+          <div class="btns" style="margin-bottom:6px"><button class="sbtn" type="button" data-oa2="print">접수대장 출력</button></div><div id="oList"></div></div>`;
+        $("oSite").onchange = e => { SEL.o = e.target.value; renderO(); }; $("oSt").onchange = renderO;
+        host.addEventListener("click", async e => {
+          const b = e.target.closest("[data-oa2]"); if(!b) return; const a = b.dataset.oa2;
+          if(a === "print") FL.showDoc(opDoc($("oSite").value), true);
+          else if(a === "edit"){ const r = ops.find(x => x.id === b.dataset.id); if(!r) return; const { id, createdAt, createdByName, updatedAt, updatedByName, ...rest } = r; O = Object.assign(blankO(), FL.clone(rest)); oEdit = r.id; oForm(); FL.show("op"); }
+          else if(a === "del"){ if(!confirm("이 접수 내용을 삭제할까요? 되돌릴 수 없습니다.")) return; try{ await db.collection(OC).doc(b.dataset.id).delete(); }catch(err){ FL.onErr(err); alert("삭제하지 못했습니다."); } }
+        });
+      }
+      FL.fillSite($("oSite"), true); if(SEL.o && FL.siteList.includes(SEL.o) && !$("oSite").dataset.set){ $("oSite").value = SEL.o; $("oSite").dataset.set = "1"; }
+      const site = $("oSite").value, st = $("oSt").value;
+      const base = ops.filter(r => !site || r.site === site), m = oMetrics(base);
+      const cell = (l, v, bad) => `<div style="flex:1;min-width:110px;padding:8px 10px;border:1px solid ${bad ? "var(--bad)" : "var(--line)"};background:${bad ? "var(--bad-soft)" : "var(--surface-2)"}"><div style="font-size:11.5px;color:var(--ink-faint)">${l}</div><div style="font-weight:800;font-size:18px;margin-top:2px;${bad ? "color:var(--bad)" : ""}">${v}</div></div>`;
+      $("oM").innerHTML = `<div class="card"><h2>관리 지표 ${site ? "· " + esc(site) : "· 전체 현장"}</h2><div style="display:flex;gap:8px;flex-wrap:wrap">${cell("총 접수", m.total + "건")}${cell("미조치", m.open + "건", m.open > 0)}${cell("30일 넘게 미조치", m.over30 + "건", m.over30 > 0)}${cell("평균 처리일", m.avg == null ? "-" : m.avg + "일")}${cell("작업중지 요청 미조치", m.stopOpen + "/" + m.stop + "건", m.stopOpen > 0)}</div>
+        ${m.replyPending ? `<div class="hint">근로자 회신 대기 ${m.replyPending}건 (조치 후 회신이 필요한 건)</div>` : ""}</div>`;
+      const pr = r => (r.kind === "작업중지 요청" && oState(r) === "미조치" ? 0 : oState(r) === "미조치" ? 1 : 2);
+      const list = base.filter(r => !st || oState(r) === st).sort((a, b) => pr(a) - pr(b) || (pr(a) < 2 ? a.receivedDate.localeCompare(b.receivedDate) : b.receivedDate.localeCompare(a.receivedDate)));
+      $("oList").innerHTML = list.length ? list.map(r => {
+        const s = oState(r), stop = r.kind === "작업중지 요청", d = oDays(r);
+        return `<div class="rec" style="padding:9px 0 9px 10px;${stop ? "border-left:4px solid var(--bad);" : ""}"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><b>${esc(r.receivedDate)}</b> ${stop ? `<span class="tag bad">작업중지 요청</span>` : `<span class="tag">${esc(r.kind)}</span>`} <span class="tag">${esc(r.route)}</span> <span class="tag ${s === "미조치" ? (oOver30(r) ? "bad" : "warn") : "good"}">${s}${oOver30(r) ? " · 30일 초과" : ""}</span>${r.actionDate && !r.replied && r.anon !== "익명" ? ` <span class="tag warn">회신 대기</span>` : ""} <span style="font-size:12.5px;color:var(--ink-soft)">${esc(r.site)} · ${esc(oName(r))}</span></div>
+          <div style="white-space:pre-wrap;margin:4px 0;font-size:13.5px">${esc(r.content)}</div>
+          ${r.actionContent || r.actionDate ? `<div style="font-size:13px;color:var(--ink-soft);white-space:pre-wrap">└ 조치${r.actionDate ? " (" + esc(r.actionDate) + (d != null ? " · " + d + "일 소요" : "") + ")" : ""}: ${esc(r.actionContent)}</div>` : ""}
+          <div class="btns" style="margin-top:4px">${ctx.canWrite() ? `<button class="sbtn" type="button" data-oa2="edit" data-id="${esc(r.id)}">${s === "미조치" ? "조치 입력·수정" : "수정"}</button>` : ""}${ctx.canDelete() ? `<button class="sbtn danger" type="button" data-oa2="del" data-id="${esc(r.id)}">삭제</button>` : ""}</div></div>`;
+      }).join("") : `<div class="empty">접수된 내용이 없습니다.</div>`;
+    }
+    function opDoc(site){
+      const base = ops.filter(r => !site || r.site === site).sort((a, b) => a.receivedDate.localeCompare(b.receivedDate)), m = oMetrics(base);
+      return `<div class="fm"><h1 style="font-size:17pt;letter-spacing:2pt">종사자 의견청취·작업중지 요청 접수대장</h1>
+        <div class="meta"><div>■ 현장명 : <b>${esc(site || "전체 현장")}</b><br>■ 기준일 : ${esc(today().replace(/-/g, ". "))}<br>■ 총 ${m.total}건 · 미조치 ${m.open}건(30일 초과 ${m.over30}건) · 평균 처리일 ${m.avg == null ? "-" : m.avg + "일"} · 작업중지 요청 ${m.stop}건(미조치 ${m.stopOpen}건)</div>${FL.signBox(["작성", "검토", "승인"])}</div>
+        <table><tr><th style="width:4%">NO</th>${site ? "" : `<th style="width:9%">현장</th>`}<th style="width:8%">접수일</th><th style="width:8%">구분</th><th style="width:6%">경로</th><th>내용</th><th>조치 내용</th><th style="width:8%">조치일</th><th style="width:5%">소요일</th><th style="width:5%">회신</th><th style="width:5%">종결</th></tr>
+        ${base.map((r, i) => `<tr><td class="c">${i + 1}</td>${site ? "" : `<td class="c">${esc(r.site)}</td>`}<td class="c">${esc(r.receivedDate)}</td><td class="c">${r.kind === "작업중지 요청" ? "<b>작업중지 요청</b>" : esc(r.kind)}</td><td class="c">${esc(r.route)}</td><td style="white-space:pre-wrap">${esc(r.content)}</td><td style="white-space:pre-wrap">${esc(r.actionContent)}</td><td class="c">${esc(r.actionDate)}</td><td class="c">${oDays(r) == null ? "" : oDays(r)}</td><td class="c">${r.anon === "익명" ? "-" : r.replied ? "○" : ""}</td><td class="c">${r.closed ? "○" : ""}</td></tr>`).join("") || `<tr><td colspan="${site ? 10 : 11}" class="c" style="height:40px">접수된 내용이 없습니다.</td></tr>`}</table>
+        <div class="note">※ 접수자 성명은 이 대장에 표시하지 않습니다(이름 비공개·익명 접수 보호). 작업중지 요청 근로자에게 불이익을 주지 않습니다.</div></div>`;
+    }
+
+    /* ---------- 시작 ---------- */
+    skeleton("m1"); skeleton("m2"); formMeet("m1"); formMeet("m2"); oForm(); renderO();
+    let prefDone = false;
+    FL.onSites(() => {
+      const pref = q.get("site");
+      if(pref && !prefDone && FL.siteList.includes(pref)){ prefDone = true; SEL.m1 = SEL.m2 = SEL.o = pref; if(!oEdit) O.site = pref; }
+      if(!SEL.o && FL.siteList[0]) SEL.o = FL.siteList[0];
+      if(!oEdit && !O.site) O.site = FL.siteList[0] || "";
+      ["m1", "m2"].forEach(t => { fillSite(t); updMeet(t); });
+      renderO(); if(!oEdit && !O.content) oForm();
+    });
+    db.collection(MC).doc("_config").onSnapshot(s => { CFG = s.exists ? { cycles: s.data().cycles || {}, na: s.data().na || {} } : { cycles: {}, na: {} }; ["m1", "m2"].forEach(updMeet); }, FL.onErr);
+    db.collection(MC).orderBy("date", "desc").limit(1000).onSnapshot(s => { meets = s.docs.filter(d => d.id !== "_config").map(d => ({ id: d.id, ...d.data() })); FL.banner(""); ["m1", "m2"].forEach(updMeet); }, FL.onErr);
+    db.collection(OC).orderBy("receivedDate", "desc").limit(1500).onSnapshot(s => { ops = s.docs.map(d => ({ id: d.id, ...d.data() })); FL.banner(""); renderO(); }, FL.onErr);
+  }
+});
+</script>
+</body>
+</html>

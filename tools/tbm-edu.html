@@ -77,7 +77,7 @@ FL.start({
         <h3>TBM 사진 <span style="font-weight:400;color:var(--ink-faint)">(실시 모습·참석자 서명부)</span></h3>
         <div class="pk" id="tbPk"></div>
         ${ro ? "" : `<button class="primary wr" id="tbSave" type="button">${tbId ? "수정 저장" : "TBM 일지 저장"}</button>
-        <div class="btns"><button class="sbtn wr" type="button" data-act="tPrint">미리보기·출력</button><button class="sbtn wr" type="button" data-act="tNew">새 일지</button></div>`}
+        <div class="btns"><button class="sbtn wr" type="button" data-act="tPrint">미리보기·출력</button><button class="sbtn wr" type="button" data-act="tNew">새 일지</button><button class="sbtn wr" type="button" data-act="tOpinion">의견 접수</button></div><div class="hint">TBM에서 근로자가 낸 의견·제안·작업중지 요청은 「의견 접수」로 바로 5-3-3 접수대장에 올릴 수 있습니다.</div>`}
       </div>`;
       tbPicker = FL.makePicker($("tbPk"), tbPics, 6);
       if(ro) $("tbPk").style.display = "none";
@@ -96,6 +96,7 @@ FL.start({
       else if(a === "rDel"){ T.risks.splice(i, 1); if(!T.risks.length) T.risks.push({ hazard:"", measure:"", key:"", today:"" }); tbForm(); }
       else if(a === "tNew"){ if(confirm("작성 중인 내용을 지우고 새 일지를 시작할까요?")){ T = tbBlank(); tbId = null; tbPics.length = 0; tbForm(); } }
       else if(a === "tPrint") FL.showDoc(tbDoc(T, tbPics.map(d => ({ data:d }))), false);
+      else if(a === "tOpinion") window.open("participation.html?route=TBM&site=" + encodeURIComponent(T.site || "") + "#op", "_blank");
     });
     $("v-tw").addEventListener("click", e => { if(e.target.id === "tbSave") tbSave(); });
     async function tbSave(){
