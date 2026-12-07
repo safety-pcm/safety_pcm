@@ -48,7 +48,7 @@ main{max-width:1000px;margin:0 auto;padding:16px}
 .card h2{font-size:15px;margin:0 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
 .card h3{font-size:13.5px;margin:18px 0 6px;color:var(--ink)}
 label{display:block;font-size:12.5px;color:var(--ink-soft);margin:12px 0 4px}
-label.first,.row2>div:first-child>label,.row3>div:first-child>label{margin-top:0}
+label.first{margin-top:0}.row2,.row3,.row4{margin-top:12px}.row2:first-child,.row3:first-child,.row4:first-child{margin-top:0}.row2>div>label:first-child,.row3>div>label:first-child,.row4>div>label:first-child{margin-top:0}
 input,select,textarea{width:100%;padding:9px 10px;font:14px var(--font);color:var(--ink);background:var(--surface-2);border:1px solid var(--line);border-radius:0}
 input[type=checkbox],input[type=radio]{width:auto}
 input[readonly],textarea[readonly]{opacity:.85}
