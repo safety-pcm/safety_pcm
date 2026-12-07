@@ -23,7 +23,7 @@
    ========================================================================= */
 FL.start({
   key: "ap", title: "안전보건관계자 선임 현황 대장",
-  tabs: [["l", "현황"], ["w", "선임·해임 등록"]],
+  tabs: [["l", "현황"], ["w", "선임·해임 등록"], ["c", "출력용 기본정보"]],
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc, COL = "ap_records";
     /* [역할, 필수여부(true=필수 / false=해당 시), 보고대상] */
@@ -35,7 +35,8 @@ FL.start({
     const RN = ROLES.map(r => r[0]), REPORT = r => (ROLES.find(x => x[0] === r) || [])[2];
     const ORG = ["원청(본사·현장)", "협력업체", "발주처", "기타"];
     const blank = () => ({ site: FL.siteList[0] || "", role: RN[0], name: "", org: ORG[0], dept: "", appointDate: FL.today(),
-      dismissDate: "", cert: "", reportDate: "", scope: "", note: "", company: "", period: "", amount: "", eduDate: "" });
+      dismissDate: "", cert: "", reportDate: "", scope: "", note: "", company: "", period: "", amount: "", eduDate: "",
+      birth: "", tel: "", email: "", duty: "전담", school: "", major: "", career: "" });
     let F = blank(), editId = null, recs = [], lastSite = "";
     const isActive = r => !r.dismissDate || r.dismissDate > FL.today();
     const due = r => REPORT(r.role) && r.appointDate ? FL.addDays(r.appointDate, 14) : "";
@@ -54,6 +55,9 @@ FL.start({
         <div class="row2"><div><label>직위·부서(협력업체명 등)</label>${FL.inp("dept", F.dept, {ph:"예: 대라수건설 / 철근콘크리트 협력업체", ro})}</div><div><label>자격·교육 이수</label>${FL.inp("cert", F.cert, {ph:"예: 건설안전기사, 신규교육 이수", ro})}</div></div>
         <div class="row2"><div><label>선임(지정)일</label>${FL.inp("appointDate", F.appointDate, {type:"date", ro})}</div><div><label>해임·교체일 (재직 중이면 비움)</label>${FL.inp("dismissDate", F.dismissDate, {type:"date", ro})}</div></div>
         ${rep ? `<div class="row2"><div><label>고용노동관서 보고일 (선임 후 14일 이내)</label>${FL.inp("reportDate", F.reportDate, {type:"date", ro})}</div><div><label>보고 기한</label><input readonly value="${esc(due(F) || "")}"></div></div>` : ""}
+        ${rep || F.role === "안전보건조정자" ? `<div class="row3"><div><label>생년월일</label>${FL.inp("birth", F.birth, {type:"date", ro})}</div><div><label>전화번호</label>${FL.inp("tel", F.tel, {ro})}</div><div><label>전담·겸임</label>${FL.sel("duty", F.duty, ["전담", "겸임"], false, ro)}</div></div>` : ""}
+        ${rep ? `<div class="row3"><div><label>전자우편주소</label>${FL.inp("email", F.email, {ro})}</div><div><label>학교</label>${FL.inp("school", F.school, {ro})}</div><div><label>학과</label>${FL.inp("major", F.major, {ro})}</div></div>
+        <label>경력 (한 줄에 1건: 기관명 | 기간)</label>${FL.ta("career", F.career, "예: ○○건설 | 2015.03~2020.02", ro)}` : ""}
         <label>담당 업무·관리 범위</label>${FL.inp("scope", F.scope, {ph:"예: 지하 1~3층 골조공사 관리감독", ro})}
         <label>비고</label>${FL.ta("note", F.note, "교체 사유, 선임서 보관 위치 등", ro)}
         ${ro ? "" : `<button class="primary wr" id="btnSave" type="button">${editId ? "수정 저장" : "등록"}</button>
@@ -110,6 +114,7 @@ FL.start({
           }
           else if(a === "printSite"){ const s = $("lSite").value; if(!s){ alert("현장을 먼저 선택해 주세요."); return; } FL.showDoc(siteDoc(s), true); }
           else if(a === "printAll") FL.showDoc(allDoc(), true);
+          else if(a.startsWith("p-")) printRec(a.slice(2), id);
         });
       }
       FL.fillSite($("lSite"), true);
@@ -128,7 +133,7 @@ FL.start({
         const status = hold.length ? "" : (must ? `<span class="tag bad">미선임</span>` : `<span class="tag">해당 시</span>`);
         const line = (r, gone) => `<div style="margin:3px 0;${gone ? "color:var(--ink-faint)" : ""}">${gone ? "(해임) " : ""}<b>${esc(r.name)}</b> <span style="font-size:12.5px">${esc(r.company || r.org)}${r.dept ? " · " + esc(r.dept) : ""} · 선임 ${fmt(r.appointDate)}${r.dismissDate ? " ~ " + esc(r.dismissDate) : ""}</span>
           ${overdue(r) ? `<span class="tag bad">보고 기한 경과</span>` : pending(r) ? `<span class="tag warn">보고 대기(~${esc(due(r))})</span>` : r.reportDate ? `<span class="tag good">보고 ${esc(r.reportDate)}</span>` : ""}
-          ${ctx.canWrite() ? ` <button class="sbtn" data-act="edit" data-id="${esc(r.id)}">수정</button>` : ""}${ctx.canDelete() ? ` <button class="sbtn danger" data-act="del" data-id="${esc(r.id)}">삭제</button>` : ""}</div>`;
+          ${prBtns(r)}${ctx.canWrite() ? ` <button class="sbtn" data-act="edit" data-id="${esc(r.id)}">수정</button>` : ""}${ctx.canDelete() ? ` <button class="sbtn danger" data-act="del" data-id="${esc(r.id)}">삭제</button>` : ""}</div>`;
         return `<tr><td style="white-space:nowrap;vertical-align:top;padding:6px 8px;border-top:1px solid var(--line)"><b>${esc(role)}</b>${must ? "" : ""}</td><td style="padding:6px 8px;border-top:1px solid var(--line)">${hold.map(r => line(r, false)).join("")}${old.map(r => line(r, true)).join("")}${status}</td></tr>`;
       }).join("");
       const miss = ROLES.filter(([role, must]) => must && !act.some(r => r.role === role)).length;
@@ -171,12 +176,176 @@ FL.start({
         <div class="note">※ 재직 중인 선임자 기준이며, 「미선임」은 필수 직책에 재직자가 없는 경우입니다. (보건관리자·안전보건조정자는 해당 시에만 선임)</div></div>`;
     }
 
+    /* ---------- 선임서·지정서·보고서 출력 (파일철 5-2-3 ~ 5-2-8 양식) ---------- */
+    let CFG = { hq: {}, sites: {} };
+    const HQ_F = [["name", "사업장명(본사)"], ["boss", "대표자(사업주)"], ["bizNo", "사업자등록번호"], ["tel", "전화번호"], ["addr", "소재지"]];
+    const SITE_F = [["openNo", "사업개시번호"], ["mgr", "현장소장 성명"], ["siteTel", "현장 전화번호"], ["siteAddr", "현장 소재지"], ["headcount", "상시근로자 수(명)"], ["start", "공사 시작일", "date"], ["end", "공사 종료일", "date"], ["amount", "공사금액(원)"],
+      ["client", "발주자(도급인)명"], ["clientBoss", "발주자 대표자"], ["clientBizNo", "발주자 법인·사업자등록번호"], ["clientAddr", "발주자 주소"], ["clientTel", "발주자 연락처"]];
+    const HAZ = ["지상높이 31미터 이상 건축물 또는 인공구조물 건설 등", "연면적 5천제곱미터 이상인 문화 및 집회시설 등 건설 등", "최대 지간 길이 50미터 이상인 다리 건설 등", "다목적댐 등 댐 건설 등", "유해위험방지계획서 제출 대상 아님",
+      "연면적 3만제곱미터 이상인 건축물 건설 등", "연면적 5천제곱미터 이상인 냉동ㆍ냉장 창고시설의 설비공사 및 단열공사", "터널의 건설등 공사", "깊이 10미터 이상인 굴착공사"];
+    const CTYPE = ["공공-정부", "공공-지방자치단체", "공공-공공기관", "공공-지방공기업", "공공-기타 국가기관", "민간-기업", "민간-개인"];
+    const kd = v => { if(!v) return "&nbsp;&nbsp;&nbsp;&nbsp;.&nbsp;&nbsp;&nbsp;.&nbsp;&nbsp;&nbsp;."; const [y, m, d] = String(v).split("-"); return `${y}. ${+m}. ${+d}.`; };
+    const kd2 = v => v ? String(v).replace(/-/g, ".") : "";
+    const won = v => { const n = FL.num(v); return n ? n.toLocaleString() + "원" : ""; };
+    const E = v => esc(v == null ? "" : v);
+    async function siteInfo(site){
+      const b = (CFG.sites && CFG.sites[FL.key(site)]) || {}; let sc = {};
+      try{ const s = await db.collection("sc_sites").doc(FL.key(site)).get(); if(s.exists) sc = s.data(); }catch(e){}
+      const g = (k, alt) => b[k] || alt || "";
+      const start = g("start", sc.start), end = g("end", sc.end);
+      return { site, hq: CFG.hq || {}, openNo: g("openNo"), mgr: g("mgr"), siteTel: g("siteTel"), siteAddr: g("siteAddr"), headcount: g("headcount"), period: start || end ? `${kd2(start)} ~ ${kd2(end)}` : "", amount: won(g("amount", sc.amount)),
+        client: g("client", sc.client), clientBoss: g("clientBoss"), clientBizNo: g("clientBizNo"), clientAddr: g("clientAddr"), clientTel: g("clientTel"), ctype: b.ctype || "", haz: b.haz == null || b.haz === "" ? -1 : +b.haz };
+    }
+    const S0 = "border:1px solid #000;padding:3pt 5pt;font-size:9.5pt;";
+    const TH = S0 + "background:#eee;font-weight:700;text-align:center;";
+    const cell = (t, o = {}) => `<td${o.cs ? ` colspan="${o.cs}"` : ""}${o.rs ? ` rowspan="${o.rs}"` : ""} style="${o.th ? TH : S0}${o.st || ""}">${t == null || t === "" ? "&nbsp;" : t}</td>`;
+    const th = (t, o = {}) => cell(t, { ...o, th: true });
+
+    /* 지정서·선임서(5-2-3·4·6·8 공통 틀) */
+    function letter(o){
+      return `<div class="fm" style="font-size:11pt"><div style="border:1.5px solid #000;padding:20pt 24pt;min-height:640pt"><h1 style="font-size:20pt;letter-spacing:6pt;margin:4pt 0 22pt">${o.title}</h1>
+        <div style="margin:0 0 16pt 30pt;line-height:2.1;font-size:12pt">${o.rows.map(([a, b]) => `○ ${a}&nbsp;: <b>${E(b)}</b>`).join("<br>")}</div>
+        <p style="line-height:1.9;margin:0 0 16pt;font-size:11.5pt;text-indent:10pt">${o.body}</p>
+        ${o.duties ? `<div style="font-weight:800;margin:8pt 0 4pt">${o.dutyTitle || "수행업무"}</div><div style="border:1px solid #000;padding:8pt 10pt;line-height:1.7;font-size:10pt">${o.duties}</div>` : ""}
+        <div style="text-align:center;margin:30pt 0 18pt;font-size:12.5pt">${o.date}</div>
+        ${o.signs.map(([a, b]) => `<div style="text-align:right;margin:10pt 0;font-size:12pt">${a}&emsp;성명&nbsp;: ${E(b)}&emsp;&emsp;서명&nbsp;:&emsp;&emsp;&emsp;&emsp;(인)</div>`).join("")}</div></div>`;
+    }
+    const li = a => a.map(x => `<div>${x}</div>`).join("");
+    const DUTY = {
+      tot: li(["1. 법 36조에 따른 위험성평가의 실시에 관한 사항", "2. 법 제51조 및 제54조에 따른 작업의 중지", "3. 법 제64조에 따른 도급 시 산업 재해 예방 조치", "4. 법 제72조제1항에 따른 산업안전보건관리비의 관계수급인 간의 사용에 관한 협의·조정 및 그 집행의 감독", "5. 안전인증대상기계등과 자율안전확인대상기계등의 사용 여부 확인"]),
+      mgr: li(["1. 사업장의 산업재해 예방계획의 수립에 관한 사항", "2. 제25조 및 제26조에 따른 안전보건관리규정의 작성 및 변경에 관한 사항", "3. 제29조에 따른 안전보건교육에 관한 사항", "4. 작업환경측정 등 작업환경의 점검 및 개선에 관한 사항", "5. 제129조부터 제132조까지에 따른 근로자의 건강진단 등 건강관리에 관한 사항", "6. 산업재해의 원인 조사 및 재발 방지대책 수립에 관한 사항", "7. 산업재해에 관한 통계의 기록 및 유지에 관한 사항", "8. 안전장치 및 보호구 구입 시 적격품 여부 확인에 관한 사항", "9. 그 밖에 근로자의 유해위험 방지조치에 관한 사항으로서 고용노동부령으로 정하는 사항"]),
+      sup: `<b>산업안전보건법 시행령 제15조(관리감독자의 업무 등)</b>` + li(["1. 사업장 내 법 제16조제1항에 따른 관리감독자(이하 “관리감독자”라 한다)가 지휘ㆍ감독하는 작업(이하 이 조에서 “해당작업”이라 한다)과 관련된 기계ㆍ기구 또는 설비의 안전ㆍ보건 점검 및 이상 유무의 확인", "2. 관리감독자에게 소속된 근로자의 작업복ㆍ보호구 및 방호장치의 점검과 그 착용ㆍ사용에 관한 교육ㆍ지도", "3. 해당작업에서 발생한 산업재해에 관한 보고 및 이에 대한 응급조치", "4. 해당작업의 작업장 정리ㆍ정돈 및 통로 확보에 대한 확인ㆍ감독", "5. 사업장의 다음 각 목의 어느 하나에 해당하는 사람의 지도ㆍ조언에 대한 협조"]) + `<div style="margin-top:6pt">` + li(["○ 소속 작업자의 공도구 상태 점검 및 시정지시(그라인더, 절단기 커버 덮개 부착 상태, 접지선 탈락 및 접지 여부, 전선 손상 여부 등)", "○ 소속 작업자의 보호구(안전모, 안전화, 안전대 등) 착용상태 확인 및 시정지시", "○ 소속 작업자 산업재해 발생 시 응급조치 후 안전관리자 및 현장소장 보고", "○ 작업구역 정리정돈 및 통로확보 상태 확인 및 시정지시", "○ 안전관리자, 보건관리자 지도ㆍ조언에 대한 협조", "○ 위험성평가 위험요인 파악, 근로자 참여, 개선 조치업무 담당"]) + `</div>`,
+      coo: li(["1. 법 제68조제1항에 따라 같은 장소에서 이루어지는 각각의 공사 간에 혼재된 작업의 파악", "2. 제1호에 따른 혼재된 작업으로 인한 산업재해 발생의 위험성 파악", "3. 제1호에 따른 혼재된 작업으로 인한 산업재해를 예방하기 위한 작업의 시기·내용 및 안전보건 조치 등의 조정", "4. 각각의 공사 도급인의 안전보건관리책임자 간 작업 내용에 관한 정보 공유 여부의 확인"])
+    };
+    function letterDoc(r, I){
+      const rows = [["현 장 명", r.site], ["소&emsp;&emsp;속", r.company], ["직&emsp;&emsp;책", r.dept || r.role], ["성&emsp;&emsp;명", r.name]];
+      const boss = r.org === "협력업체" ? "" : (I.hq.boss || ""), date = kd(r.appointDate);
+      if(r.role === "안전보건총괄책임자") return letter({ title: "안전보건총괄책임자 지정서", rows, body: "위 사람을 산업안전보건법 제62조에 의거 도급인의 근로자와 관계수급인 근로자의 산업재해를 예방하기 위한 안전·보건 업무를 총괄하여 관리하는 안전보건총괄책임자로 지정합니다.", duties: DUTY.tot, date, signs: [["대표자", boss]] });
+      if(r.role === "안전보건관리책임자") return letter({ title: "안전보건관리책임자 선임서", rows, body: "위 사람을 산업안전보건법 제15조에 의거 안전·보건 업무를 총괄하여 관리하는 안전보건관리책임자로 선임합니다.", duties: DUTY.mgr, date, signs: [["대표자", boss]] });
+      if(r.role === "관리감독자") return letter({ title: "관리감독자 지정서", rows, body: "위 사람을 산업안전보건법 제16조 및 시행령 제15조에 의거 사업장 안전보건에 대한 업무를 수행하기 위한 관리감독자로 지정합니다." + (r.scope ? `<br>담당 업무·관리 범위 : <b>${E(r.scope)}</b>` : ""), duties: DUTY.sup, date, signs: [["현장소장", I.mgr], ["관리감독자", r.name]] });
+      /* 안전보건조정자 지정서 */
+      return `<div class="fm" style="font-size:11pt"><div style="border:1.5px solid #000;padding:20pt 24pt;min-height:640pt"><h1 style="font-size:20pt;letter-spacing:6pt;margin:4pt 0 22pt">안전보건조정자 지정서</h1>
+        <div style="margin:0 0 16pt 30pt;line-height:2.1;font-size:12pt">소&emsp;&emsp;속 : <b>${E(r.company)}</b><br>직&emsp;&emsp;책 : <b>${E(r.dept || r.role)}</b><br>성&emsp;&emsp;명 : <b>${E(r.name)}</b></div>
+        <p style="line-height:1.9;font-size:11.5pt;text-indent:10pt">위 사람을 산업안전보건법 제68조에 의거 “<b>${E(r.site)}</b>”의 안전보건관리에 대한 업무를 수행하기 위하여 안전보건조정자로 지정합니다.</p>
+        <div style="font-weight:800;margin:10pt 0 4pt">※ 안전보건조정자의 업무 (시행령 제57조)</div><div style="border:1px solid #000;padding:8pt 10pt;line-height:1.7;font-size:10pt">${DUTY.coo}</div>
+        <p style="line-height:1.8;font-size:10.5pt;margin-top:10pt">발주자는 안전보건조정자에게 업무를 수행할 수 있도록 필요한 권한을 부여하고 시설ㆍ장비ㆍ예산 기타 업무수행에 필요한 지원을 하도록 한다.</p>
+        <div style="text-align:center;margin:28pt 0 16pt;font-size:12.5pt">${kd(r.appointDate)}</div><div style="text-align:right;margin:10pt 0;font-size:12pt">지정인(발주자)&emsp;${E(I.client)}&emsp;&emsp;(인)</div></div></div>`;
+    }
+    /* 안전보건조정자 선임계(5-2-8, 고용노동청 제출) */
+    function coordDoc(r, I){
+      const w = [6, 17, 27, 17, 33];
+      return `<div class="fm" style="font-size:10pt"><h1 style="font-size:18pt;letter-spacing:6pt;margin:0 0 10pt">안전보건조정자 선임계</h1>
+        <table><colgroup>${w.map(x => `<col style="width:${x}%">`).join("")}</colgroup>
+        <tr>${th("본<br>사", { rs: 3 })}${th("① 사 업 장 명")}${cell(E(I.hq.name))}${th("② 사업주 또는<br>대 표 자")}${cell(E(I.hq.boss))}</tr>
+        <tr>${th("③ 소 재 지")}${cell(E(I.hq.addr), { cs: 3 })}</tr><tr>${th("전화번호")}${cell(E(I.hq.tel), { cs: 3 })}</tr>
+        <tr>${th("현<br>장<br>개<br>요", { rs: 6 })}${th("④ 현 장 명")}${cell(E(r.site))}${th("⑤ 발주자<br>또는 도급인")}${cell(E(I.client))}</tr>
+        <tr>${th("⑥ 소 재 지")}${cell(`${E(I.siteAddr)}<br>(전화 : ${E(I.siteTel)})`)}${th("⑦ 공 사 기 간")}${cell(E(I.period))}</tr>
+        <tr>${th("⑧ 공 사 금 액")}${cell(E(I.amount))}${th("⑨ 상시근로자수")}${cell(E(I.headcount))}</tr>
+        <tr>${th("⑩ 굴착깊이(M)")}${cell("")}${th("⑪ 건축물ㆍ공작물<br>의 최대높이(M)")}${cell("")}</tr>
+        <tr>${th("⑫ 교량의 최대<br>지간거리(M)")}${cell("")}${th("⑬ 터널길이(M)")}${cell("")}</tr><tr>${th("⑭ 제방높이(M)")}${cell("")}${cell("", { cs: 2 })}</tr></table>
+        <table><colgroup><col style="width:14%"><col style="width:16%"><col style="width:20%"><col style="width:16%"><col style="width:20%"><col style="width:14%"></colgroup>
+        <tr>${th("내 역<br>구 분")}${th("성 명")}${th("자 격")}${th("선임 년ㆍ월ㆍ일")}${th("직위 및 직책")}${th("전담ㆍ겸임<br>구분")}</tr>
+        <tr>${th("안전보건조정자")}${cell(E(r.name), { st: "text-align:center;height:34pt" })}${cell(E(r.cert), { st: "text-align:center" })}${cell(kd2(r.appointDate), { st: "text-align:center" })}${cell(E(r.dept), { st: "text-align:center" })}${cell(E(r.duty), { st: "text-align:center" })}</tr></table>
+        <p style="text-align:center;margin:20pt 0 6pt;font-size:11pt">「산업안전보건법」 제68조 1항의 규정에 의하여<br>위와 같이 선임합니다.</p>
+        <div style="text-align:center;margin:14pt 0;font-size:11pt">${kd(r.appointDate)}</div><div style="text-align:right;margin:10pt 0">선임인(발주자)&emsp;${E(I.client)}&emsp;&emsp;(서명 또는 인)</div>
+        <div style="font-size:12pt;margin-top:16pt;font-weight:800">고용노동부 ○○지방고용노동청장 귀하</div></div>`;
+    }
+    /* 안전관리자·보건관리자·산업보건의 선임 등 보고서(별지 제3호서식) */
+    function repDoc(r, I){
+      const w = [6, 16, 28, 18, 32], cg = `<colgroup>${w.map(x => `<col style="width:${x}%">`).join("")}</colgroup>`, ck = on => on ? "[ ○ ]" : "[&nbsp;&nbsp;&nbsp;&nbsp;]";
+      const hz = (i) => `<div style="margin:1pt 0">${ck(I.haz === i)} ${HAZ[i]}</div>`;
+      const ct = I.ctype, ctk = x => ck(ct === x);
+      const person = (label, p) => {
+        const lines = p ? String(p.career || "").split("\n").map(x => x.trim()).filter(Boolean).slice(0, 3).map(x => x.split("|").map(y => y.trim())) : [];
+        return `<tr>${th(label, { rs: 6 })}${th("성명")}${cell(p ? E(p.name) : "")}${th("생년월일")}${cell(p ? kd2(p.birth) : "")}</tr>
+          <tr>${th("전자우편주소")}${cell(p ? E(p.email) : "")}${th("전화번호")}${cell(p ? E(p.tel) : "")}</tr>
+          <tr>${th("자격/면허번호")}${cell(p ? E(p.cert) : "", { cs: 3 })}</tr>
+          <tr>${th("경력")}${cell(lines.length ? lines.map(l => `기관명 : ${E(l[0])}${l[1] ? " / 기간 : " + E(l[1]) : ""}`).join("<br>") : "기관명 :<br>기간 :", { cs: 3 })}</tr>
+          <tr>${th("학력")}${cell(p ? `학교 : ${E(p.school)} / 학과 : ${E(p.major)}` : "학교 :&nbsp;&nbsp;&nbsp;&nbsp;/ 학과 :", { cs: 3 })}</tr>
+          <tr>${th("선임 등<br>연ㆍ월ㆍ일")}${cell(p ? `${kd2(p.appointDate)}&emsp;&emsp;(전담 ${p.duty === "전담" ? "[ ○ ]" : "[&nbsp;&nbsp;&nbsp;]"} 겸임 ${p.duty === "겸임" ? "[ ○ ]" : "[&nbsp;&nbsp;&nbsp;]"})` : "(전담 [&nbsp;&nbsp;&nbsp;] 겸임 [&nbsp;&nbsp;&nbsp;])", { cs: 3 })}</tr>`;
+      };
+      const rd = r.reportDate || FL.today();
+      return `<div class="fm" style="font-size:9.5pt"><div style="font-size:8.5pt">■ 산업안전보건법 시행규칙 [별지 제3호서식] &lt;개정 2025. 4. 29.&gt;</div>
+        <h1 style="font-size:14pt;letter-spacing:1pt;margin:4pt 0 8pt">안전관리자ㆍ보건관리자ㆍ산업보건의의 선임 등 보고서(건설업)</h1>
+        <table>${cg}<tr>${th("본<br>사", { rs: 3 })}${th("사업장명")}${cell(E(I.hq.name))}${th("사업자등록번호")}${cell(E(I.hq.bizNo))}</tr>
+        <tr>${th("사업주 또는 대표자")}${cell(E(I.hq.boss))}${th("전화번호")}${cell(E(I.hq.tel))}</tr><tr>${th("소재지")}${cell(E(I.hq.addr), { cs: 3 })}</tr>
+        <tr>${th("현<br>장<br>개<br>요", { rs: 4 })}${th("현장명<br>(사업개시번호)")}${cell(`${E(r.site)}${I.openNo ? " (" + E(I.openNo) + ")" : ""}`)}${th("도급인 또는 건설공사<br>시공주도총괄ㆍ관리자")}${cell(E(I.client))}</tr>
+        <tr>${th("전화번호")}${cell(E(I.siteTel))}${th("소재지")}${cell(E(I.siteAddr))}</tr>
+        <tr>${th("공사기간")}${cell(E(I.period))}${th("공사금액<br>(상시근로자 수)")}${cell(`${E(I.amount)}${I.headcount ? " ( " + E(I.headcount) + "명)" : ""}`)}</tr>
+        <tr>${th("유해위험<br>방지계획서<br>대상 분류")}${cell(`<div style="display:flex;gap:8pt;font-size:8.5pt"><div style="flex:1">${[0, 1, 2, 3, 4].map(hz).join("")}</div><div style="flex:1">${[5, 6, 7, 8].map(hz).join("")}</div></div>`, { cs: 3 })}</tr>
+        <tr>${th("건설공사<br>발주자<br>또는<br>건설공사<br>시공주도<br>총괄ㆍ관리자", { rs: 4 })}${th("성명 또는<br>사업자명")}${cell(E(I.client))}${th("대표자")}${cell(E(I.clientBoss))}</tr>
+        <tr>${th("법인등록번호<br>(사업자등록번호)")}${cell(E(I.clientBizNo))}${th("사업장관리번호")}${cell("")}</tr>
+        <tr>${th("주소")}${cell(E(I.clientAddr))}${th("연락처")}${cell(E(I.clientTel))}</tr>
+        <tr>${th("유형")}${cell(`(공공) ${ctk("공공-정부")} 정부 ${ctk("공공-지방자치단체")} 지방자치단체 ${ctk("공공-공공기관")} 공공기관 ${ctk("공공-지방공기업")} 지방공기업 ${ctk("공공-기타 국가기관")} 기타 국가기관<br>(민간) ${ctk("민간-기업")} 기업 ${ctk("민간-개인")} 개인`, { cs: 3 })}</tr></table>
+        <div style="font-size:8.5pt;margin:2pt 0">※ 아래의 안전관리자, 보건관리자, 산업보건의가 2명 이상인 경우에는 별지에 추가로 적습니다.</div>
+        <table>${cg}${person("안전관리자", r.role === "안전관리자" ? r : null)}</table><table>${cg}${person("보건관리자", r.role === "보건관리자" ? r : null)}</table><table>${cg}${person("산업보건의", null)}</table>
+        <p style="margin:8pt 0;font-size:9.5pt;line-height:1.6">「산업안전보건법」 제17조제1항ㆍ제18조제1항ㆍ제22조제1항 본문ㆍ제42조, 같은 법 시행령 제16조제6항ㆍ제20조제3항ㆍ제29조제3항ㆍ제42조제3항 및 같은 법 시행규칙 제11조제1항ㆍ제23조제1항에 따라 위와 같이 보고서를 제출합니다.</p>
+        <div style="text-align:center;margin:8pt 0">${kd(rd)}</div><div style="text-align:right;margin:6pt 0">보고인(사업주 또는 대표자)&emsp;${E(I.hq.boss)}&emsp;&emsp;(서명 또는 인)</div><div style="font-weight:800;margin:6pt 0">지방고용노동청장(지청장) 귀하</div>
+        <div style="border:1px solid #000;padding:5pt 7pt;font-size:8.5pt;line-height:1.6"><b>작성방법 및 공지사항</b><br>1. 안전관리자(안전관리전문기관) 및 보건관리자(보건관리전문기관)를 선임(업무를 위탁)한 경우 또는 산업보건의를 선임ㆍ위촉한 경우에 해당 사항을 작성하시기 바랍니다.<br>2. 이 건의 민원처리 결과에 대한 만족도 조사 및 관련 제도 개선에 필요한 의견조사를 위해 귀하의 연락처로 전화조사를 실시할 수 있습니다.</div></div>`;
+    }
+    /* 해임 등 보고서(별지 제3호의2서식) */
+    function disDoc(r, I){
+      const w = [8, 22, 22, 24, 24], cg = `<colgroup>${w.map(x => `<col style="width:${x}%">`).join("")}</colgroup>`;
+      const row = (label, p) => `<tr>${th(label)}${cell(p ? E(p.name) : "")}${cell(p ? kd2(p.birth) : "")}${cell(p ? kd2(p.appointDate) : "")}${cell(p ? kd2(p.dismissDate) : "")}</tr>`;
+      return `<div class="fm" style="font-size:9.5pt"><div style="font-size:8.5pt">■ 산업안전보건법 시행규칙 [별지 제3호의2서식] &lt;신설 2025. 4. 29.&gt;</div>
+        <h1 style="font-size:14pt;letter-spacing:1pt;margin:4pt 0 8pt">안전관리자ㆍ보건관리자ㆍ산업보건의 해임 등 보고서</h1>
+        <table><colgroup><col style="width:8%"><col style="width:18%"><col style="width:30%"><col style="width:18%"><col style="width:26%"></colgroup>
+        <tr>${th("사업체", { rs: 3 })}${th("사업장명")}${cell(E(I.hq.name))}${th("업종 또는<br>주요생산품명")}${cell("건설업")}</tr>
+        <tr>${th("소재지")}${cell(E(I.hq.addr))}${th("사업자등록번호")}${cell(E(I.hq.bizNo))}</tr><tr>${th("근로자수")}${cell("총&emsp;&emsp;명(남&emsp;&emsp;명 / 여&emsp;&emsp;명)")}${th("전화번호")}${cell(E(I.hq.tel))}</tr>
+        <tr>${th("현장개요<br>(건설업인<br>경우만 작성)", { rs: 3 })}${th("현장명<br>(사업개시번호)")}${cell(`${E(r.site)}${I.openNo ? " (" + E(I.openNo) + ")" : ""}`, { cs: 3 })}</tr>
+        <tr>${th("전화번호")}${cell(E(I.siteTel))}${th("소재지")}${cell(E(I.siteAddr))}</tr><tr>${th("공사기간")}${cell(E(I.period))}${th("공사금액<br>(상시근로자 수)")}${cell(`${E(I.amount)}${I.headcount ? " ( " + E(I.headcount) + "명)" : ""}`)}</tr></table>
+        <table>${cg}<tr>${th("구분")}${th("성명(기관명)")}${th("생년월일")}${th("선임 등 연ㆍ월ㆍ일")}${th("해임 등 연ㆍ월ㆍ일")}</tr>${row("안전관리자", r.role === "안전관리자" ? r : null)}${row("보건관리자", r.role === "보건관리자" ? r : null)}${row("산업보건의", null)}</table>
+        <p style="margin:10pt 0;font-size:9.5pt;line-height:1.6">「산업안전보건법」 제17조제2항ㆍ제18조제2항ㆍ제22조제2항, 같은 법 시행령 제16조제7항ㆍ제20조제3항ㆍ제29조제4항 및 같은 법 시행규칙 제11조제2항ㆍ제23조제2항에 따라 위와 같이 보고서를 제출합니다.</p>
+        <div style="text-align:center;margin:8pt 0">${kd(r.dismissDate)}</div><div style="text-align:right;margin:6pt 0">보고인(사업주 또는 대표자)&emsp;${E(I.hq.boss)}&emsp;&emsp;(서명 또는 인)</div><div style="font-weight:800;margin:6pt 0">지방고용노동청(지청)장 귀하</div>
+        <div style="border:1px solid #000;padding:5pt 7pt;font-size:8.5pt;line-height:1.6"><b>작성방법 및 공지사항</b><br>1. 안전관리자(안전관리전문기관) 및 보건관리자(보건관리전문기관)를 해임(업무 위탁을 해지)한 경우 또는 산업보건의를 해임ㆍ해촉한 경우에 해당 사항을 작성하시기 바랍니다.<br>2. 이 건의 민원처리 결과에 대한 만족도 조사 및 관련 제도 개선에 필요한 의견조사를 위해 귀하의 연락처로 전화조사를 실시할 수 있습니다.</div></div>`;
+    }
+    const prBtns = r => {
+      const a = [], rep = ["안전관리자", "보건관리자"].includes(r.role);
+      if(rep){ a.push(["rep", "선임 보고서"]); if(r.dismissDate) a.push(["dis", "해임 보고서"]); }
+      else if(r.role === "안전보건조정자"){ a.push(["let", "지정서"], ["coo", "선임계"]); }
+      else if(["안전보건총괄책임자", "안전보건관리책임자", "관리감독자"].includes(r.role)) a.push(["let", r.role === "안전보건관리책임자" ? "선임서" : "지정서"]);
+      return a.map(([k, t]) => ` <button class="sbtn" data-act="p-${k}" data-id="${esc(r.id)}">${t} 출력</button>`).join("");
+    };
+    async function printRec(kind, id){
+      const r = recs.find(x => x.id === id); if(!r) return; const I = await siteInfo(r.site);
+      const miss = [];
+      if(!I.hq.name || !I.hq.boss) miss.push("본사 사업장명·대표자");
+      if(kind === "rep" || kind === "dis"){ if(!r.birth) miss.push("생년월일"); }
+      if(miss.length && !confirm(`출력용 정보가 비어 있습니다: ${miss.join(", ")}\n비어 있는 칸은 공란으로 출력됩니다. (「출력용 기본정보」 탭, 선임 등록 화면에서 입력할 수 있습니다.)\n계속 출력할까요?`)) return;
+      const html = kind === "let" ? letterDoc(r, I) : kind === "coo" ? coordDoc(r, I) : kind === "dis" ? disDoc(r, I) : repDoc(r, I);
+      FL.showDoc(html, false);
+    }
+
+    /* ---------- 출력용 기본정보 탭 ---------- */
+    function renderCfg(){
+      const host = $("v-c"), ro = !ctx.canWrite(), site = (host.querySelector("#cSite") || {}).value || FL.siteList[0] || "", s = (CFG.sites && CFG.sites[FL.key(site)]) || {};
+      const f = (id, k, l, v, t) => `<div><label>${l}</label><input id="${id}" data-c="${k}" type="${t || "text"}" value="${esc(v || "")}" ${ro ? "readonly" : ""}></div>`;
+      host.innerHTML = `<div class="card"><h2>출력용 기본정보</h2><div class="hint" style="margin:0 0 8px">선임서·지정서·선임 보고서 출력에 들어가는 회사·현장 정보입니다. 한 번 입력하면 계속 쓰이며, 공사기간·금액·발주자는 비워 두면 산업안전보건관리비 기본정보 값을 따라갑니다.</div>
+        <h3>본사</h3><div class="row2">${HQ_F.slice(0, 2).map(([k, l]) => f("h_" + k, "hq." + k, l, (CFG.hq || {})[k])).join("")}</div><div class="row2">${HQ_F.slice(2, 4).map(([k, l]) => f("h_" + k, "hq." + k, l, (CFG.hq || {})[k])).join("")}</div>${f("h_addr", "hq.addr", "소재지", (CFG.hq || {}).addr)}
+        <h3>현장</h3><div class="row2"><div><label class="first">현장</label><select id="cSite">${FL.siteList.map(n => `<option${n === site ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></div></div>
+        <div class="row2">${SITE_F.slice(0, 2).map(([k, l, t]) => f("s_" + k, "s." + k, l, s[k], t)).join("")}</div><div class="row2">${SITE_F.slice(2, 4).map(([k, l, t]) => f("s_" + k, "s." + k, l, s[k], t)).join("")}</div>
+        <div class="row3">${SITE_F.slice(4, 8).map(([k, l, t]) => f("s_" + k, "s." + k, l, s[k], t)).join("")}</div>
+        <div class="row2">${SITE_F.slice(8, 10).map(([k, l, t]) => f("s_" + k, "s." + k, l, s[k], t)).join("")}</div><div class="row3">${SITE_F.slice(10, 13).map(([k, l, t]) => f("s_" + k, "s." + k, l, s[k], t)).join("")}</div>
+        <div class="row2"><div><label>발주자 유형</label><select id="s_ctype" data-c="s.ctype" ${ro ? "disabled" : ""}><option value=""></option>${CTYPE.map(x => `<option${x === s.ctype ? " selected" : ""}>${x}</option>`).join("")}</select></div>
+        <div><label>유해위험방지계획서 대상 분류</label><select id="s_haz" data-c="s.haz" ${ro ? "disabled" : ""}><option value=""></option>${HAZ.map((x, i) => `<option value="${i}"${String(s.haz) === String(i) ? " selected" : ""}>${esc(x)}</option>`).join("")}</select></div></div>
+        ${ro ? "" : `<button class="primary" id="cSave" type="button">저장</button>`}</div>`;
+    }
+    $("v-c").addEventListener("change", e => { if(e.target.id === "cSite") renderCfg(); });
+    $("v-c").addEventListener("click", async e => {
+      if(e.target.id !== "cSave" || !ctx.canWrite()) return; const site = $("cSite").value; if(!site){ alert("현장을 선택해 주세요."); return; }
+      const hq = {}, st = {}; $("v-c").querySelectorAll("[data-c]").forEach(el => { const [g, k] = el.dataset.c.split("."); (g === "hq" ? hq : st)[k] = el.value.trim(); });
+      try{ await db.collection(COL).doc("_config").set({ hq, sites: { [FL.key(site)]: st }, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); FL.banner(""); alert("저장했습니다."); }catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
+    });
+    db.collection(COL).doc("_config").onSnapshot(s => { if(s.exists){ CFG = { hq: s.data().hq || {}, sites: s.data().sites || {} }; } const a = document.activeElement; if(!(a && a.closest && a.closest("#v-c") && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) renderCfg(); }, FL.onErr);
+    renderCfg();
+
     /* ---------- 시작 ---------- */
     renderForm(); renderList();
     FL.onSites(() => {
       if(!F.site || !FL.siteList.includes(F.site)){ if(!editId) F.site = FL.siteList[0] || ""; }
       const a = document.activeElement; if(!(a && a.closest && a.closest("#v-w") && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) renderForm();
       renderList();
+      { const b = document.activeElement; if(!(b && b.closest && b.closest("#v-c") && /INPUT|TEXTAREA|SELECT/.test(b.tagName))) renderCfg(); }
     });
     db.collection(COL).orderBy("appointDate", "desc").limit(500).onSnapshot(s => { recs = s.docs.map(d => ({ id: d.id, ...d.data() })); FL.banner(""); renderList(); }, FL.onErr);
   }
