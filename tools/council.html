@@ -159,18 +159,18 @@ FL.start({
       const cnt = l => l.filter(present).length, nU = cnt(mm.users), nW = cnt(mm.workers);
       const tally = i => { let y = 0, n = 0; [...mm.users, ...mm.workers].forEach(m => { const v = vote(m, i); if(v === "Y") y++; else if(v === "N") n++; }); return raised(i) ? `찬성 ${y} / 반대 ${n}` : "-"; };
       const head = (t) => `<h1 style="font-size:17pt;letter-spacing:4pt">${t}</h1>`;
-      const memTable = l => `<table><tr><th style="width:36%">소 속</th><th style="width:24%">직 책</th><th>성 명</th></tr>${l.map(m => `<tr><td class="c h" style="height:22pt">${esc(m.org)}</td><td class="c">${esc(m.title)}</td><td class="c">${esc(m.name)}</td></tr>`).join("")}</table>`;
-      const p1 = `<div>${head("조　직　도")}<div class="meta"><div>현장명 : <b>${esc(site)}</b></div><div>${esc(dKo(date))}</div></div>
+      const memTable = l => `<table><tr><th style="width:36%">소 속</th><th style="width:24%">직 책</th><th>성 명</th></tr>${l.map(m => `<tr><td class="c h" style="height:52pt">${esc(m.org)}</td><td class="c">${esc(m.title)}</td><td class="c">${esc(m.name)}</td></tr>`).join("")}</table>`;
+      const p1 = `<div class="pgfill">${head("조　직　도")}<div class="meta"><div>현장명 : <b>${esc(site)}</b></div><div>${esc(dKo(date))}</div></div>
         <div style="display:flex;gap:6pt"><div style="flex:1"><div class="sec" style="text-align:center">사용자위원</div>${memTable(U)}</div><div style="flex:1"><div class="sec" style="text-align:center">근로자위원</div>${memTable(W)}</div></div>
         <div class="note" style="line-height:1.7;font-size:8.5pt;white-space:pre-wrap">${GUIDE.map(esc).join("\n")}</div></div>`;
       const fbs = AG.map((t, i) => { const f = (c.fb || [])[i] || {}; return `<table style="margin-bottom:5pt"><tr><th style="text-align:left">${i + 1}. ${esc(t)}</th></tr><tr><td class="c" style="height:${f.photo ? "130pt" : "60pt"}">${f.photo ? `<img src="${f.photo}" style="max-height:124pt;max-width:100%">` : "사진"}</td></tr><tr><td class="t" style="height:34pt">${esc(f.text || "")}</td></tr></table>`; });
-      const p2 = `<div class="pb">${head("전회차 심의의결사항 이행에 대한 피드백")}${fbs.slice(0, 4).join("")}</div><div class="pb"><div class="sec" style="font-size:11pt">○ 전회차 심의의결사항 이행에 대한 피드백 (계속)</div>${fbs.slice(4).join("")}</div>`;
-      const att = l => `<table><tr><th>업체명</th><th style="width:18%">직 책</th><th style="width:18%">성 명</th><th style="width:22%">서 명</th></tr>${l.map(m => `<tr><td class="c h" style="height:22pt">${esc(m.org)}</td><td class="c">${esc(m.title)}</td><td class="c">${esc(m.name)}</td><td class="c">${m.id && !present(m) ? "불참" : ""}</td></tr>`).join("")}</table>`;
-      const p3 = `<div class="pb">${head("노사협의체 참석자")}<div class="meta"><div></div><div>${esc(dKo(date))}</div></div>
+      const p2 = `<div class="pb pgfill">${head("전회차 심의의결사항 이행에 대한 피드백")}${fbs.slice(0, 4).join("")}</div><div class="pb pgfill"><div class="sec" style="font-size:11pt">○ 전회차 심의의결사항 이행에 대한 피드백 (계속)</div>${fbs.slice(4).join("")}</div>`;
+      const att = l => `<table><tr><th>업체명</th><th style="width:18%">직 책</th><th style="width:18%">성 명</th><th style="width:22%">서 명</th></tr>${l.map(m => `<tr><td class="c h" style="height:34pt">${esc(m.org)}</td><td class="c">${esc(m.title)}</td><td class="c">${esc(m.name)}</td><td class="c">${m.id && !present(m) ? "불참" : ""}</td></tr>`).join("")}</table>`;
+      const p3 = `<div class="pb pgfill">${head("노사협의체 참석자")}<div class="meta"><div></div><div>${esc(dKo(date))}</div></div>
         <div style="display:flex;gap:6pt"><div style="flex:1"><div class="sec" style="text-align:center">사용자측 위원</div>${att(U)}</div><div style="flex:1"><div class="sec" style="text-align:center">근로자측 위원</div>${att(W)}</div></div>
-        <table><tr><th>사진 대지</th></tr><tr><td class="c" style="height:${c.attPhoto ? "200pt" : "130pt"}">${c.attPhoto ? `<img src="${c.attPhoto}" style="max-height:194pt;max-width:100%">` : ""}</td></tr><tr><th>내 용</th></tr><tr><td class="t" style="height:40pt">${esc(c.attNote || "")}</td></tr></table></div>`;
+        <table><tr><th>사진 대지</th></tr><tr><td class="c" style="height:${c.attPhoto ? "260pt" : "200pt"}">${c.attPhoto ? `<img src="${c.attPhoto}" style="max-height:194pt;max-width:100%">` : ""}</td></tr><tr><th>내 용</th></tr><tr><td class="t" style="height:40pt">${esc(c.attNote || "")}</td></tr></table></div>`;
       const timeStr = `${dKo(date)} (${c.tStart || "00:00"} ~ ${c.tEnd || "00:00"})`;
-      const p4 = `<div class="pb"><div class="meta"><h1 style="flex:1;margin:0;font-size:17pt">노사협의체 회의록</h1>${FL.signBox(["작성", "검토", "승인"])}</div>
+      const p4 = `<div class="pb pgfill"><div class="meta"><h1 style="flex:1;margin:0;font-size:17pt">노사협의체 회의록</h1>${FL.signBox(["작성", "검토", "승인"])}</div>
         <table><tr><th style="width:17%">현 장 명</th><td colspan="3">${esc(site)}</td></tr>
         <tr><th>회 의 일 시</th><td>${esc(timeStr)}</td><th style="width:14%">회의장소</th><td style="width:22%">${esc(c.place || "")}</td></tr>
         <tr><th>참 석 인 원</th><td>${nU + nW}명 (사용자측 ${nU}명 / 근로자측 ${nW}명)</td><th>회의형태</th><td>정기( ${kind === "정기" ? "●" : "&nbsp;&nbsp;"} ) / 임시( ${kind === "임시" ? "●" : "&nbsp;&nbsp;"} )</td></tr>
@@ -180,9 +180,9 @@ FL.start({
         <table><tr><th rowspan="${CO.length}" style="width:17%">협의사항</th><td class="t" style="height:30pt"><b>1. ${esc(CO[0])}</b>${(c.co[0] || "").trim() ? "\n" + esc(c.co[0]) : ""}</td></tr>${CO.slice(1).map((t, j) => `<tr><td class="t" style="height:30pt"><b>${j + 2}. ${esc(t)}</b>${(c.co[j + 1] || "").trim() ? "\n" + esc(c.co[j + 1]) : ""}</td></tr>`).join("")}
         <tr><th>근로자<br>의 견</th><td class="t" style="height:48pt">${esc(c.opinion || "")}</td></tr><tr><th>기 타</th><td class="t" style="height:40pt">${esc(c.etc || "")}</td></tr></table></div>`;
       const vt = (l, label) => `<div class="sec">${label}</div><table style="font-size:7.5pt"><tr><th rowspan="2" style="width:7%">구분</th><th rowspan="2" style="width:11%">성 명</th>${AG.map((_, i) => `<th colspan="2">${i + 1}안건</th>`).join("")}<th rowspan="2" style="width:9%">서 명</th></tr><tr>${AG.map(() => "<th>찬성</th><th>반대</th>").join("")}</tr>
-        ${l.map(m => `<tr><td class="c" style="height:20pt">${m.id && !present(m) ? "불참" : ""}</td><td class="c">${esc(m.name)}</td>${AG.map((_, i) => { const v = vote(m, i); return `<td class="c">${v === "Y" ? "○" : ""}</td><td class="c">${v === "N" ? "○" : ""}</td>`; }).join("")}<td></td></tr>`).join("")}</table>`;
-      const p5 = `<div class="pb">${head("각각 안건에 대한 심의 의결결과")}${vt(U, "사용자위원")}${vt(W, "근로자위원")}</div>`;
-      const d = docsOf(site); return `<div class="fm">${p1}${p2}${p3}${p4}${p5}${withDocs && d.cos.length ? CDOC.all(site, d, mm.workers) : ""}</div>`;
+        ${l.map(m => `<tr><td class="c" style="height:30pt">${m.id && !present(m) ? "불참" : ""}</td><td class="c">${esc(m.name)}</td>${AG.map((_, i) => { const v = vote(m, i); return `<td class="c">${v === "Y" ? "○" : ""}</td><td class="c">${v === "N" ? "○" : ""}</td>`; }).join("")}<td></td></tr>`).join("")}</table>`;
+      const p5 = `<div class="pb pgfill">${head("각각 안건에 대한 심의 의결결과")}${vt(U, "사용자위원")}${vt(W, "근로자위원")}</div>`;
+      const d = docsOf(site); return `<div class="fm">${CDOC.CSS}${p1}${p2}${p3}${p4}${p5}${withDocs && d.cos.length ? CDOC.all(site, d, mm.workers) : ""}</div>`;
     }
 
     /* ---------- 시작 ---------- */

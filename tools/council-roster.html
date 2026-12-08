@@ -73,10 +73,10 @@ FL.start({
 
     function orgDoc(site){
       const r = roster(site), U = pad(r.users, MINROWS), W = pad(r.workers, MINROWS);
-      const tb = l => `<table><tr><th style="width:36%">소 속</th><th style="width:24%">직 책</th><th>성 명</th></tr>${l.map(m => `<tr><td class="c" style="height:22pt">${esc(m.org)}</td><td class="c">${esc(m.title)}</td><td class="c">${esc(m.name)}</td></tr>`).join("")}</table>`;
-      return `<div class="fm"><h1 style="font-size:17pt;letter-spacing:4pt">조　직　도</h1><div class="meta"><div>현장명 : <b>${esc(site)}</b></div><div>${esc(dKo(FL.today()))}</div></div>
+      const tb = l => `<table><tr><th style="width:36%">소 속</th><th style="width:24%">직 책</th><th>성 명</th></tr>${l.map(m => `<tr><td class="c" style="height:52pt">${esc(m.org)}</td><td class="c">${esc(m.title)}</td><td class="c">${esc(m.name)}</td></tr>`).join("")}</table>`;
+      return `<div class="fm">${CDOC.CSS}<div class="pgfill"><h1 style="font-size:17pt;letter-spacing:4pt">조　직　도</h1><div class="meta"><div>현장명 : <b>${esc(site)}</b></div><div>${esc(dKo(FL.today()))}</div></div>
         <div style="display:flex;gap:6pt"><div style="flex:1"><div class="sec" style="text-align:center">사용자위원</div>${tb(U)}</div><div style="flex:1"><div class="sec" style="text-align:center">근로자위원</div>${tb(W)}</div></div>
-        <div class="note" style="line-height:1.7;font-size:8.5pt;white-space:pre-wrap">${GUIDE.map(esc).join("\n")}</div></div>`;
+        <div class="note" style="line-height:1.7;font-size:8.5pt;white-space:pre-wrap">${GUIDE.map(esc).join("\n")}</div></div></div>`;
     }
     $("v-r").addEventListener("click", e => { const b = e.target.closest('[data-a="rprint"]'); if(b && SITE) FL.showDoc(orgDoc(SITE), false); });
     function renderDocs(){
