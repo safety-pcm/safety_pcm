@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>노사협의체 회의</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "pc";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+<script src="drive-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   노사협의체 회의 작성·출력  (도구 키: pc, 캐비넷 5-3-1)
+   - 엑셀 양식(붙임 1 노사협의체 회의록)의 5장을 화면에서 입력하고 그대로 인쇄합니다.
+       1) 노사협의체 조직도  2) 심의사항 피드백(항목별 사진·내용)  3) 참석자(서명란·사진 대지)
+       4) 회의록  5) 각 안건에 대한 심의 의결결과(위원별 찬성/반대)
+   - 위원 명단: 현장별로 한 번 등록 → pc_meetings/_config 문서의 roster 필드(현장 키별)에 저장합니다.
+   - 회의 1건: pc_meetings 컬렉션(type "m1")의 문서 + council 필드.
+       그래서 5-3-1 회의 이력·다음 개최일 계산·본사 비교 화면에 그대로 반영됩니다. 새 컬렉션 없음(보안 규칙 변경 불필요).
+   - 사진은 문서 크기(1MiB) 때문에 작게 줄여 문서 안에 저장합니다(항목당 1장). 서명된 스캔본은 5-3-1 화면에서 드라이브로 올립니다.
+   ========================================================================= */
+FL.start({
+  key: "pc", title: "노사협의체 회의 (5-3-1)",
+  tabs: [["w", "회의 작성·출력"], ["r", "위원 명단"]],
+  hashMap: { "roster": "r" },
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc, MC = "pc_meetings";
+    const q = new URLSearchParams(location.search);
+    const AG = ["사업장의 산업재해 예방계획의 수립에 관한 사항", "안전보건관리규정의 작성 및 변경에 관한 사항", "안전보건교육에 관한 사항", "작업환경측정 등 작업환경의 점검 및 개선에 관한 사항", "근로자의 건강진단 등 건강관리에 관한 사항", "중대재해의 원인 조사 및 재발 방지대책 수립에 관한 사항", "산업재해에 관한 통계의 기록 및 유지에 관한 사항", "유해하거나 위험한 기계·기구·설비를 도입한 경우 안전 및 보건관련 조치에 관한 사항", "그 밖에 해당 사업장 근로자의 안전 및 보건을 유지·증진시키기 위하여 필요한 사항"];
+    const CO = ["산업재해 예방방법 및 산업재해가 발생한 경우의 대피방법", "작업의 시작시간, 작업 및 작업장 간의 연락 방법", "그 밖의 산업재해 예방과 관련된 사항"];
+    const GUIDE = ["○ 설 치 대 상 : 공사금액 120억원(토목은 150억원) 이상인 건설현장", "○ 인 원 구 성 : 사용자위원과 근로자위원은 동수로 구성", "○ 회의 주기 : 2개월마다(정기회의)", "○ 사용자위원 구성 : 도급 또는 하도급 사업을 포함한 전체 사업의 대표자, 안전관리자 1명, 보건관리자 1명(해당 시), 공사금액이 20억원 이상인 공사의 관계수급인의 각 대표자", "○ 근로자위원 구성 : 도급 또는 하도급 사업을 포함한 전체 사업의 근로자대표, 근로자대표가 지명하는 명예산업안전감독관 1명, 공사금액이 20억원 이상인 공사의 관계수급인의 각 근로자대표", "○ 노사협의체 위원장 : 위원장은 위원 중에서 호선한다. 이 경우 근로자위원과 사용자위원 중 각 1명을 공동위원장으로 선출할 수 있다."];
+    const uid = () => "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const MINROWS = 9, PHOTO_MAX = 70000;
+    const dKo = d => d ? d.replace(/^(\d{4})-(\d\d)-(\d\d)$/, (_, y, m, dd) => `${y}년 ${m}월 ${dd}일`) : "";
+
+    let CFG = {}, meets = [], SITE = q.get("site") || "", C = null, EDIT = null, R = null, busy = false, phPath = "";
+    const roster = site => { const r = (CFG.roster || {})[FL.key(site)] || {}; return { users: (r.users || []).map(x => ({ ...x })), workers: (r.workers || []).map(x => ({ ...x })) }; };
+    const blankM = () => ({ id: uid(), org: "", title: "", name: "" });
+    const blankC = site => {
+      const r = roster(site), att = {}; [...r.users, ...r.workers].forEach(m => att[m.id] = true);
+      return { date: FL.today(), kind: "정기", tStart: "09:00", tEnd: "10:00", place: "안전교육장", prev: "",
+        ag: AG.map(() => ({ text: "", res: "전원 찬성", opp: {} })), co: ["", "", ""], opinion: "", etc: "",
+        fb: AG.map(() => ({ text: "", photo: "" })), att, attNote: "", attPhoto: "" };
+    };
+    const members = site => { const r = roster(site); return { users: r.users, workers: r.workers }; };
+    const councilMeets = site => meets.filter(x => x.site === site && x.type === "m1" && x.council).sort((a, b) => b.date.localeCompare(a.date));
+
+    /* ---------- 사진 줄이기 ---------- */
+    const readURL = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+    const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+    async function shrink(f){
+      const img = await loadImg(await readURL(f)); let maxDim = 800, qv = 0.7;
+      for(let n = 0; n < 8; n++){
+        const sc = Math.min(1, maxDim / Math.max(img.width, img.height)), cv = document.createElement("canvas");
+        cv.width = Math.max(1, Math.round(img.width * sc)); cv.height = Math.max(1, Math.round(img.height * sc));
+        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+        const u = cv.toDataURL("image/jpeg", qv); if(u.length <= PHOTO_MAX) return u;
+        qv = Math.max(0.35, qv - 0.07); maxDim = Math.round(maxDim * 0.82);
+      }
+      throw new Error("사진을 충분히 줄이지 못했습니다.");
+    }
+
+    /* =====================================================================
+       위원 명단
+       ===================================================================== */
+    function renderRoster(){
+      const host = $("v-r"); if(!host) return; const ro = !ctx.canWrite();
+      if(!R || R.site !== SITE){ R = { site: SITE, ...roster(SITE) }; }
+      const rows = (k, label) => `<h2 style="margin-top:14px">${label}</h2>` + R[k].map((m, i) => `<div class="row3" style="align-items:end"><div><label class="first">${i ? "" : "소속(업체명)"}</label>${FL.inp(k + "." + i + ".org", m.org)}</div><div><label class="first">${i ? "" : "직책"}</label>${FL.inp(k + "." + i + ".title", m.title)}</div><div><label class="first">${i ? "" : "성명"}</label>${FL.inp(k + "." + i + ".name", m.name)}</div>${ro ? "" : `<div><button class="sbtn danger" type="button" data-a="rdel" data-k="${k}" data-i="${i}">빼기</button></div>`}</div>`).join("") + (ro ? "" : `<div class="btns"><button class="sbtn" type="button" data-a="radd" data-k="${k}">+ ${label.replace("위원", "")} 위원 추가</button></div>`);
+      host.innerHTML = `<div class="card"><h2>위원 명단 — ${esc(SITE || "(현장 없음)")}</h2>
+        <div class="hint">현장별로 한 번만 등록하면 조직도·참석자·의결결과에 자동으로 들어갑니다. 사용자위원과 근로자위원은 같은 수로 구성하세요. 위원이 바뀌면 여기서 고친 뒤 새 회의부터 적용됩니다(이미 저장한 회의는 그때 명단으로 출력).</div>
+        <div id="rBody">${SITE ? rows("users", "사용자위원") + rows("workers", "근로자위원") : `<div class="empty">현장을 먼저 선택해 주세요.</div>`}</div>
+        ${ro || !SITE ? "" : `<button class="primary" type="button" data-a="rsave">위원 명단 저장</button>`}</div>`;
+    }
+    function bindRoster(){
+      const host = $("v-r");
+      FL.bind(host, () => R, null);
+      host.addEventListener("click", async e => {
+        const b = e.target.closest("[data-a]"); if(!b || !ctx.canWrite()) return; const a = b.dataset.a;
+        if(a === "radd"){ R[b.dataset.k].push(blankM()); renderRoster(); }
+        else if(a === "rdel"){ R[b.dataset.k].splice(+b.dataset.i, 1); renderRoster(); }
+        else if(a === "rsave"){
+          const clean = l => l.map(m => ({ id: m.id, org: (m.org || "").trim(), title: (m.title || "").trim(), name: (m.name || "").trim() })).filter(m => m.org || m.title || m.name);
+          const u = clean(R.users), w = clean(R.workers);
+          if(u.length !== w.length && !confirm(`사용자위원 ${u.length}명, 근로자위원 ${w.length}명입니다. 노사협의체는 같은 수로 구성해야 합니다. 그대로 저장할까요?`)) return;
+          try{ await db.collection(MC).doc("_config").set({ roster: { [FL.key(SITE)]: { users: u, workers: w } }, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); FL.banner(""); alert("위원 명단을 저장했습니다."); }
+          catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
+        }
+      });
+    }
+
+    /* =====================================================================
+       회의 작성
+       ===================================================================== */
+    function renderW(){
+      const host = $("v-w"); if(!host) return; const ro = !ctx.canWrite();
+      const opts = FL.siteList.map(n => `<option${n === SITE ? " selected" : ""}>${esc(n)}</option>`).join("") || `<option value="">(등록된 현장 없음)</option>`;
+      const list = SITE ? councilMeets(SITE) : [];
+      const m = members(SITE), none = !m.users.length && !m.workers.length;
+      host.innerHTML = `<div class="card"><h2>노사협의체 회의</h2>
+        <label class="first">현장</label><select id="wSite">${opts}</select>
+        <div class="hint">5-3-1 회의 이력에는 이 화면에서 저장한 회의도 함께 나타납니다. 서명이 끝난 스캔본은 5-3-1 화면에서 드라이브로 올려 연결하세요. <a href="participation.html#5-3-1${SITE ? "" : ""}" style="color:var(--accent,#1d4ed8)">5-3-1 회의 이력으로 →</a></div>
+        ${none ? `<div class="banner" style="margin:8px 0">이 현장의 위원 명단이 아직 없습니다. <b>위원 명단</b> 탭에서 먼저 등록해 주세요.</div>` : ""}</div>
+        <div class="card"><h2>저장된 회의 (${list.length}건)</h2>${list.map(r => `<div class="rec" style="padding:8px 0"><b>${esc(r.date)}</b> <span class="tag ${r.kind === "임시" ? "warn" : "good"}">${esc(r.kind || "정기")}</span> <span style="font-size:12.5px;color:var(--ink-soft)">참석 ${esc(r.count == null ? "-" : r.count)}명</span>
+          <div class="btns" style="margin-top:4px"><button class="sbtn" type="button" data-a="print" data-id="${esc(r.id)}">출력(5장)</button>${ro ? "" : `<button class="sbtn" type="button" data-a="edit" data-id="${esc(r.id)}">수정</button>`}</div></div>`).join("") || `<div class="empty">아직 이 화면에서 저장한 회의가 없습니다.</div>`}</div>
+        ${ro || !SITE ? "" : `<div id="wForm"></div>`}
+        <input type="file" id="wPhoto" accept="image/*" style="display:none">`;
+      $("wSite").onchange = e => { SITE = e.target.value; C = null; EDIT = null; R = null; renderAll(); };
+      if(!ro && SITE){ if(!C) C = blankC(SITE); renderForm(); }
+    }
+    function memberRows(side, label){
+      const l = members(SITE)[side];
+      return `<h3 style="margin:10px 0 4px;font-size:13px">${label} 참석</h3>` + (l.map(mm => `<label style="display:flex;gap:8px;align-items:center;margin:2px 0"><input type="checkbox" style="width:auto" data-k="att.${mm.id}"${C.att[mm.id] !== false ? " checked" : ""}> ${esc(mm.org || "-")} · ${esc(mm.title || "-")} · <b>${esc(mm.name || "-")}</b></label>`).join("") || `<div class="hint">위원 명단에 등록된 사람이 없습니다.</div>`);
+    }
+    function phBtn(path, has){ return `<div class="btns"><button class="sbtn" type="button" data-a="ph" data-p="${path}">${has ? "사진 바꾸기" : "+ 사진"}</button>${has ? `<button class="sbtn danger" type="button" data-a="phdel" data-p="${path}">빼기</button><img src="${has}" style="height:46px;border:1px solid var(--line)">` : ""}</div>`; }
+    function renderForm(){
+      const host = $("wForm"); if(!host || !C) return; const mm = members(SITE), all = [...mm.users, ...mm.workers];
+      host.innerHTML = `<div class="card"><h2>${EDIT ? "회의 수정" : "회의 작성"}</h2>
+        <div class="row3"><div><label class="first">회의일</label>${FL.inp("date", C.date, { type: "date" })}</div><div><label class="first">구분</label>${FL.sel("kind", C.kind, ["정기", "임시"], false)}</div><div><label class="first">회의장소</label>${FL.inp("place", C.place)}</div></div>
+        <div class="row2"><div><label class="first">시작</label>${FL.inp("tStart", C.tStart, { type: "time" })}</div><div><label class="first">종료</label>${FL.inp("tEnd", C.tEnd, { type: "time" })}</div></div>
+        <h2 style="margin-top:14px">참석자</h2>${memberRows("users", "사용자위원")}${memberRows("workers", "근로자위원")}
+        <label>참석자 사진 대지 — 설명</label>${FL.ta("attNote", C.attNote, "예: 회의 진행 모습")}${phBtn("attPhoto", C.attPhoto)}
+        <h2 style="margin-top:14px">전회차 피드백</h2>
+        <label>전회차 피드백 미이행 사항 (회의록 표지)</label>${FL.ta("prev", C.prev, "없으면 비워 두세요")}
+        ${AG.map((t, i) => `<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:6px"><b style="font-size:12.5px">${i + 1}. ${esc(t)}</b>${FL.ta("fb." + i + ".text", C.fb[i].text, "전회차 심의·의결사항 이행 내용")}${phBtn("fb." + i + ".photo", C.fb[i].photo)}</div>`).join("")}
+        <h2 style="margin-top:14px">심의·의결사항 (이번 회의)</h2><div class="hint">안건 내용을 비워 두면 상정하지 않은 것으로 처리됩니다.</div>
+        ${AG.map((t, i) => `<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:6px"><b style="font-size:12.5px">${i + 1}. ${esc(t)}</b>${FL.ta("ag." + i + ".text", C.ag[i].text, "논의·결정 내용")}
+          <div style="display:flex;gap:8px;align-items:center;margin-top:4px"><span style="font-size:12px">결과</span>${FL.sel("ag." + i + ".res", C.ag[i].res, ["전원 찬성", "반대 있음"], false)}</div>
+          ${C.ag[i].res === "반대 있음" ? `<div style="margin-top:4px;font-size:12.5px">반대한 위원: ${all.map(x => `<label style="margin-right:10px"><input type="checkbox" style="width:auto" data-k="ag.${i}.opp.${x.id}"${C.ag[i].opp[x.id] ? " checked" : ""}> ${esc(x.name || "-")}</label>`).join("")}</div>` : ""}</div>`).join("")}
+        <h2 style="margin-top:14px">협의사항</h2>
+        ${CO.map((t, i) => `<label>${i + 1}. ${esc(t)}</label>${FL.ta("co." + i, C.co[i])}`).join("")}
+        <label>근로자 의견</label>${FL.ta("opinion", C.opinion)}<label>기타</label>${FL.ta("etc", C.etc)}
+        <button class="primary" type="button" data-a="save">${EDIT ? "수정 저장" : "회의 저장"}</button>
+        <div class="btns"><button class="sbtn" type="button" data-a="preview">저장 전 미리보기·출력</button>${EDIT ? `<button class="sbtn" type="button" data-a="reset">수정 취소</button>` : ""}</div></div>`;
+    }
+    function bindW(){
+      const host = $("v-w");
+      FL.bind(host, () => C, (k) => { if(/^ag\.\d+\.res$/.test(k)) renderForm(); });
+      host.addEventListener("change", async e => {
+        if(e.target.id !== "wPhoto") return; const f = e.target.files[0]; e.target.value = ""; if(!f || !phPath) return;
+        try{ FL.setPath(C, phPath, await shrink(f)); renderForm(); }catch(err){ alert(err.message || "사진을 처리하지 못했습니다."); }
+      });
+      host.addEventListener("click", async e => {
+        const b = e.target.closest("[data-a]"); if(!b) return; const a = b.dataset.a;
+        if(a === "ph"){ phPath = b.dataset.p; $("wPhoto").click(); }
+        else if(a === "phdel"){ FL.setPath(C, b.dataset.p, ""); renderForm(); }
+        else if(a === "reset"){ C = blankC(SITE); EDIT = null; renderForm(); }
+        else if(a === "edit"){ const r = meets.find(x => x.id === b.dataset.id); if(!r) return; const base = blankC(SITE); C = { ...base, ...FL.clone(r.council), date: r.date, kind: r.kind || "정기" }; C.fb = AG.map((_, i) => ({ text: "", photo: "", ...((r.council.fb || [])[i] || {}) })); C.ag = AG.map((_, i) => ({ text: "", res: "전원 찬성", opp: {}, ...((r.council.ag || [])[i] || {}) })); C.att = { ...base.att, ...(r.council.att || {}) }; EDIT = r.id; renderForm(); $("wForm").scrollIntoView({ behavior: "smooth" }); }
+        else if(a === "print"){ const r = meets.find(x => x.id === b.dataset.id); if(r) FL.showDoc(doc(r.site, r.date, r.kind, r.council, r.roster), false); }
+        else if(a === "preview"){ FL.showDoc(doc(SITE, C.date, C.kind, C, null), false); }
+        else if(a === "save") save();
+      });
+    }
+    async function save(){
+      if(!ctx.canWrite() || busy) return; if(!SITE){ alert("현장을 선택해 주세요."); return; } if(!C.date){ alert("회의일을 입력해 주세요."); return; }
+      const mm = members(SITE); if(!mm.users.length && !mm.workers.length){ alert("위원 명단을 먼저 등록해 주세요."); return; }
+      const all = [...mm.users, ...mm.workers], cnt = all.filter(x => C.att[x.id] !== false).length;
+      const agenda = C.ag.map((x, i) => x.text.trim() ? `${i + 1}. ${x.text.trim().split("\n")[0]}` : "").filter(Boolean).join("\n");
+      const data = { site: SITE, type: "m1", date: C.date, kind: C.kind, count: cnt, agenda, council: FL.clone(C), roster: { users: mm.users, workers: mm.workers }, updatedAt: FL.iso(), updatedByName: ctx.name };
+      if(JSON.stringify(data).length > 930000){ alert("사진이 너무 많아 저장할 수 없습니다. 사진을 몇 장 줄여 주세요."); return; }
+      busy = true;
+      try{
+        if(EDIT) await db.collection(MC).doc(EDIT).set(data, { merge: true });
+        else { data.files = []; data.createdAt = FL.iso(); data.createdByName = ctx.name; await db.collection(MC).add(data); }
+        C = blankC(SITE); EDIT = null; FL.banner(""); alert("회의를 저장했습니다. 5-3-1 회의 이력에도 반영됩니다.");
+      }catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
+      busy = false; renderAll();
+    }
+
+    /* =====================================================================
+       인쇄 (엑셀 양식 5장)
+       ===================================================================== */
+    function pad(list, n){ const a = list.slice(); while(a.length < n) a.push({ org: "", title: "", name: "", id: "" }); return a; }
+    function doc(site, date, kind, c, snap){
+      const mm = snap || members(site), U = pad(mm.users, MINROWS), W = pad(mm.workers, MINROWS);
+      const present = m => m.id && c.att && c.att[m.id] !== false;
+      const raised = i => (c.ag[i].text || "").trim();
+      const vote = (m, i) => !m.id || !present(m) || !raised(i) ? "" : (c.ag[i].res === "반대 있음" && (c.ag[i].opp || {})[m.id] ? "N" : "Y");
+      const cnt = l => l.filter(present).length, nU = cnt(mm.users), nW = cnt(mm.workers);
+      const tally = i => { let y = 0, n = 0; [...mm.users, ...mm.workers].forEach(m => { const v = vote(m, i); if(v === "Y") y++; else if(v === "N") n++; }); return raised(i) ? `찬성 ${y} / 반대 ${n}` : "-"; };
+      const head = (t) => `<h1 style="font-size:17pt;letter-spacing:4pt">${t}</h1>`;
+      const memTable = l => `<table><tr><th style="width:36%">소 속</th><th style="width:24%">직 책</th><th>성 명</th></tr>${l.map(m => `<tr><td class="c h" style="height:22pt">${esc(m.org)}</td><td class="c">${esc(m.title)}</td><td class="c">${esc(m.name)}</td></tr>`).join("")}</table>`;
+      const p1 = `<div>${head("조　직　도")}<div class="meta"><div>현장명 : <b>${esc(site)}</b></div><div>${esc(dKo(date))}</div></div>
+        <div style="display:flex;gap:6pt"><div style="flex:1"><div class="sec" style="text-align:center">사용자위원</div>${memTable(U)}</div><div style="flex:1"><div class="sec" style="text-align:center">근로자위원</div>${memTable(W)}</div></div>
+        <div class="note" style="line-height:1.7;font-size:8.5pt;white-space:pre-wrap">${GUIDE.map(esc).join("\n")}</div></div>`;
+      const fbs = AG.map((t, i) => { const f = (c.fb || [])[i] || {}; return `<table style="margin-bottom:5pt"><tr><th style="text-align:left">${i + 1}. ${esc(t)}</th></tr><tr><td class="c" style="height:${f.photo ? "130pt" : "60pt"}">${f.photo ? `<img src="${f.photo}" style="max-height:124pt;max-width:100%">` : "사진"}</td></tr><tr><td class="t" style="height:34pt">${esc(f.text || "")}</td></tr></table>`; });
+      const p2 = `<div class="pb">${head("전회차 심의의결사항 이행에 대한 피드백")}${fbs.slice(0, 4).join("")}</div><div class="pb"><div class="sec" style="font-size:11pt">○ 전회차 심의의결사항 이행에 대한 피드백 (계속)</div>${fbs.slice(4).join("")}</div>`;
+      const att = l => `<table><tr><th>업체명</th><th style="width:18%">직 책</th><th style="width:18%">성 명</th><th style="width:22%">서 명</th></tr>${l.map(m => `<tr><td class="c h" style="height:22pt">${esc(m.org)}</td><td class="c">${esc(m.title)}</td><td class="c">${esc(m.name)}</td><td class="c">${m.id && !present(m) ? "불참" : ""}</td></tr>`).join("")}</table>`;
+      const p3 = `<div class="pb">${head("노사협의체 참석자")}<div class="meta"><div></div><div>${esc(dKo(date))}</div></div>
+        <div style="display:flex;gap:6pt"><div style="flex:1"><div class="sec" style="text-align:center">사용자측 위원</div>${att(U)}</div><div style="flex:1"><div class="sec" style="text-align:center">근로자측 위원</div>${att(W)}</div></div>
+        <table><tr><th>사진 대지</th></tr><tr><td class="c" style="height:${c.attPhoto ? "200pt" : "130pt"}">${c.attPhoto ? `<img src="${c.attPhoto}" style="max-height:194pt;max-width:100%">` : ""}</td></tr><tr><th>내 용</th></tr><tr><td class="t" style="height:40pt">${esc(c.attNote || "")}</td></tr></table></div>`;
+      const timeStr = `${dKo(date)} (${c.tStart || "00:00"} ~ ${c.tEnd || "00:00"})`;
+      const p4 = `<div class="pb"><div class="meta"><h1 style="flex:1;margin:0;font-size:17pt">노사협의체 회의록</h1>${FL.signBox(["작성", "검토", "승인"])}</div>
+        <table><tr><th style="width:17%">현 장 명</th><td colspan="3">${esc(site)}</td></tr>
+        <tr><th>회 의 일 시</th><td>${esc(timeStr)}</td><th style="width:14%">회의장소</th><td style="width:22%">${esc(c.place || "")}</td></tr>
+        <tr><th>참 석 인 원</th><td>${nU + nW}명 (사용자측 ${nU}명 / 근로자측 ${nW}명)</td><th>회의형태</th><td>정기( ${kind === "정기" ? "●" : "&nbsp;&nbsp;"} ) / 임시( ${kind === "임시" ? "●" : "&nbsp;&nbsp;"} )</td></tr>
+        <tr><th>전회차피드백<br>미이행 사항</th><td colspan="3" class="t" style="height:40pt">${esc(c.prev || "")}</td></tr></table>
+        <table><tr><th rowspan="${AG.length + 1}" style="width:17%">심의ㆍ의결사항</th><th>내 용</th><th style="width:18%">찬/반</th></tr>
+        ${AG.map((t, i) => `<tr><td class="t" style="height:30pt"><b>${i + 1}. ${esc(t)}</b>${raised(i) ? "\n" + esc(c.ag[i].text) : ""}</td><td class="c">${tally(i)}</td></tr>`).join("")}</table>
+        <table><tr><th rowspan="${CO.length}" style="width:17%">협의사항</th><td class="t" style="height:30pt"><b>1. ${esc(CO[0])}</b>${(c.co[0] || "").trim() ? "\n" + esc(c.co[0]) : ""}</td></tr>${CO.slice(1).map((t, j) => `<tr><td class="t" style="height:30pt"><b>${j + 2}. ${esc(t)}</b>${(c.co[j + 1] || "").trim() ? "\n" + esc(c.co[j + 1]) : ""}</td></tr>`).join("")}
+        <tr><th>근로자<br>의 견</th><td class="t" style="height:48pt">${esc(c.opinion || "")}</td></tr><tr><th>기 타</th><td class="t" style="height:40pt">${esc(c.etc || "")}</td></tr></table></div>`;
+      const vt = (l, label) => `<div class="sec">${label}</div><table style="font-size:7.5pt"><tr><th rowspan="2" style="width:7%">구분</th><th rowspan="2" style="width:11%">성 명</th>${AG.map((_, i) => `<th colspan="2">${i + 1}안건</th>`).join("")}<th rowspan="2" style="width:9%">서 명</th></tr><tr>${AG.map(() => "<th>찬성</th><th>반대</th>").join("")}</tr>
+        ${l.map(m => `<tr><td class="c" style="height:20pt">${m.id && !present(m) ? "불참" : ""}</td><td class="c">${esc(m.name)}</td>${AG.map((_, i) => { const v = vote(m, i); return `<td class="c">${v === "Y" ? "○" : ""}</td><td class="c">${v === "N" ? "○" : ""}</td>`; }).join("")}<td></td></tr>`).join("")}</table>`;
+      const p5 = `<div class="pb">${head("각각 안건에 대한 심의 의결결과")}${vt(U, "사용자위원")}${vt(W, "근로자위원")}</div>`;
+      return `<div class="fm">${p1}${p2}${p3}${p4}${p5}</div>`;
+    }
+
+    /* ---------- 시작 ---------- */
+    function renderAll(){ renderW(); renderRoster(); }
+    skeleton();
+    function skeleton(){ bindW(); bindRoster(); }
+    FL.onSites(l => { if(!SITE || !l.includes(SITE)){ SITE = l.includes(SITE) ? SITE : (l[0] || ""); } R = null; if(!C && SITE) C = blankC(SITE); renderAll(); });
+    db.collection(MC).doc("_config").onSnapshot(s => { CFG = s.exists ? s.data() : {}; if(C && !EDIT){ const t = blankC(SITE); const keep = {}; Object.keys(t.att).forEach(k => keep[k] = C.att[k] !== undefined ? C.att[k] : t.att[k]); C.att = keep; } R = null; renderAll(); }, FL.onErr);
+    db.collection(MC).orderBy("date", "desc").limit(1000).onSnapshot(s => { meets = s.docs.filter(d => d.id !== "_config").map(d => ({ id: d.id, ...d.data() })); FL.banner(""); renderW(); }, FL.onErr);
+  }
+});
+</script>
+</body>
+</html>

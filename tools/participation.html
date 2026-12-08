@@ -107,8 +107,10 @@ FL.start({
         <div><label class="first">정기회의 주기</label><select id="mCyc_${t}">${[1, 2, 3, 4, 6, 12].map(n => `<option value="${n}">${n}개월마다</option>`).join("")}</select></div></div>
         <label style="display:flex;align-items:center;gap:6px;margin-top:8px"><input type="checkbox" id="mNa_${t}" style="width:auto"> 이 현장은 ${esc(TY[t].name)} 해당 없음 (본사 집계에서 제외)</label>
         <div class="hint">주기 기본값은 ${esc(TY[t].name)} ${TY[t].cyc}개월입니다. 현장 적용 주기는 산업안전보건법 시행령·시행규칙으로 한 번 더 확인해 조정하세요. 임시회의는 다음 도래일 계산에 넣지 않습니다.</div></div>
+        ${t === "m1" ? `<div class="btns" style="margin-top:8px"><a class="sbtn" id="cLink" href="council.html" style="text-decoration:none">노사협의체 회의 작성·출력 (엑셀 양식 5장) →</a></div>` : ""}
         <div id="mS_${t}"></div><div id="mF_${t}"></div><div id="mL_${t}"></div>
         <input type="file" id="mFile_${t}" accept="image/*,application/pdf" multiple style="display:none">`;
+      if(t === "m1") $("cLink").onclick = () => { $("cLink").href = "council.html?site=" + encodeURIComponent(SEL.m1 || ""); };
       $("mSite_" + t).onchange = e => { SEL[t] = e.target.value; M[t] = blankM(); mEdit[t] = null; updMeet(t); formMeet(t); };
       $("mCyc_" + t).onchange = e => saveCfg(t, "cycles", +e.target.value);
       $("mNa_" + t).onchange = e => saveCfg(t, "na", e.target.checked);
