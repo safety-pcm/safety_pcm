@@ -75,23 +75,33 @@ FL.start({
         <div class="note" style="margin-top:10pt;line-height:1.7;font-size:9pt">※ 공사금액 ${LIMIT}억원 이상 관계수급인은 노사협의체 사용자위원(대표자)·근로자위원(근로자대표) 구성 대상입니다.<br>노사협의체 대상 업체 : ${big.length ? big.map(c => esc(c.name)).join(", ") : "해당 없음"}</div></div></div>`;
     }
 
-    /* ---- 계약서 AI 읽기 (Anthropic API를 브라우저에서 직접 호출 · 키는 이 브라우저(localStorage)에만 저장, 저장소에는 넣지 않음) ---- */
-    const KEYN = "toolbox_ai_key", MODEL = "claude-sonnet-5-5";
-    const getKey = () => { try{ return localStorage.getItem(KEYN) || ""; }catch(_){ return ""; } };
-    const askKey = () => { const k = (prompt("Anthropic API 키를 붙여넣으세요 (sk-ant-…).\n이 컴퓨터의 브라우저에만 저장되며, 홈페이지 코드·저장소에는 올라가지 않습니다.\n비워 두면 저장된 키를 지웁니다.", getKey()) || "").trim(); try{ if(k) localStorage.setItem(KEYN, k); else localStorage.removeItem(KEYN); }catch(_){} return k; };
+    /* ---- 계약서 AI 읽기 (Gemini · 본사경비·법률자문 미팅일지와 같은 키 사용: lg_config/main.geminiKey) ---- */
+    const GEM = "https://generativelanguage.googleapis.com/v1beta", KEYN = "toolbox_gemini_key";
+    let LG = null;
+    const lgCfg = async () => { if(LG) return LG; try{ const s = await db.collection("lg_config").doc("main").get(); LG = s.exists ? s.data() : {}; }catch(_){ LG = {}; } return LG; };
+    const lsKey = () => { try{ return localStorage.getItem(KEYN) || ""; }catch(_){ return ""; } };
+    const askKey = () => { const k = (prompt("Gemini API 키를 붙여넣으세요.\n(법률자문 미팅일지 설정에 등록된 키가 있으면 입력 없이도 자동으로 쓰입니다. 이 칸은 그 키를 못 읽을 때만 사용 — 이 브라우저에만 저장)\n비워 두면 저장된 키를 지웁니다.", lsKey()) || "").trim(); try{ if(k) localStorage.setItem(KEYN, k); else localStorage.removeItem(KEYN); }catch(_){} return k; };
     const b64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = () => rej(new Error("파일을 읽지 못했습니다.")); r.readAsDataURL(f); });
     async function readContract(file){
-      const key = getKey(); if(!key) throw new Error("API 키가 없습니다.");
-      const data = await b64(file), isPdf = file.type === "application/pdf";
-      const block = isPdf ? { type: "document", source: { type: "base64", media_type: "application/pdf", data } } : { type: "image", source: { type: "base64", media_type: file.type || "image/jpeg", data } };
-      const prompt = `이 문서는 건설 하도급(협력업체) 계약서입니다. 아래 항목을 찾아 JSON 한 개만 출력하세요(설명·코드블록 금지). 없거나 불확실하면 빈 문자열("") 또는 null.
+      const cfg = await lgCfg(), key = cfg.geminiKey || lsKey(); if(!key) throw new Error("Gemini 키를 찾지 못했습니다. 'AI 키 설정'에서 입력해 주세요.");
+      const data = await b64(file), mime = file.type || "image/jpeg";
+      const prompt = `이 문서는 건설 하도급(협력업체) 계약서입니다. 아래 항목을 찾아 JSON 한 개만 출력하세요. 없거나 불확실하면 빈 문자열("") 또는 null.
 {"name":"수급인(하도급업체) 상호","ceo":"수급인 대표자 성명","trade":"공종 또는 공사 종류(예: 전기, 통신, 소방, 철근콘크리트)","amountWon":계약금액 숫자(원 단위, 쉼표 없이),"vatIncluded":계약금액이 부가가치세 포함이면 true, 별도·제외면 false, 불명확하면 null,"start":"착공일 YYYY-MM-DD","end":"준공일 YYYY-MM-DD","client":"도급인(원청) 상호"}
 금액이 '일금 ○○원정' 같은 한글 표기와 숫자가 함께 있으면 서로 맞는지 확인해서 숫자로 적으세요.`;
-      const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" }, body: JSON.stringify({ model: MODEL, max_tokens: 1000, messages: [{ role: "user", content: [block, { type: "text", text: prompt }] }] }) });
-      const j = await r.json().catch(() => ({}));
-      if(!r.ok) throw new Error((j.error && j.error.message) || ("AI 호출 실패(" + r.status + ")"));
-      const txt = (j.content || []).map(x => x.text || "").join(""), m = /\{[\s\S]*\}/.exec(txt); if(!m) throw new Error("읽은 결과를 해석하지 못했습니다.");
-      return JSON.parse(m[0]);
+      const body = JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: mime, data } }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } });
+      const models = cfg.model ? [cfg.model] : ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"];
+      let r = null, err = "";
+      for(const m of models){
+        for(let t = 0; t < 3; t++){
+          r = await fetch(`${GEM}/models/${encodeURIComponent(m)}:generateContent`, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body });
+          if(r.ok) break; const j = await r.json().catch(() => ({})); err = (j.error && j.error.message) || ("AI 호출 실패(" + r.status + ")");
+          if(![500, 502, 503, 504].includes(r.status)) break; await new Promise(z => setTimeout(z, (t + 1) * 3000));
+        }
+        if(r.ok || ![403, 404, 429, 500, 502, 503, 504].includes(r.status)) break;
+      }
+      if(!r.ok) throw new Error(err);
+      const j = await r.json(), txt = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(x => x.text || "").join(""), m = /\{[\s\S]*\}/.exec(txt);
+      if(!m) throw new Error("읽은 결과를 해석하지 못했습니다."); return JSON.parse(m[0]);
     }
     async function openFile(f){ if(f.driveLink){ window.open(f.driveLink, "_blank"); } }
     $("v-o").addEventListener("change", async e => {
@@ -119,7 +129,7 @@ FL.start({
       if(a === "aikey"){ askKey(); return; }
       if(a === "fview"){ const f = R.cos[+b.dataset.i].files[+b.dataset.k]; if(f) openFile(f); return; }
       if(!ctx.canWrite() || !R) return;
-      if(a === "cai"){ if(!getKey() && !askKey()) return; try{ FL.drive.ensureToken().catch(() => {}); }catch(_){} $("aif" + b.dataset.i).click(); return; }
+      if(a === "cai"){ try{ FL.drive.ensureToken().catch(() => {}); }catch(_){} $("aif" + b.dataset.i).click(); return; }
       if(a === "oadd"){ R.own.push(blankOwn()); render(); }
       else if(a === "odel"){ R.own.splice(+b.dataset.i, 1); render(); }
       else if(a === "cadd"){ R.cos.push(blankCo()); render(); }
