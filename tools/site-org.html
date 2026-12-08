@@ -49,7 +49,7 @@ FL.start({
         <div class="row3"><div><label class="first">업체명</label>${FL.inp("cos." + i + ".name", c.name)}</div><div><label class="first">공종</label>${FL.inp("cos." + i + ".trade", c.trade, { ph: "전기·통신·소방 등", extra: 'list="trades"' })}</div><div><label class="first">대표자</label>${FL.inp("cos." + i + ".ceo", c.ceo)}</div></div>
         <div class="row3"><div><label class="first">현장 책임자 직책</label>${FL.inp("cos." + i + ".mgrTitle", c.mgrTitle)}</div><div><label class="first">현장 책임자 성명</label>${FL.inp("cos." + i + ".mgrName", c.mgrName)}</div><div><label class="first">근로자 수(명)</label>${FL.inp("cos." + i + ".workers", c.workers, { type: "number" })}</div></div>
         <div class="row3"><div><label class="first">공사금액(억원, 부가세 제외)</label>${FL.inp("cos." + i + ".amount", c.amount, { type: "number", ph: "예: 25.5" })}</div><div><label class="first">공사 시작일</label>${FL.inp("cos." + i + ".start", c.start, { type: "date" })}</div><div><label class="first">공사 종료일</label>${FL.inp("cos." + i + ".end", c.end, { type: "date" })}</div></div>
-        <div class="btns">${(c.files || []).map((f, k) => `<button class="sbtn" type="button" data-a="fview" data-i="${i}" data-k="${k}">계약서 ${esc(f.fileName || "보기")}</button>`).join("")}${ro ? "" : `<label class="sbtn" style="cursor:pointer">+ 계약서 첨부<input type="file" data-a="fadd" data-i="${i}" accept="image/*,application/pdf" multiple hidden></label><button class="sbtn danger" type="button" data-a="cdel" data-i="${i}">업체 빼기</button>`}</div></div>`).join("") || `<div class="empty">등록된 협력업체가 없습니다.</div>`;
+        <div class="btns">${(c.files || []).map((f, k) => `<button class="sbtn" type="button" data-a="fview" data-i="${i}" data-k="${k}">계약서 ${esc(f.fileName || "보기")}</button>`).join("")}${ro ? "" : `<button class="sbtn" type="button" data-a="cai" data-i="${i}" style="font-weight:700">계약서 AI로 읽어 입력</button><input type="file" id="aif${i}" data-a="aifile" data-i="${i}" accept="application/pdf,image/*" hidden><label class="sbtn" style="cursor:pointer">+ 계약서 첨부<input type="file" data-a="fadd" data-i="${i}" accept="image/*,application/pdf" multiple hidden></label><button class="sbtn danger" type="button" data-a="cdel" data-i="${i}">업체 빼기</button>`}</div></div>`).join("") || `<div class="empty">등록된 협력업체가 없습니다.</div>`;
       host.innerHTML = `<datalist id="trades">${TRADES.map(t => `<option value="${t}">`).join("")}</datalist><div class="card"><h2>현장 조직도 — ${esc(SITE || "(현장 없음)")}</h2>
         <label class="first">현장</label><select id="oSite">${FL.siteList.map(n => `<option${n === SITE ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
         <div class="hint">본사가 등록한 현장마다 원청 조직과 협력업체를 입력합니다. 협력업체 공사금액이 <b>${LIMIT}억원 이상</b>이면 자동으로 노사협의체 대상으로 분류되어 <a href="council-roster.html?site=${encodeURIComponent(SITE)}">노사협의체 위원 명단</a>에 들어갑니다.</div>
@@ -58,7 +58,7 @@ FL.start({
         <h2 style="margin-top:18px">협력업체</h2>${coRows}${ro ? "" : `<div class="btns"><button class="sbtn" type="button" data-a="cadd">+ 협력업체 추가</button></div>`}
         <div class="hint" style="margin-top:10px">노사협의체 대상(자동): ${big.length ? big.map(c => esc(c.name || "(이름 없음)")).join(", ") : "없음"}</div>
         ${ro ? "" : `<button class="primary" type="button" data-a="save">조직도 저장</button>`}
-        <div class="btns"><button class="sbtn" type="button" data-a="print">조직도 출력</button><a class="sbtn" href="council-roster.html?site=${encodeURIComponent(SITE)}" style="text-decoration:none">노사협의체 위원 명단 →</a></div>` : `<div class="empty">현장을 먼저 선택해 주세요.</div>`}</div>`;
+        <div class="btns"><button class="sbtn" type="button" data-a="print">조직도 출력</button><button class="sbtn" type="button" data-a="aikey">AI 키 설정</button><a class="sbtn" href="council-roster.html?site=${encodeURIComponent(SITE)}" style="text-decoration:none">노사협의체 위원 명단 →</a></div>` : `<div class="empty">현장을 먼저 선택해 주세요.</div>`}</div>`;
       if($("oSite")) $("oSite").onchange = e => { SITE = e.target.value; R = null; render(); };
     }
 
@@ -75,12 +75,40 @@ FL.start({
         <div class="note" style="margin-top:10pt;line-height:1.7;font-size:9pt">※ 공사금액 ${LIMIT}억원 이상 관계수급인은 노사협의체 사용자위원(대표자)·근로자위원(근로자대표) 구성 대상입니다.<br>노사협의체 대상 업체 : ${big.length ? big.map(c => esc(c.name)).join(", ") : "해당 없음"}</div></div></div>`;
     }
 
+    /* ---- 계약서 AI 읽기 (Anthropic API를 브라우저에서 직접 호출 · 키는 이 브라우저(localStorage)에만 저장, 저장소에는 넣지 않음) ---- */
+    const KEYN = "toolbox_ai_key", MODEL = "claude-sonnet-5-5";
+    const getKey = () => { try{ return localStorage.getItem(KEYN) || ""; }catch(_){ return ""; } };
+    const askKey = () => { const k = (prompt("Anthropic API 키를 붙여넣으세요 (sk-ant-…).\n이 컴퓨터의 브라우저에만 저장되며, 홈페이지 코드·저장소에는 올라가지 않습니다.\n비워 두면 저장된 키를 지웁니다.", getKey()) || "").trim(); try{ if(k) localStorage.setItem(KEYN, k); else localStorage.removeItem(KEYN); }catch(_){} return k; };
+    const b64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = () => rej(new Error("파일을 읽지 못했습니다.")); r.readAsDataURL(f); });
+    async function readContract(file){
+      const key = getKey(); if(!key) throw new Error("API 키가 없습니다.");
+      const data = await b64(file), isPdf = file.type === "application/pdf";
+      const block = isPdf ? { type: "document", source: { type: "base64", media_type: "application/pdf", data } } : { type: "image", source: { type: "base64", media_type: file.type || "image/jpeg", data } };
+      const prompt = `이 문서는 건설 하도급(협력업체) 계약서입니다. 아래 항목을 찾아 JSON 한 개만 출력하세요(설명·코드블록 금지). 없거나 불확실하면 빈 문자열("") 또는 null.
+{"name":"수급인(하도급업체) 상호","ceo":"수급인 대표자 성명","trade":"공종 또는 공사 종류(예: 전기, 통신, 소방, 철근콘크리트)","amountWon":계약금액 숫자(원 단위, 쉼표 없이),"vatIncluded":계약금액이 부가가치세 포함이면 true, 별도·제외면 false, 불명확하면 null,"start":"착공일 YYYY-MM-DD","end":"준공일 YYYY-MM-DD","client":"도급인(원청) 상호"}
+금액이 '일금 ○○원정' 같은 한글 표기와 숫자가 함께 있으면 서로 맞는지 확인해서 숫자로 적으세요.`;
+      const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" }, body: JSON.stringify({ model: MODEL, max_tokens: 1000, messages: [{ role: "user", content: [block, { type: "text", text: prompt }] }] }) });
+      const j = await r.json().catch(() => ({}));
+      if(!r.ok) throw new Error((j.error && j.error.message) || ("AI 호출 실패(" + r.status + ")"));
+      const txt = (j.content || []).map(x => x.text || "").join(""), m = /\{[\s\S]*\}/.exec(txt); if(!m) throw new Error("읽은 결과를 해석하지 못했습니다.");
+      return JSON.parse(m[0]);
+    }
     async function openFile(f){ if(f.driveLink){ window.open(f.driveLink, "_blank"); } }
     $("v-o").addEventListener("change", async e => {
       const t = e.target, a = t.dataset.a;
       if(t.dataset.k && /^cos\.\d+\.(amount|name)$/.test(t.dataset.k) && R){ setTimeout(() => { const ae = document.activeElement, k = ae && ae.dataset && ae.dataset.k; render(); if(k){ const el = $("v-o").querySelector(`[data-k="${k}"]`); if(el){ el.focus(); try{ el.setSelectionRange(el.value.length, el.value.length); }catch(_){} } } }, 0); return; }
       if(!a || !ctx.canWrite() || !R) return;
       if(a === "oc"){ const m = R.own[+t.dataset.i]; if(!m) return; m.cos = (m.cos || []).filter(x => x !== t.dataset.c); if(t.checked) m.cos.push(t.dataset.c); }
+      else if(a === "aifile"){ const c = R.cos[+t.dataset.i], f = t.files[0]; t.value = ""; if(!c || !f) return;
+        FL.banner("계약서를 읽는 중입니다… (수십 초 걸릴 수 있습니다)");
+        try{ const x = await readContract(f); FL.banner("");
+          const won = Number(x.amountWon) || 0, eok = won ? won / 1e8 : 0, net = x.vatIncluded === true ? eok / 1.1 : eok, netTxt = net ? (Math.round(net * 100) / 100) + "" : "";
+          const msg = `계약서에서 읽은 내용입니다. 맞는지 확인해 주세요.\n\n업체명: ${x.name || "-"}\n대표자: ${x.ceo || "-"}\n공종: ${x.trade || "-"}\n계약금액: ${won ? won.toLocaleString() + "원" : "-"} (${x.vatIncluded === true ? "부가세 포함 → 제외 환산" : x.vatIncluded === false ? "부가세 별도/제외" : "부가세 여부 불명"})\n→ 입력될 공사금액: ${netTxt ? netTxt + "억원" : "-"}${net >= LIMIT ? "  (노사협의체 대상)" : ""}\n공사기간: ${x.start || "-"} ~ ${x.end || "-"}\n도급인: ${x.client || "-"}\n\n입력칸에 적용할까요? (읽은 값이 있는 칸만 덮어씁니다)`;
+          if(!confirm(msg)) return;
+          if(x.name) c.name = x.name; if(x.ceo) c.ceo = x.ceo; if(x.trade) c.trade = x.trade; if(netTxt) c.amount = netTxt; if(x.start) c.start = x.start; if(x.end) c.end = x.end;
+          try{ const d = await FL.drive.upload(f, { site: SITE, cab: "5-2" }); c.files.push({ fileName: d.name, mime: d.mime, driveId: d.id, driveLink: d.link }); }catch(_){ }
+          render(); alert("입력칸에 적용했습니다. 내용을 확인하고 '조직도 저장'을 눌러 주세요."); }
+        catch(err){ FL.banner(""); alert("계약서를 읽지 못했습니다: " + (err.message || err)); } }
       else if(a === "fadd"){ const c = R.cos[+t.dataset.i]; if(!c) return; const fs = [...t.files]; if(!fs.length) return;
         try{ await FL.drive.ensureToken(); for(const f of fs){ const d = await FL.drive.upload(f, { site: SITE, cab: "5-2" }); c.files.push({ fileName: d.name, mime: d.mime, driveId: d.id, driveLink: d.link }); } render(); alert("계약서를 드라이브에 올렸습니다. '조직도 저장'을 눌러야 목록에 남습니다."); }
         catch(err){ FL.onErr(err); alert(err.message || "업로드하지 못했습니다."); } }
@@ -88,8 +116,10 @@ FL.start({
     $("v-o").addEventListener("click", async e => {
       const b = e.target.closest("button[data-a]"); if(!b) return; const a = b.dataset.a;
       if(a === "print"){ if(R) FL.showDoc(chartDoc(), false); return; }
+      if(a === "aikey"){ askKey(); return; }
       if(a === "fview"){ const f = R.cos[+b.dataset.i].files[+b.dataset.k]; if(f) openFile(f); return; }
       if(!ctx.canWrite() || !R) return;
+      if(a === "cai"){ if(!getKey() && !askKey()) return; try{ FL.drive.ensureToken().catch(() => {}); }catch(_){} $("aif" + b.dataset.i).click(); return; }
       if(a === "oadd"){ R.own.push(blankOwn()); render(); }
       else if(a === "odel"){ R.own.splice(+b.dataset.i, 1); render(); }
       else if(a === "cadd"){ R.cos.push(blankCo()); render(); }
