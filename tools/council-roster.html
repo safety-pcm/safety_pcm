@@ -11,6 +11,7 @@
 <script>window.TOOL_KEY = "pc";</script>
 <script src="../auth.js"></script>
 <script src="field-lib.js"></script>
+<script src="council-docs.js"></script>
 </head>
 <body>
 <script>
@@ -21,7 +22,7 @@
    ========================================================================= */
 FL.start({
   key: "pc", title: "노사협의체 위원 명단·조직도",
-  tabs: [["r", "위원 명단"]],
+  tabs: [["r", "위원 명단·조직도"], ["d", "구성 서류(선임계·위촉장)"]],
   hashMap: {},
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc, MC = "pc_meetings", q = new URLSearchParams(location.search);
@@ -29,7 +30,8 @@ FL.start({
     const uid = () => "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const MINROWS = 9, dKo = d => d ? d.replace(/^(\d{4})-(\d\d)-(\d\d)$/, (_, y, m, dd) => `${y}년 ${m}월 ${dd}일`) : "";
     let CFG = {}, SITE = q.get("site") || "", R = null;
-    const roster = site => { const r = (CFG.roster || {})[FL.key(site)] || {}; return { users: (r.users || []).map(x => ({ ...x })), workers: (r.workers || []).map(x => ({ ...x })) }; };
+    const roster = site => { const r = (CFG.roster || {})[FL.key(site)] || {}; const dc = r.docs || {}; return { users: (r.users || []).map(x => ({ ...x })), workers: (r.workers || []).map(x => ({ ...x })), docs: { proj: dc.proj || "", date: dc.date || "", cos: (dc.cos || []).map(x => ({ ...x })) } }; };
+    const blankCo = () => ({ id: uid(), name: "", ceo: "", agentTitle: "", agentName: "", repName: "", repBirth: "", repTrade: "" });
     const blankM = () => ({ id: uid(), org: "", title: "", name: "" });
     const pad = (list, n) => { const a = list.slice(); while(a.length < n) a.push({ org: "", title: "", name: "" }); return a; };
     /* =====================================================================
@@ -45,23 +47,27 @@ FL.start({
         <div id="rBody">${SITE ? rows("users", "사용자위원") + rows("workers", "근로자위원") : `<div class="empty">현장을 먼저 선택해 주세요.</div>`}</div>
         ${ro || !SITE ? "" : `<button class="primary" type="button" data-a="rsave">위원 명단 저장</button>`}
         ${SITE ? `<div class="btns"><button class="sbtn" type="button" data-a="rprint">조직도 출력</button><a class="sbtn" href="council.html?site=${encodeURIComponent(SITE)}" style="text-decoration:none">노사협의체 회의 작성 →</a></div>` : ""}</div>`;
-      if($("rSite")) $("rSite").onchange = e => { SITE = e.target.value; R = null; renderRoster(); };
+      if($("rSite")) $("rSite").onchange = e => { SITE = e.target.value; R = null; renderRoster(); renderDocs(); };
     }
     function bindRoster(){
       const host = $("v-r");
-      FL.bind(host, () => R, null);
-      host.addEventListener("click", async e => {
+      FL.bind(host, () => R, null); FL.bind($("v-d"), () => R, null);
+      const onClick = async e => {
         const b = e.target.closest("[data-a]"); if(!b || !ctx.canWrite()) return; const a = b.dataset.a;
         if(a === "radd"){ R[b.dataset.k].push(blankM()); renderRoster(); }
         else if(a === "rdel"){ R[b.dataset.k].splice(+b.dataset.i, 1); renderRoster(); }
+        else if(a === "cadd"){ R.docs.cos.push(blankCo()); renderDocs(); }
+        else if(a === "cdel"){ R.docs.cos.splice(+b.dataset.i, 1); renderDocs(); }
         else if(a === "rsave"){
           const clean = l => l.map(m => ({ id: m.id, org: (m.org || "").trim(), title: (m.title || "").trim(), name: (m.name || "").trim() })).filter(m => m.org || m.title || m.name);
           const u = clean(R.users), w = clean(R.workers);
           if(u.length !== w.length && !confirm(`사용자위원 ${u.length}명, 근로자위원 ${w.length}명입니다. 노사협의체는 같은 수로 구성해야 합니다. 그대로 저장할까요?`)) return;
-          try{ await db.collection(MC).doc("_config").set({ roster: { [FL.key(SITE)]: { users: u, workers: w } }, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); FL.banner(""); alert("위원 명단을 저장했습니다."); }
+          try{ const dc = { proj: (R.docs.proj || "").trim(), date: R.docs.date || "", cos: R.docs.cos.map(c => { const o = { id: c.id }; ["name", "ceo", "agentTitle", "agentName", "repName", "repBirth", "repTrade"].forEach(k => o[k] = (c[k] || "").trim()); return o; }).filter(c => c.name) };
+          await db.collection(MC).doc("_config").set({ roster: { [FL.key(SITE)]: { users: u, workers: w, docs: dc } }, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); FL.banner(""); alert("저장했습니다."); }
           catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
         }
-      });
+      };
+      host.addEventListener("click", onClick); $("v-d").addEventListener("click", onClick);
     }
 
 
@@ -73,9 +79,29 @@ FL.start({
         <div class="note" style="line-height:1.7;font-size:8.5pt;white-space:pre-wrap">${GUIDE.map(esc).join("\n")}</div></div>`;
     }
     $("v-r").addEventListener("click", e => { const b = e.target.closest('[data-a="rprint"]'); if(b && SITE) FL.showDoc(orgDoc(SITE), false); });
+    function renderDocs(){
+      const host = $("v-d"); if(!host) return; const ro = !ctx.canWrite();
+      if(!R || R.site !== SITE) R = { site: SITE, ...roster(SITE) };
+      const co = R.docs.cos;
+      host.innerHTML = `<div class="card"><h2>구성 서류 — ${esc(SITE || "(현장 없음)")}</h2>
+        <div class="hint">노사협의체는 원청과 공사금액 20억원 이상 하도급 업체마다 <b>사업주 대리인 선임계</b>가 필요하고, 근로자대표는 <b>업체마다</b> 선출(위촉장·선출 동의서)해야 합니다. 업체를 등록하면 서류가 자동으로 만들어지고, 회의 출력에 첨부할 수 있습니다. (산업안전보건위원회용 서류는 제외)</div>
+        <div class="row2"><div><label class="first">공사명</label>${FL.inp("docs.proj", R.docs.proj, { ph: "비우면 현장명" })}</div><div><label class="first">서류 작성일</label>${FL.inp("docs.date", R.docs.date, { type: "date" })}</div></div>
+        ${co.map((c, i) => `<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:6px"><b>업체 ${i + 1}</b>
+          <div class="row3"><div><label class="first">업체명</label>${FL.inp("docs.cos." + i + ".name", c.name)}</div><div><label class="first">대표자</label>${FL.inp("docs.cos." + i + ".ceo", c.ceo)}</div><div></div></div>
+          <div class="row3"><div><label class="first">사업주 대리인 직책</label>${FL.inp("docs.cos." + i + ".agentTitle", c.agentTitle)}</div><div><label class="first">사업주 대리인 성명</label>${FL.inp("docs.cos." + i + ".agentName", c.agentName)}</div><div></div></div>
+          <div class="row3"><div><label class="first">근로자대표 성명</label>${FL.inp("docs.cos." + i + ".repName", c.repName, { ph: "비우면 위원 명단의 같은 업체 근로자위원" })}</div><div><label class="first">생년월일</label>${FL.inp("docs.cos." + i + ".repBirth", c.repBirth, { ph: "1980.01.01" })}</div><div><label class="first">공종</label>${FL.inp("docs.cos." + i + ".repTrade", c.repTrade)}</div></div>
+          <div class="btns"><button class="sbtn" type="button" data-a="cp" data-w="agent" data-i="${i}">선임계 출력</button><button class="sbtn" type="button" data-a="cp" data-w="appoint" data-i="${i}">위촉장 출력</button><button class="sbtn" type="button" data-a="cp" data-w="elect" data-i="${i}">선출 동의서 출력</button><button class="sbtn" type="button" data-a="cp" data-w="proxy" data-i="${i}">위임장 출력</button>${ro ? "" : `<button class="sbtn danger" type="button" data-a="cdel" data-i="${i}">업체 빼기</button>`}</div></div>`).join("") || `<div class="empty">등록된 업체가 없습니다. 원청부터 추가하세요.</div>`}
+        ${ro || !SITE ? "" : `<div class="btns"><button class="sbtn" type="button" data-a="cadd">+ 업체 추가</button></div><button class="primary" type="button" data-a="rsave">저장</button>`}
+        ${co.length ? `<div class="btns"><button class="sbtn" type="button" data-a="call">전체 서류 한꺼번에 출력</button></div>` : ""}</div>`;
+    }
+    $("v-d").addEventListener("click", e => {
+      const b = e.target.closest("[data-a]"); if(!b || !R) return; const a = b.dataset.a, d = R.docs, wk = R.workers;
+      if(a === "cp"){ const c = d.cos[+b.dataset.i]; if(c) FL.showDoc(`<div class="fm">${CDOC[b.dataset.w](SITE, d, c, wk).replace('class="pb"', "")}</div>`, false); }
+      else if(a === "call") FL.showDoc(`<div class="fm">${CDOC.all(SITE, d, wk)}</div>`, false);
+    });
     bindRoster();
-    FL.onSites(l => { if(!SITE || !l.includes(SITE)) SITE = l[0] || ""; R = null; renderRoster(); });
-    db.collection(MC).doc("_config").onSnapshot(s => { CFG = s.exists ? s.data() : {}; R = null; renderRoster(); }, FL.onErr);
+    FL.onSites(l => { if(!SITE || !l.includes(SITE)) SITE = l[0] || ""; R = null; renderRoster(); renderDocs(); });
+    db.collection(MC).doc("_config").onSnapshot(s => { CFG = s.exists ? s.data() : {}; R = null; renderRoster(); renderDocs(); }, FL.onErr);
   }
 });
 </script>

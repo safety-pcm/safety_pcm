@@ -11,6 +11,7 @@
 <script>window.TOOL_KEY = "pc";</script>
 <script src="../auth.js"></script>
 <script src="field-lib.js"></script>
+<script src="council-docs.js"></script>
 <script src="drive-lib.js"></script>
 </head>
 <body>
@@ -48,6 +49,7 @@ FL.start({
         ag: AG.map(() => ({ text: "", res: "전원 찬성", opp: {} })), co: ["", "", ""], opinion: "", etc: "",
         fb: AG.map(() => ({ text: "", photo: "" })), att, attNote: "", attPhoto: "" };
     };
+    const docsOf = site => { const r = (CFG.roster || {})[FL.key(site)] || {}, d = r.docs || {}; return { proj: d.proj || "", date: d.date || "", cos: d.cos || [] }; };
     const members = site => { const r = roster(site); return { users: r.users, workers: r.workers }; };
     const councilMeets = site => meets.filter(x => x.site === site && x.type === "m1" && x.council).sort((a, b) => b.date.localeCompare(a.date));
 
@@ -75,12 +77,12 @@ FL.start({
       const list = SITE ? councilMeets(SITE) : [];
       const m = members(SITE), none = !m.users.length && !m.workers.length;
       host.innerHTML = `<div class="card"><h2>노사협의체 회의</h2>
-        <div class="hint" style="margin-top:0"><a href="council-roster.html?site=${encodeURIComponent(SITE)}" style="color:var(--accent,#1d4ed8)">위원 명단·조직도 관리 →</a> (위원 등록과 조직도 출력은 그 화면에서 합니다.)</div>
+        <div class="hint" style="margin-top:0"><a href="council-roster.html?site=${encodeURIComponent(SITE)}" style="color:var(--accent,#1d4ed8)">위원 명단·조직도·구성 서류(선임계·위촉장 등) 관리 →</a> (위원 등록, 조직도 출력, 업체별 선임계·근로자대표 서류는 그 화면에서 합니다. 업체를 등록하면 아래 출력에 첨부됩니다.)</div>
         <label class="first">현장</label><select id="wSite">${opts}</select>
         <div class="hint">5-3-1 회의 이력에는 이 화면에서 저장한 회의도 함께 나타납니다. 서명이 끝난 스캔본은 5-3-1 화면에서 드라이브로 올려 연결하세요. <a href="participation.html#5-3-1${SITE ? "" : ""}" style="color:var(--accent,#1d4ed8)">5-3-1 회의 이력으로 →</a></div>
         ${none ? `<div class="banner" style="margin:8px 0">이 현장의 위원 명단이 아직 없습니다. <a href="council-roster.html?site=${encodeURIComponent(SITE)}"><b>위원 명단·조직도</b></a> 화면에서 먼저 등록해 주세요.</div>` : ""}</div>
         <div class="card"><h2>저장된 회의 (${list.length}건)</h2>${list.map(r => `<div class="rec" style="padding:8px 0"><b>${esc(r.date)}</b> <span class="tag ${r.kind === "임시" ? "warn" : "good"}">${esc(r.kind || "정기")}</span> <span style="font-size:12.5px;color:var(--ink-soft)">참석 ${esc(r.count == null ? "-" : r.count)}명</span>
-          <div class="btns" style="margin-top:4px"><button class="sbtn" type="button" data-a="print" data-id="${esc(r.id)}">출력(5장)</button>${ro ? "" : `<button class="sbtn" type="button" data-a="edit" data-id="${esc(r.id)}">수정</button>`}</div></div>`).join("") || `<div class="empty">아직 이 화면에서 저장한 회의가 없습니다.</div>`}</div>
+          <div class="btns" style="margin-top:4px"><button class="sbtn" type="button" data-a="print" data-id="${esc(r.id)}">출력(5장)</button>${docsOf(SITE).cos.length ? `<button class="sbtn" type="button" data-a="printx" data-id="${esc(r.id)}">출력(5장 + 구성 서류 첨부)</button>` : ""}${ro ? "" : `<button class="sbtn" type="button" data-a="edit" data-id="${esc(r.id)}">수정</button>`}</div></div>`).join("") || `<div class="empty">아직 이 화면에서 저장한 회의가 없습니다.</div>`}</div>
         ${ro || !SITE ? "" : `<div id="wForm"></div>`}
         <input type="file" id="wPhoto" accept="image/*" style="display:none">`;
       $("wSite").onchange = e => { SITE = e.target.value; C = null; EDIT = null; renderAll(); };
@@ -124,8 +126,8 @@ FL.start({
         else if(a === "phdel"){ FL.setPath(C, b.dataset.p, ""); renderForm(); }
         else if(a === "reset"){ C = blankC(SITE); EDIT = null; renderForm(); }
         else if(a === "edit"){ const r = meets.find(x => x.id === b.dataset.id); if(!r) return; const base = blankC(SITE); C = { ...base, ...FL.clone(r.council), date: r.date, kind: r.kind || "정기" }; C.fb = AG.map((_, i) => ({ text: "", photo: "", ...((r.council.fb || [])[i] || {}) })); C.ag = AG.map((_, i) => ({ text: "", res: "전원 찬성", opp: {}, ...((r.council.ag || [])[i] || {}) })); C.att = { ...base.att, ...(r.council.att || {}) }; EDIT = r.id; renderForm(); $("wForm").scrollIntoView({ behavior: "smooth" }); }
-        else if(a === "print"){ const r = meets.find(x => x.id === b.dataset.id); if(r) FL.showDoc(doc(r.site, r.date, r.kind, r.council, r.roster), false); }
-        else if(a === "preview"){ FL.showDoc(doc(SITE, C.date, C.kind, C, null), false); }
+        else if(a === "print" || a === "printx"){ const r = meets.find(x => x.id === b.dataset.id); if(r) FL.showDoc(doc(r.site, r.date, r.kind, r.council, r.roster, a === "printx"), false); }
+        else if(a === "preview"){ FL.showDoc(doc(SITE, C.date, C.kind, C, null, docsOf(SITE).cos.length > 0), false); }
         else if(a === "save") save();
       });
     }
@@ -149,7 +151,7 @@ FL.start({
        인쇄 (엑셀 양식 5장)
        ===================================================================== */
     function pad(list, n){ const a = list.slice(); while(a.length < n) a.push({ org: "", title: "", name: "", id: "" }); return a; }
-    function doc(site, date, kind, c, snap){
+    function doc(site, date, kind, c, snap, withDocs){
       const mm = snap || members(site), U = pad(mm.users, MINROWS), W = pad(mm.workers, MINROWS);
       const present = m => m.id && c.att && c.att[m.id] !== false;
       const raised = i => (c.ag[i].text || "").trim();
@@ -180,7 +182,7 @@ FL.start({
       const vt = (l, label) => `<div class="sec">${label}</div><table style="font-size:7.5pt"><tr><th rowspan="2" style="width:7%">구분</th><th rowspan="2" style="width:11%">성 명</th>${AG.map((_, i) => `<th colspan="2">${i + 1}안건</th>`).join("")}<th rowspan="2" style="width:9%">서 명</th></tr><tr>${AG.map(() => "<th>찬성</th><th>반대</th>").join("")}</tr>
         ${l.map(m => `<tr><td class="c" style="height:20pt">${m.id && !present(m) ? "불참" : ""}</td><td class="c">${esc(m.name)}</td>${AG.map((_, i) => { const v = vote(m, i); return `<td class="c">${v === "Y" ? "○" : ""}</td><td class="c">${v === "N" ? "○" : ""}</td>`; }).join("")}<td></td></tr>`).join("")}</table>`;
       const p5 = `<div class="pb">${head("각각 안건에 대한 심의 의결결과")}${vt(U, "사용자위원")}${vt(W, "근로자위원")}</div>`;
-      return `<div class="fm">${p1}${p2}${p3}${p4}${p5}</div>`;
+      const d = docsOf(site); return `<div class="fm">${p1}${p2}${p3}${p4}${p5}${withDocs && d.cos.length ? CDOC.all(site, d, mm.workers) : ""}</div>`;
     }
 
     /* ---------- 시작 ---------- */
