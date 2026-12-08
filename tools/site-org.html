@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>현장 조직도·협력업체</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "pc";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+<script src="drive-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   현장 조직도·협력업체  (도구 키: pc, 캐비넷 5-2-2 현장 안전관리조직도)
+   - 현장(본사가 등록한 현장)마다 ① 원청(대라수건설) 조직 ② 협력업체(공종·공사금액·기간·근로자 수·계약서)를 입력합니다.
+   - 협력업체 공사금액이 20억원 이상이면 자동으로 '노사협의체 대상'으로 분류되어 노사협의체 위원 명단(council-roster.html)에 반영됩니다.
+   - 저장 위치: pc_meetings/_config 문서의 orgchart 필드(현장 키별).  계약서 파일은 구글 드라이브(5-2 폴더)에 저장.
+   ========================================================================= */
+FL.start({
+  key: "pc", title: "현장 조직도·협력업체",
+  tabs: [["o", "현장 조직도·협력업체"]],
+  hashMap: {},
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc, MC = "pc_meetings", q = new URLSearchParams(location.search);
+    const LIMIT = 20; /* 억원 — 관계수급인 공사금액 기준(노사협의체 사용자·근로자위원 대상) */
+    const ROLES = ["현장소장(안전보건총괄책임자)", "안전보건관리책임자", "안전관리자", "보건관리자", "관리감독자", "명예산업안전감독관", "기타"];
+    const TRADES = ["토목", "건축", "철근콘크리트", "형틀", "비계·해체", "전기", "통신", "소방", "기계설비", "도장", "방수", "조경", "기타"];
+    const uid = () => "o" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    const num = v => { const n = parseFloat(String(v == null ? "" : v).replace(/,/g, "")); return isNaN(n) ? 0 : n; };
+    const isBig = c => num(c.amount) >= LIMIT;
+    const dKo = d => d ? d.replace(/^(\d{4})-(\d\d)-(\d\d)$/, (_, y, m, dd) => `${y}.${m}.${dd}`) : "";
+    const blankOwn = () => ({ id: uid(), role: "관리감독자", title: "", name: "", tel: "", cos: [] });
+    const blankCo = () => ({ id: uid(), name: "", trade: "", ceo: "", mgrTitle: "현장대리인", mgrName: "", amount: "", start: "", end: "", workers: "", files: [] });
+    let CFG = {}, SITE = q.get("site") || "", R = null; const pend = {};
+    const load = site => { const o = (CFG.orgchart || {})[FL.key(site)] || {}; return { site, own: (o.own || []).map(x => ({ ...x, cos: [...(x.cos || [])] })), cos: (o.cos || []).map(x => ({ ...x, files: (x.files || []).map(f => ({ ...f })) })), company: o.company || "대라수건설(주)", proj: o.proj || "" }; };
+
+    function render(){
+      const host = $("v-o"); if(!host) return; const ro = !ctx.canWrite();
+      if(!R || R.site !== SITE) R = load(SITE);
+      const big = R.cos.filter(isBig);
+      const ownRows = R.own.map((m, i) => `<div style="border-top:1px solid var(--line);padding-top:6px;margin-top:6px"><div class="row3" style="align-items:end"><div><label class="first">${i ? "" : "구분"}</label>${FL.sel("own." + i + ".role", m.role, ROLES, false)}</div><div><label class="first">${i ? "" : "직책"}</label>${FL.inp("own." + i + ".title", m.title)}</div><div><label class="first">${i ? "" : "성명"}</label>${FL.inp("own." + i + ".name", m.name)}</div>${ro ? "" : `<div><button class="sbtn danger" type="button" data-a="odel" data-i="${i}">빼기</button></div>`}</div>
+        <div class="row3" style="align-items:end"><div><label class="first">연락처</label>${FL.inp("own." + i + ".tel", m.tel)}</div><div style="grid-column:span 2"><label class="first">담당 협력업체 (관리감독자·담당자만 체크)</label><div class="btns" style="margin:0">${R.cos.filter(c => c.name).map(c => `<label style="display:inline-flex;gap:3px;align-items:center;margin-right:10px;font-size:13px"><input type="checkbox" data-a="oc" data-i="${i}" data-c="${esc(c.id)}"${(m.cos || []).includes(c.id) ? " checked" : ""}${ro ? " disabled" : ""}>${esc(c.name)}</label>`).join("") || `<span class="hint">아래 협력업체를 먼저 등록하세요.</span>`}</div></div></div></div>`).join("");
+      const coRows = R.cos.map((c, i) => `<div style="border-top:1px solid var(--line);margin-top:10px;padding-top:6px"><b>협력업체 ${i + 1}</b> ${isBig(c) ? `<span style="color:#b45309;font-weight:700;font-size:13px">● 공사금액 ${LIMIT}억 이상 — 노사협의체 대상(자동)</span>` : c.amount ? `<span class="hint">노사협의체 대상 아님(${LIMIT}억 미만)</span>` : ""}
+        <div class="row3"><div><label class="first">업체명</label>${FL.inp("cos." + i + ".name", c.name)}</div><div><label class="first">공종</label>${FL.inp("cos." + i + ".trade", c.trade, { ph: "전기·통신·소방 등", extra: 'list="trades"' })}</div><div><label class="first">대표자</label>${FL.inp("cos." + i + ".ceo", c.ceo)}</div></div>
+        <div class="row3"><div><label class="first">현장 책임자 직책</label>${FL.inp("cos." + i + ".mgrTitle", c.mgrTitle)}</div><div><label class="first">현장 책임자 성명</label>${FL.inp("cos." + i + ".mgrName", c.mgrName)}</div><div><label class="first">근로자 수(명)</label>${FL.inp("cos." + i + ".workers", c.workers, { type: "number" })}</div></div>
+        <div class="row3"><div><label class="first">공사금액(억원, 부가세 제외)</label>${FL.inp("cos." + i + ".amount", c.amount, { type: "number", ph: "예: 25.5" })}</div><div><label class="first">공사 시작일</label>${FL.inp("cos." + i + ".start", c.start, { type: "date" })}</div><div><label class="first">공사 종료일</label>${FL.inp("cos." + i + ".end", c.end, { type: "date" })}</div></div>
+        <div class="btns">${(c.files || []).map((f, k) => `<button class="sbtn" type="button" data-a="fview" data-i="${i}" data-k="${k}">계약서 ${esc(f.fileName || "보기")}</button>`).join("")}${ro ? "" : `<label class="sbtn" style="cursor:pointer">+ 계약서 첨부<input type="file" data-a="fadd" data-i="${i}" accept="image/*,application/pdf" multiple hidden></label><button class="sbtn danger" type="button" data-a="cdel" data-i="${i}">업체 빼기</button>`}</div></div>`).join("") || `<div class="empty">등록된 협력업체가 없습니다.</div>`;
+      host.innerHTML = `<datalist id="trades">${TRADES.map(t => `<option value="${t}">`).join("")}</datalist><div class="card"><h2>현장 조직도 — ${esc(SITE || "(현장 없음)")}</h2>
+        <label class="first">현장</label><select id="oSite">${FL.siteList.map(n => `<option${n === SITE ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
+        <div class="hint">본사가 등록한 현장마다 원청 조직과 협력업체를 입력합니다. 협력업체 공사금액이 <b>${LIMIT}억원 이상</b>이면 자동으로 노사협의체 대상으로 분류되어 <a href="council-roster.html?site=${encodeURIComponent(SITE)}">노사협의체 위원 명단</a>에 들어갑니다.</div>
+        ${SITE ? `<div class="row2"><div><label class="first">원청 업체명</label>${FL.inp("company", R.company)}</div><div><label class="first">공사명</label>${FL.inp("proj", R.proj, { ph: "비우면 현장명" })}</div></div>
+        <h2 style="margin-top:14px">원청 조직 (${esc(R.company)})</h2>${ownRows || `<div class="empty">등록된 담당자가 없습니다.</div>`}${ro ? "" : `<div class="btns"><button class="sbtn" type="button" data-a="oadd">+ 원청 담당자 추가</button></div>`}
+        <h2 style="margin-top:18px">협력업체</h2>${coRows}${ro ? "" : `<div class="btns"><button class="sbtn" type="button" data-a="cadd">+ 협력업체 추가</button></div>`}
+        <div class="hint" style="margin-top:10px">노사협의체 대상(자동): ${big.length ? big.map(c => esc(c.name || "(이름 없음)")).join(", ") : "없음"}</div>
+        ${ro ? "" : `<button class="primary" type="button" data-a="save">조직도 저장</button>`}
+        <div class="btns"><button class="sbtn" type="button" data-a="print">조직도 출력</button><a class="sbtn" href="council-roster.html?site=${encodeURIComponent(SITE)}" style="text-decoration:none">노사협의체 위원 명단 →</a></div>` : `<div class="empty">현장을 먼저 선택해 주세요.</div>`}</div>`;
+      if($("oSite")) $("oSite").onchange = e => { SITE = e.target.value; R = null; render(); };
+    }
+
+    function chartDoc(){
+      const own = R.own.filter(m => m.name || m.title), cos = R.cos.filter(c => c.name), nm = id => (R.cos.find(c => c.id === id) || {}).name || "";
+      const big = cos.filter(isBig);
+      const th = (t, w) => `<th${w ? ` style="width:${w}"` : ""}>${t}</th>`;
+      return `<div class="fm"><style>.fm .pgfill{display:flex;flex-direction:column;min-height:262mm}</style><div class="pgfill"><h1 style="font-size:17pt;letter-spacing:4pt">현장 안전관리 조직도</h1>
+        <div class="meta"><div>현장명 : <b>${esc(SITE)}</b>${R.proj ? `　공사명 : ${esc(R.proj)}` : ""}</div><div>${esc(dKo(FL.today()))}</div></div>
+        <div class="sec">${esc(R.company)} (원청)</div>
+        <table><tr>${th("구 분", "28%")}${th("직 책", "20%")}${th("성 명", "16%")}${th("담당 협력업체")}</tr>${own.map(m => `<tr><td class="c" style="height:30pt">${esc(m.role)}</td><td class="c">${esc(m.title)}</td><td class="c">${esc(m.name)}</td><td>${esc((m.cos || []).map(nm).filter(Boolean).join(", "))}</td></tr>`).join("") || `<tr><td class="c" colspan="4" style="height:30pt">-</td></tr>`}</table>
+        <div class="sec" style="margin-top:12pt">협력업체</div>
+        <table style="font-size:9.5pt"><tr>${th("업체명")}${th("공종", "11%")}${th("현장 책임자", "17%")}${th("공사금액", "11%")}${th("공사기간", "19%")}${th("근로자", "7%")}${th("노사협의체", "12%")}</tr>${cos.map(c => `<tr><td class="c" style="height:30pt">${esc(c.name)}</td><td class="c">${esc(c.trade)}</td><td class="c">${esc(c.mgrTitle)} ${esc(c.mgrName)}</td><td class="c">${c.amount ? esc(c.amount) + "억원" : ""}</td><td class="c">${esc(dKo(c.start))}${c.start || c.end ? " ~ " : ""}${esc(dKo(c.end))}</td><td class="c">${esc(c.workers)}</td><td class="c">${isBig(c) ? "○ 대상" : ""}</td></tr>`).join("") || `<tr><td class="c" colspan="7" style="height:30pt">-</td></tr>`}</table>
+        <div class="note" style="margin-top:10pt;line-height:1.7;font-size:9pt">※ 공사금액 ${LIMIT}억원 이상 관계수급인은 노사협의체 사용자위원(대표자)·근로자위원(근로자대표) 구성 대상입니다.<br>노사협의체 대상 업체 : ${big.length ? big.map(c => esc(c.name)).join(", ") : "해당 없음"}</div></div></div>`;
+    }
+
+    async function openFile(f){ if(f.driveLink){ window.open(f.driveLink, "_blank"); } }
+    $("v-o").addEventListener("change", async e => {
+      const t = e.target, a = t.dataset.a;
+      if(t.dataset.k && /^cos\.\d+\.(amount|name)$/.test(t.dataset.k) && R){ setTimeout(() => { const ae = document.activeElement, k = ae && ae.dataset && ae.dataset.k; render(); if(k){ const el = $("v-o").querySelector(`[data-k="${k}"]`); if(el){ el.focus(); try{ el.setSelectionRange(el.value.length, el.value.length); }catch(_){} } } }, 0); return; }
+      if(!a || !ctx.canWrite() || !R) return;
+      if(a === "oc"){ const m = R.own[+t.dataset.i]; if(!m) return; m.cos = (m.cos || []).filter(x => x !== t.dataset.c); if(t.checked) m.cos.push(t.dataset.c); }
+      else if(a === "fadd"){ const c = R.cos[+t.dataset.i]; if(!c) return; const fs = [...t.files]; if(!fs.length) return;
+        try{ await FL.drive.ensureToken(); for(const f of fs){ const d = await FL.drive.upload(f, { site: SITE, cab: "5-2" }); c.files.push({ fileName: d.name, mime: d.mime, driveId: d.id, driveLink: d.link }); } render(); alert("계약서를 드라이브에 올렸습니다. '조직도 저장'을 눌러야 목록에 남습니다."); }
+        catch(err){ FL.onErr(err); alert(err.message || "업로드하지 못했습니다."); } }
+    });
+    $("v-o").addEventListener("click", async e => {
+      const b = e.target.closest("button[data-a]"); if(!b) return; const a = b.dataset.a;
+      if(a === "print"){ if(R) FL.showDoc(chartDoc(), false); return; }
+      if(a === "fview"){ const f = R.cos[+b.dataset.i].files[+b.dataset.k]; if(f) openFile(f); return; }
+      if(!ctx.canWrite() || !R) return;
+      if(a === "oadd"){ R.own.push(blankOwn()); render(); }
+      else if(a === "odel"){ R.own.splice(+b.dataset.i, 1); render(); }
+      else if(a === "cadd"){ R.cos.push(blankCo()); render(); }
+      else if(a === "cdel"){ const c = R.cos[+b.dataset.i]; if(!confirm(`${c.name || "이 업체"}를 목록에서 뺄까요? (드라이브의 계약서 파일은 지워지지 않습니다)`)) return; R.cos.splice(+b.dataset.i, 1); R.own.forEach(m => m.cos = (m.cos || []).filter(x => x !== c.id)); render(); }
+      else if(a === "save"){
+        const T = v => (v == null ? "" : String(v)).trim();
+        const own = R.own.map(m => ({ id: m.id, role: m.role, title: T(m.title), name: T(m.name), tel: T(m.tel), cos: m.cos || [] })).filter(m => m.title || m.name);
+        const cos = R.cos.map(c => ({ id: c.id, name: T(c.name), trade: T(c.trade), ceo: T(c.ceo), mgrTitle: T(c.mgrTitle), mgrName: T(c.mgrName), amount: T(c.amount), start: c.start || "", end: c.end || "", workers: T(c.workers), files: (c.files || []).map(f => ({ fileName: f.fileName, mime: f.mime || "", driveId: f.driveId || "", driveLink: f.driveLink || "" })) })).filter(c => c.name);
+        try{ await db.collection(MC).doc("_config").set({ orgchart: { [FL.key(SITE)]: { company: T(R.company) || "대라수건설(주)", proj: T(R.proj), own, cos } }, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); FL.banner(""); alert("저장했습니다."); }
+        catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
+      }
+    });
+    FL.bind($("v-o"), () => R, null);
+    try{ FL.drive.preload(); }catch(_){}
+    FL.onSites(l => { if(!SITE || !l.includes(SITE)) SITE = l[0] || ""; R = null; render(); });
+    db.collection(MC).doc("_config").onSnapshot(s => { CFG = s.exists ? s.data() : {}; R = null; render(); }, FL.onErr);
+  }
+});
+</script>
+</body>
+</html>
