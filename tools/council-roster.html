@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>노사협의체 위원 명단·조직도</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "pc";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   노사협의체 위원 명단·조직도  (도구 키: pc, 캐비넷 5-3-1)
+   - 현장별 위원 명단을 한 번 등록 → pc_meetings/_config 문서의 roster 필드(현장 키별). council.html(회의 작성)이 이 명단을 읽습니다.
+   - 조직도를 이 화면에서 따로 출력할 수 있습니다. (위촉장·선임계 등 구성 서류도 이 화면에 붙일 예정)
+   ========================================================================= */
+FL.start({
+  key: "pc", title: "노사협의체 위원 명단·조직도",
+  tabs: [["r", "위원 명단"]],
+  hashMap: {},
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc, MC = "pc_meetings", q = new URLSearchParams(location.search);
+    const GUIDE = ["○ 설 치 대 상 : 공사금액 120억원(토목은 150억원) 이상인 건설현장", "○ 인 원 구 성 : 사용자위원과 근로자위원은 동수로 구성", "○ 회의 주기 : 2개월마다(정기회의)", "○ 사용자위원 구성 : 도급 또는 하도급 사업을 포함한 전체 사업의 대표자, 안전관리자 1명, 보건관리자 1명(해당 시), 공사금액이 20억원 이상인 공사의 관계수급인의 각 대표자", "○ 근로자위원 구성 : 도급 또는 하도급 사업을 포함한 전체 사업의 근로자대표, 근로자대표가 지명하는 명예산업안전감독관 1명, 공사금액이 20억원 이상인 공사의 관계수급인의 각 근로자대표", "○ 노사협의체 위원장 : 위원장은 위원 중에서 호선한다. 이 경우 근로자위원과 사용자위원 중 각 1명을 공동위원장으로 선출할 수 있다."];
+    const uid = () => "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const MINROWS = 9, dKo = d => d ? d.replace(/^(\d{4})-(\d\d)-(\d\d)$/, (_, y, m, dd) => `${y}년 ${m}월 ${dd}일`) : "";
+    let CFG = {}, SITE = q.get("site") || "", R = null;
+    const roster = site => { const r = (CFG.roster || {})[FL.key(site)] || {}; return { users: (r.users || []).map(x => ({ ...x })), workers: (r.workers || []).map(x => ({ ...x })) }; };
+    const blankM = () => ({ id: uid(), org: "", title: "", name: "" });
+    const pad = (list, n) => { const a = list.slice(); while(a.length < n) a.push({ org: "", title: "", name: "" }); return a; };
+    /* =====================================================================
+       위원 명단
+       ===================================================================== */
+    function renderRoster(){
+      const host = $("v-r"); if(!host) return; const ro = !ctx.canWrite();
+      if(!R || R.site !== SITE){ R = { site: SITE, ...roster(SITE) }; }
+      const rows = (k, label) => `<h2 style="margin-top:14px">${label}</h2>` + R[k].map((m, i) => `<div class="row3" style="align-items:end"><div><label class="first">${i ? "" : "소속(업체명)"}</label>${FL.inp(k + "." + i + ".org", m.org)}</div><div><label class="first">${i ? "" : "직책"}</label>${FL.inp(k + "." + i + ".title", m.title)}</div><div><label class="first">${i ? "" : "성명"}</label>${FL.inp(k + "." + i + ".name", m.name)}</div>${ro ? "" : `<div><button class="sbtn danger" type="button" data-a="rdel" data-k="${k}" data-i="${i}">빼기</button></div>`}</div>`).join("") + (ro ? "" : `<div class="btns"><button class="sbtn" type="button" data-a="radd" data-k="${k}">+ ${label.replace("위원", "")} 위원 추가</button></div>`);
+      host.innerHTML = `<div class="card"><h2>위원 명단 — ${esc(SITE || "(현장 없음)")}</h2>
+        <label class="first">현장</label><select id="rSite">${FL.siteList.map(n => `<option${n === SITE ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
+        <div class="hint">현장별로 한 번만 등록하면 노사협의체 회의 작성의 조직도·참석자·의결결과에 자동으로 들어갑니다. 사용자위원과 근로자위원은 같은 수로 구성하세요. 위원이 바뀌면 여기서 고친 뒤 새 회의부터 적용됩니다(이미 저장한 회의는 그때 명단으로 출력).</div>
+        <div id="rBody">${SITE ? rows("users", "사용자위원") + rows("workers", "근로자위원") : `<div class="empty">현장을 먼저 선택해 주세요.</div>`}</div>
+        ${ro || !SITE ? "" : `<button class="primary" type="button" data-a="rsave">위원 명단 저장</button>`}
+        ${SITE ? `<div class="btns"><button class="sbtn" type="button" data-a="rprint">조직도 출력</button><a class="sbtn" href="council.html?site=${encodeURIComponent(SITE)}" style="text-decoration:none">노사협의체 회의 작성 →</a></div>` : ""}</div>`;
+      if($("rSite")) $("rSite").onchange = e => { SITE = e.target.value; R = null; renderRoster(); };
+    }
+    function bindRoster(){
+      const host = $("v-r");
+      FL.bind(host, () => R, null);
+      host.addEventListener("click", async e => {
+        const b = e.target.closest("[data-a]"); if(!b || !ctx.canWrite()) return; const a = b.dataset.a;
+        if(a === "radd"){ R[b.dataset.k].push(blankM()); renderRoster(); }
+        else if(a === "rdel"){ R[b.dataset.k].splice(+b.dataset.i, 1); renderRoster(); }
+        else if(a === "rsave"){
+          const clean = l => l.map(m => ({ id: m.id, org: (m.org || "").trim(), title: (m.title || "").trim(), name: (m.name || "").trim() })).filter(m => m.org || m.title || m.name);
+          const u = clean(R.users), w = clean(R.workers);
+          if(u.length !== w.length && !confirm(`사용자위원 ${u.length}명, 근로자위원 ${w.length}명입니다. 노사협의체는 같은 수로 구성해야 합니다. 그대로 저장할까요?`)) return;
+          try{ await db.collection(MC).doc("_config").set({ roster: { [FL.key(SITE)]: { users: u, workers: w } }, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); FL.banner(""); alert("위원 명단을 저장했습니다."); }
+          catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
+        }
+      });
+    }
+
+
+    function orgDoc(site){
+      const r = roster(site), U = pad(r.users, MINROWS), W = pad(r.workers, MINROWS);
+      const tb = l => `<table><tr><th style="width:36%">소 속</th><th style="width:24%">직 책</th><th>성 명</th></tr>${l.map(m => `<tr><td class="c" style="height:22pt">${esc(m.org)}</td><td class="c">${esc(m.title)}</td><td class="c">${esc(m.name)}</td></tr>`).join("")}</table>`;
+      return `<div class="fm"><h1 style="font-size:17pt;letter-spacing:4pt">조　직　도</h1><div class="meta"><div>현장명 : <b>${esc(site)}</b></div><div>${esc(dKo(FL.today()))}</div></div>
+        <div style="display:flex;gap:6pt"><div style="flex:1"><div class="sec" style="text-align:center">사용자위원</div>${tb(U)}</div><div style="flex:1"><div class="sec" style="text-align:center">근로자위원</div>${tb(W)}</div></div>
+        <div class="note" style="line-height:1.7;font-size:8.5pt;white-space:pre-wrap">${GUIDE.map(esc).join("\n")}</div></div>`;
+    }
+    $("v-r").addEventListener("click", e => { const b = e.target.closest('[data-a="rprint"]'); if(b && SITE) FL.showDoc(orgDoc(SITE), false); });
+    bindRoster();
+    FL.onSites(l => { if(!SITE || !l.includes(SITE)) SITE = l[0] || ""; R = null; renderRoster(); });
+    db.collection(MC).doc("_config").onSnapshot(s => { CFG = s.exists ? s.data() : {}; R = null; renderRoster(); }, FL.onErr);
+  }
+});
+</script>
+</body>
+</html>

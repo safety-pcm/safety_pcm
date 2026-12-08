@@ -20,15 +20,15 @@
    - 엑셀 양식(붙임 1 노사협의체 회의록)의 5장을 화면에서 입력하고 그대로 인쇄합니다.
        1) 노사협의체 조직도  2) 심의사항 피드백(항목별 사진·내용)  3) 참석자(서명란·사진 대지)
        4) 회의록  5) 각 안건에 대한 심의 의결결과(위원별 찬성/반대)
-   - 위원 명단: 현장별로 한 번 등록 → pc_meetings/_config 문서의 roster 필드(현장 키별)에 저장합니다.
+   - 위원 명단은 council-roster.html 에서 등록(pc_meetings/_config 의 roster 필드)하고, 이 화면은 읽기만 합니다.
    - 회의 1건: pc_meetings 컬렉션(type "m1")의 문서 + council 필드.
        그래서 5-3-1 회의 이력·다음 개최일 계산·본사 비교 화면에 그대로 반영됩니다. 새 컬렉션 없음(보안 규칙 변경 불필요).
    - 사진은 문서 크기(1MiB) 때문에 작게 줄여 문서 안에 저장합니다(항목당 1장). 서명된 스캔본은 5-3-1 화면에서 드라이브로 올립니다.
    ========================================================================= */
 FL.start({
   key: "pc", title: "노사협의체 회의 (5-3-1)",
-  tabs: [["w", "회의 작성·출력"], ["r", "위원 명단"]],
-  hashMap: { "roster": "r" },
+  tabs: [["w", "회의 작성·출력"]],
+  hashMap: {},
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc, MC = "pc_meetings";
     const q = new URLSearchParams(location.search);
@@ -39,7 +39,7 @@ FL.start({
     const MINROWS = 9, PHOTO_MAX = 70000;
     const dKo = d => d ? d.replace(/^(\d{4})-(\d\d)-(\d\d)$/, (_, y, m, dd) => `${y}년 ${m}월 ${dd}일`) : "";
 
-    let CFG = {}, meets = [], SITE = q.get("site") || "", C = null, EDIT = null, R = null, busy = false, phPath = "";
+    let CFG = {}, meets = [], SITE = q.get("site") || "", C = null, EDIT = null, busy = false, phPath = "";
     const roster = site => { const r = (CFG.roster || {})[FL.key(site)] || {}; return { users: (r.users || []).map(x => ({ ...x })), workers: (r.workers || []).map(x => ({ ...x })) }; };
     const blankM = () => ({ id: uid(), org: "", title: "", name: "" });
     const blankC = site => {
@@ -67,35 +67,6 @@ FL.start({
     }
 
     /* =====================================================================
-       위원 명단
-       ===================================================================== */
-    function renderRoster(){
-      const host = $("v-r"); if(!host) return; const ro = !ctx.canWrite();
-      if(!R || R.site !== SITE){ R = { site: SITE, ...roster(SITE) }; }
-      const rows = (k, label) => `<h2 style="margin-top:14px">${label}</h2>` + R[k].map((m, i) => `<div class="row3" style="align-items:end"><div><label class="first">${i ? "" : "소속(업체명)"}</label>${FL.inp(k + "." + i + ".org", m.org)}</div><div><label class="first">${i ? "" : "직책"}</label>${FL.inp(k + "." + i + ".title", m.title)}</div><div><label class="first">${i ? "" : "성명"}</label>${FL.inp(k + "." + i + ".name", m.name)}</div>${ro ? "" : `<div><button class="sbtn danger" type="button" data-a="rdel" data-k="${k}" data-i="${i}">빼기</button></div>`}</div>`).join("") + (ro ? "" : `<div class="btns"><button class="sbtn" type="button" data-a="radd" data-k="${k}">+ ${label.replace("위원", "")} 위원 추가</button></div>`);
-      host.innerHTML = `<div class="card"><h2>위원 명단 — ${esc(SITE || "(현장 없음)")}</h2>
-        <div class="hint">현장별로 한 번만 등록하면 조직도·참석자·의결결과에 자동으로 들어갑니다. 사용자위원과 근로자위원은 같은 수로 구성하세요. 위원이 바뀌면 여기서 고친 뒤 새 회의부터 적용됩니다(이미 저장한 회의는 그때 명단으로 출력).</div>
-        <div id="rBody">${SITE ? rows("users", "사용자위원") + rows("workers", "근로자위원") : `<div class="empty">현장을 먼저 선택해 주세요.</div>`}</div>
-        ${ro || !SITE ? "" : `<button class="primary" type="button" data-a="rsave">위원 명단 저장</button>`}</div>`;
-    }
-    function bindRoster(){
-      const host = $("v-r");
-      FL.bind(host, () => R, null);
-      host.addEventListener("click", async e => {
-        const b = e.target.closest("[data-a]"); if(!b || !ctx.canWrite()) return; const a = b.dataset.a;
-        if(a === "radd"){ R[b.dataset.k].push(blankM()); renderRoster(); }
-        else if(a === "rdel"){ R[b.dataset.k].splice(+b.dataset.i, 1); renderRoster(); }
-        else if(a === "rsave"){
-          const clean = l => l.map(m => ({ id: m.id, org: (m.org || "").trim(), title: (m.title || "").trim(), name: (m.name || "").trim() })).filter(m => m.org || m.title || m.name);
-          const u = clean(R.users), w = clean(R.workers);
-          if(u.length !== w.length && !confirm(`사용자위원 ${u.length}명, 근로자위원 ${w.length}명입니다. 노사협의체는 같은 수로 구성해야 합니다. 그대로 저장할까요?`)) return;
-          try{ await db.collection(MC).doc("_config").set({ roster: { [FL.key(SITE)]: { users: u, workers: w } }, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); FL.banner(""); alert("위원 명단을 저장했습니다."); }
-          catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
-        }
-      });
-    }
-
-    /* =====================================================================
        회의 작성
        ===================================================================== */
     function renderW(){
@@ -104,14 +75,15 @@ FL.start({
       const list = SITE ? councilMeets(SITE) : [];
       const m = members(SITE), none = !m.users.length && !m.workers.length;
       host.innerHTML = `<div class="card"><h2>노사협의체 회의</h2>
+        <div class="hint" style="margin-top:0"><a href="council-roster.html?site=${encodeURIComponent(SITE)}" style="color:var(--accent,#1d4ed8)">위원 명단·조직도 관리 →</a> (위원 등록과 조직도 출력은 그 화면에서 합니다.)</div>
         <label class="first">현장</label><select id="wSite">${opts}</select>
         <div class="hint">5-3-1 회의 이력에는 이 화면에서 저장한 회의도 함께 나타납니다. 서명이 끝난 스캔본은 5-3-1 화면에서 드라이브로 올려 연결하세요. <a href="participation.html#5-3-1${SITE ? "" : ""}" style="color:var(--accent,#1d4ed8)">5-3-1 회의 이력으로 →</a></div>
-        ${none ? `<div class="banner" style="margin:8px 0">이 현장의 위원 명단이 아직 없습니다. <b>위원 명단</b> 탭에서 먼저 등록해 주세요.</div>` : ""}</div>
+        ${none ? `<div class="banner" style="margin:8px 0">이 현장의 위원 명단이 아직 없습니다. <a href="council-roster.html?site=${encodeURIComponent(SITE)}"><b>위원 명단·조직도</b></a> 화면에서 먼저 등록해 주세요.</div>` : ""}</div>
         <div class="card"><h2>저장된 회의 (${list.length}건)</h2>${list.map(r => `<div class="rec" style="padding:8px 0"><b>${esc(r.date)}</b> <span class="tag ${r.kind === "임시" ? "warn" : "good"}">${esc(r.kind || "정기")}</span> <span style="font-size:12.5px;color:var(--ink-soft)">참석 ${esc(r.count == null ? "-" : r.count)}명</span>
           <div class="btns" style="margin-top:4px"><button class="sbtn" type="button" data-a="print" data-id="${esc(r.id)}">출력(5장)</button>${ro ? "" : `<button class="sbtn" type="button" data-a="edit" data-id="${esc(r.id)}">수정</button>`}</div></div>`).join("") || `<div class="empty">아직 이 화면에서 저장한 회의가 없습니다.</div>`}</div>
         ${ro || !SITE ? "" : `<div id="wForm"></div>`}
         <input type="file" id="wPhoto" accept="image/*" style="display:none">`;
-      $("wSite").onchange = e => { SITE = e.target.value; C = null; EDIT = null; R = null; renderAll(); };
+      $("wSite").onchange = e => { SITE = e.target.value; C = null; EDIT = null; renderAll(); };
       if(!ro && SITE){ if(!C) C = blankC(SITE); renderForm(); }
     }
     function memberRows(side, label){
@@ -212,11 +184,11 @@ FL.start({
     }
 
     /* ---------- 시작 ---------- */
-    function renderAll(){ renderW(); renderRoster(); }
+    function renderAll(){ renderW(); }
     skeleton();
-    function skeleton(){ bindW(); bindRoster(); }
-    FL.onSites(l => { if(!SITE || !l.includes(SITE)){ SITE = l.includes(SITE) ? SITE : (l[0] || ""); } R = null; if(!C && SITE) C = blankC(SITE); renderAll(); });
-    db.collection(MC).doc("_config").onSnapshot(s => { CFG = s.exists ? s.data() : {}; if(C && !EDIT){ const t = blankC(SITE); const keep = {}; Object.keys(t.att).forEach(k => keep[k] = C.att[k] !== undefined ? C.att[k] : t.att[k]); C.att = keep; } R = null; renderAll(); }, FL.onErr);
+    function skeleton(){ bindW(); }
+    FL.onSites(l => { if(!SITE || !l.includes(SITE)){ SITE = l.includes(SITE) ? SITE : (l[0] || ""); } if(!C && SITE) C = blankC(SITE); renderAll(); });
+    db.collection(MC).doc("_config").onSnapshot(s => { CFG = s.exists ? s.data() : {}; if(C && !EDIT){ const t = blankC(SITE); const keep = {}; Object.keys(t.att).forEach(k => keep[k] = C.att[k] !== undefined ? C.att[k] : t.att[k]); C.att = keep; } renderAll(); }, FL.onErr);
     db.collection(MC).orderBy("date", "desc").limit(1000).onSnapshot(s => { meets = s.docs.filter(d => d.id !== "_config").map(d => ({ id: d.id, ...d.data() })); FL.banner(""); renderW(); }, FL.onErr);
   }
 });
