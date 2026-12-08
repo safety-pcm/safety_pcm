@@ -96,7 +96,7 @@ FL.start({
     }
     $("v-d").addEventListener("click", e => {
       const b = e.target.closest("[data-a]"); if(!b || !R) return; const a = b.dataset.a, d = R.docs, wk = R.workers;
-      if(a === "cp"){ const c = d.cos[+b.dataset.i]; if(c) FL.showDoc(`<div class="fm">${CDOC[b.dataset.w](SITE, d, c, wk).replace('class="pb pgfill"', 'class="pgfill"')}</div>`, false); }
+      if(a === "cp"){ const c = d.cos[+b.dataset.i]; if(c) FL.showDoc(`<div class="fm">${CDOC.CSS}${CDOC[b.dataset.w](SITE, d, c, wk).replace('class="pb pgfill"', 'class="pgfill"')}</div>`, false); }
       else if(a === "call") FL.showDoc(`<div class="fm">${CDOC.all(SITE, d, wk)}</div>`, false);
     });
     bindRoster();
