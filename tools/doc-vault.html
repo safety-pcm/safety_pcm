@@ -11,6 +11,7 @@
 <script>window.TOOL_KEY = "dv";</script>
 <script src="../auth.js"></script>
 <script src="field-lib.js"></script>
+<script src="drive-lib.js"></script>
 </head>
 <body>
 <script>
@@ -18,7 +19,8 @@
    현장 서류 보관함 (도구 키: dv)
    - 스캔·사진·PDF 서류를 현장·파일철 번호별로 보관합니다.
    - 목록용 정보는 dv_files, 파일 본문(base64)은 dv_blobs(같은 문서 번호)에 나누어 저장합니다.
-     Firestore 문서 1개 한도(1MiB) 때문에 사진은 자동 압축하고, PDF 는 약 700KB 이하만 올릴 수 있습니다.
+     (2026-12 이후) 새로 올리는 파일은 구글 드라이브에 저장하고(drive-lib.js), dv_files 에는 driveId·driveLink 만 둡니다.
+     이전에 올린 파일은 dv_blobs 본문으로 계속 열립니다.
    ========================================================================= */
 const CAB = [
   ["5-2","선임·조직", ["5-2-1 방침 및 목표 사진","5-2-2 현장 안전관리조직도","5-2-3 안전보건총괄책임자 지정서","5-2-4 안전보건관리책임자 선임서","5-2-5 안전관리자·보건관리자 선임서","5-2-6 관리감독자 지정서","5-2-7 업무분장표","5-2-8 안전보건조정자 선임(지정)서"]],
@@ -57,7 +59,7 @@ FL.start({
       <input id="fCam" type="file" accept="image/*" capture="environment" hidden><input id="fFile" type="file" accept="image/*,application/pdf" multiple hidden>
       <div id="nPicked" class="hint">선택한 파일이 없습니다.</div>
       <button class="primary" id="nSave" type="button">보관함에 저장</button>
-      <div class="hint">사진은 자동으로 줄여 저장합니다. PDF는 약 700KB 이하만 올릴 수 있으며, 더 크면 파일 크기를 줄이거나 사진으로 찍어 올려 주세요.</div></div>`;
+      <div class="hint">파일은 구글 드라이브(안전관리 툴박스 / 현장 / 파일철 번호 폴더)에 원본 그대로 저장되고, 이 보관함에는 목록과 보기 링크만 남습니다. 처음 저장할 때 구글 로그인 창이 뜨며, 용량 제한은 없습니다. 파일은 로그인한 구글 계정의 드라이브에 쌓이므로 같은 계정으로 올려 주세요.</div></div>`;
     $("v-l").innerHTML = `<div class="card"><h2>보관함</h2>
       <div class="row3"><div><label class="first">현장</label><select id="lSite"></select></div>
       <div><label class="first">파일철</label><select id="lCab"><option value="">전체</option>${CAB.map(c => `<option value="${c[0]}">${esc(c[0] + " " + c[1])}</option>`).join("")}</select></div>
@@ -92,11 +94,11 @@ FL.start({
       if(!site){ alert("현장을 선택해 주세요."); return; } if(!picked.length){ alert("올릴 파일을 선택해 주세요."); return; }
       busy = true; $("nSave").disabled = true; let ok = 0;
       try{
+        await FL.drive.ensureToken();
         for(const f of picked){
           $("nSave").textContent = `저장 중… (${ok + 1}/${picked.length})`;
-          const d = await toData(f), ref = db.collection("dv_files").doc();
-          await db.collection("dv_blobs").doc(ref.id).set({ data: d.data });
-          await ref.set({ site, cab: $("nCab").value, docType: $("nDoc").value, title: $("nTitle").value.trim(), date: $("nDate").value, note: $("nNote").value.trim(), fileName: d.name, mime: d.type, bytes: d.data.length, createdAt: FL.iso(), createdByName: ctx.name });
+          const d = await FL.drive.upload(f, { site, cab: $("nCab").value }), ref = db.collection("dv_files").doc();
+          await ref.set({ site, cab: $("nCab").value, docType: $("nDoc").value, title: $("nTitle").value.trim(), date: $("nDate").value, note: $("nNote").value.trim(), fileName: d.name, mime: d.mime, size: d.bytes, driveId: d.id, driveLink: d.link, createdAt: FL.iso(), createdByName: ctx.name });
           ok++;
         }
         picked = []; showPicked(); $("nTitle").value = ""; $("nNote").value = ""; FL.banner(""); alert(`${ok}개 파일을 저장했습니다.`); load();
@@ -112,12 +114,13 @@ FL.start({
       const site = $("lSite").value, cab = $("lCab").value, q = $("lQ").value.trim().toLowerCase();
       const rows = LIST.filter(x => (!site || x.site === site) && (!cab || x.cab === cab) && (!q || [x.title, x.note, x.docType, x.fileName].join(" ").toLowerCase().includes(q)));
       $("lBody").innerHTML = rows.length ? rows.map(x => `<div style="border:1px solid var(--line);padding:10px;margin-top:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" data-id="${esc(x.id)}">
-        <div style="flex:1;min-width:200px"><b>${esc(x.docType)}</b>${x.title ? " · " + esc(x.title) : ""}<div style="font-size:12px;color:var(--ink-soft)">${esc(x.site)} · ${esc(cabName(x.cab))} · ${esc(x.date || "")} · ${esc(x.mime === "application/pdf" ? "PDF" : "사진")} · ${Math.round((x.bytes || 0) * 0.75 / 1024)}KB${x.createdByName ? " · " + esc(x.createdByName) : ""}</div>${x.note ? `<div style="font-size:12px">${esc(x.note)}</div>` : ""}</div>
+        <div style="flex:1;min-width:200px"><b>${esc(x.docType)}</b>${x.title ? " · " + esc(x.title) : ""}<div style="font-size:12px;color:var(--ink-soft)">${esc(x.site)} · ${esc(cabName(x.cab))} · ${esc(x.date || "")} · ${esc(x.mime === "application/pdf" ? "PDF" : "사진")} · ${x.driveLink ? Math.round((x.size || 0) / 1024) : Math.round((x.bytes || 0) * 0.75 / 1024)}KB${x.driveLink ? " · 드라이브" : ""}${x.createdByName ? " · " + esc(x.createdByName) : ""}</div>${x.note ? `<div style="font-size:12px">${esc(x.note)}</div>` : ""}</div>
         <button class="sbtn" type="button" data-act="view">보기</button>${ctx.canDelete() ? `<button class="sbtn" type="button" data-act="del">삭제</button>` : ""}</div>`).join("") : `<div class="empty">보관된 서류가 없습니다.</div>`;
     }
     let curUrl = "";
     async function openFile(id){
       const x = LIST.find(a => a.id === id); if(!x) return;
+      if(x.driveLink){ window.open(x.driveLink, "_blank"); return; }
       try{
         const s = await db.collection("dv_blobs").doc(id).get(); if(!s.exists){ alert("파일 본문을 찾지 못했습니다."); return; }
         const data = s.data().data, bin = atob(data.split(",")[1]), arr = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
@@ -131,8 +134,8 @@ FL.start({
     $("v-l").addEventListener("click", async e => {
       const b = e.target.closest("[data-act]"); if(!b) return; const id = b.closest("[data-id]").dataset.id;
       if(b.dataset.act === "view") openFile(id);
-      else if(b.dataset.act === "del"){ if(!ctx.canDelete() || !confirm("이 서류를 삭제할까요? 되돌릴 수 없습니다.")) return;
-        try{ await db.collection("dv_blobs").doc(id).delete(); await db.collection("dv_files").doc(id).delete(); LIST = LIST.filter(a => a.id !== id); renderList(); }catch(err){ FL.onErr(err); } }
+      else if(b.dataset.act === "del"){ const dx = LIST.find(a => a.id === id); if(!ctx.canDelete() || !confirm(dx && dx.driveLink ? "목록에서 삭제할까요? (구글 드라이브의 파일은 그대로 남습니다. 드라이브에서 직접 지워 주세요.)" : "이 서류를 삭제할까요? 되돌릴 수 없습니다.")) return;
+        try{ if(!(dx && dx.driveLink)) await db.collection("dv_blobs").doc(id).delete(); await db.collection("dv_files").doc(id).delete(); LIST = LIST.filter(a => a.id !== id); renderList(); }catch(err){ FL.onErr(err); } }
     });
     ["lSite", "lCab"].forEach(i => $(i).onchange = renderList); $("lQ").oninput = renderList;
     FL.onSites(() => { FL.fillSite($("nSite")); FL.fillSite($("lSite"), true); renderList(); });

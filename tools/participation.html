@@ -11,6 +11,7 @@
 <script>window.TOOL_KEY = "pc";</script>
 <script src="../auth.js"></script>
 <script src="field-lib.js"></script>
+<script src="drive-lib.js"></script>
 </head>
 <body>
 <script>
@@ -79,7 +80,8 @@ FL.start({
       }
       throw new Error(f.name + ": 사진을 충분히 줄이지 못했습니다.");
     }
-    async function openFile(fileId, mime, pending){
+    async function openFile(fileId, mime, pending, link){
+      if(!pending && link){ window.open(link, "_blank"); return; }
       try{
         let url;
         if(pending) url = URL.createObjectURL(pending);
@@ -115,7 +117,7 @@ FL.start({
         if(e.target.id !== "mFile_" + t) return;
         [...e.target.files].forEach(f => {
           if(!/^image\//.test(f.type) && f.type !== "application/pdf"){ alert(f.name + ": 사진 또는 PDF만 올릴 수 있습니다."); return; }
-          const id = uid(); mf[id] = f; M[t].files.push({ id, fileId: "", fileName: f.name, mime: f.type });
+          const id = uid(); mf[id] = f; M[t].files.push({ id, fileId: "", fileName: f.name, mime: f.type, driveLink: "" });
         });
         e.target.value = ""; formMeet(t);
       });
@@ -125,8 +127,8 @@ FL.start({
         else if(a === "reset"){ M[t] = blankM(); mEdit[t] = null; formMeet(t); }
         else if(a === "pick") $("mFile_" + t).click();
         else if(a === "fdel"){ const x = M[t].files[i]; if(x) delete mf[x.id]; M[t].files.splice(i, 1); formMeet(t); }
-        else if(a === "fview"){ const x = M[t].files[i]; if(x) openFile(x.fileId, x.mime, mf[x.id]); }
-        else if(a === "view"){ openFile(b.dataset.f, b.dataset.m); }
+        else if(a === "fview"){ const x = M[t].files[i]; if(x) openFile(x.fileId, x.mime, mf[x.id], x.driveLink); }
+        else if(a === "view"){ openFile(b.dataset.f, b.dataset.m, null, b.dataset.l); }
         else if(a === "edit"){ const r = meets.find(x => x.id === b.dataset.id); if(!r) return; SEL[t] = r.site; M[t] = { date: r.date, kind: r.kind || "정기", count: r.count == null ? "" : String(r.count), agenda: r.agenda || "", files: FL.clone(r.files || []) }; mEdit[t] = r.id; fillSite(t); updMeet(t); formMeet(t); $("mF_" + t).scrollIntoView(); }
         else if(a === "del"){ if(!confirm("이 회의 기록을 삭제할까요? (올린 회의록 파일은 서류 보관함에 남습니다.)")) return; try{ await db.collection(MC).doc(b.dataset.id).delete(); }catch(err){ FL.onErr(err); alert("삭제하지 못했습니다."); } }
         else if(a === "print"){ if(SEL[t]) FL.showDoc(meetDoc(t, SEL[t]), false); }
@@ -155,7 +157,7 @@ FL.start({
         <div class="btns"><button class="sbtn" type="button" data-a="print">회의 이력 출력</button></div></div>`;
       const rows = s.list.map(r => `<div class="rec" style="padding:8px 0"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b>${esc(r.date)}</b> <span class="tag ${r.kind === "임시" ? "warn" : "good"}">${esc(r.kind || "정기")}</span> <span style="font-size:12.5px;color:var(--ink-soft)">참석 ${esc(r.count === "" || r.count == null ? "-" : r.count)}명</span></div>
         ${r.agenda ? `<div style="white-space:pre-wrap;margin:4px 0;font-size:13.5px">${esc(r.agenda)}</div>` : ""}
-        <div class="btns" style="margin-top:4px">${(r.files || []).map(f => `<button class="sbtn" type="button" data-a="view" data-f="${esc(f.fileId)}" data-m="${esc(f.mime || "")}">회의록 ${esc(f.fileName || "보기")}</button>`).join("") || `<span class="tag warn">회의록 미첨부</span>`}
+        <div class="btns" style="margin-top:4px">${(r.files || []).map(f => `<button class="sbtn" type="button" data-a="view" data-f="${esc(f.fileId)}" data-m="${esc(f.mime || "")}" data-l="${esc(f.driveLink || "")}">회의록 ${esc(f.fileName || "보기")}</button>`).join("") || `<span class="tag warn">회의록 미첨부</span>`}
         ${ro ? "" : `<button class="sbtn" type="button" data-a="edit" data-id="${esc(r.id)}">수정</button>`}${ctx.canDelete() ? `<button class="sbtn danger" type="button" data-a="del" data-id="${esc(r.id)}">삭제</button>` : ""}</div></div>`).join("");
       $("mL_" + t).innerHTML = `<div class="card"><h2>회의 이력 (${s.list.length}건)</h2>${rows || `<div class="empty">등록된 회의가 없습니다.</div>`}</div>`;
     }
@@ -168,7 +170,7 @@ FL.start({
         <label>회의록 파일 (사진·PDF)</label>
         <div class="btns">${m.files.map((x, i) => `<span style="display:inline-flex;gap:4px;align-items:center"><span class="tag ${mf[x.id] ? "warn" : "good"}">${esc(x.fileName)}${mf[x.id] ? " (저장 전)" : ""}</span><button class="sbtn" type="button" data-a="fview" data-i="${i}">보기</button><button class="sbtn danger" type="button" data-a="fdel" data-i="${i}">빼기</button></span>`).join("")}
         <button class="sbtn" type="button" data-a="pick">+ 회의록 파일 첨부</button></div>
-        <div class="hint">저장하면 파일은 서류 보관함 5-3 아래에 올라가고, 이 회의와 연결됩니다.</div>
+        <div class="hint">저장하면 파일은 구글 드라이브(안전관리 툴박스/현장/5-3)에 올라가고, 서류 보관함 5-3과 이 회의에 연결됩니다. 처음 저장할 때 구글 로그인 창이 뜹니다.</div>
         <button class="primary" type="button" data-a="save">${mEdit[t] ? "수정 저장" : "회의 기록 저장"}</button>
         ${mEdit[t] ? `<div class="btns"><button class="sbtn" type="button" data-a="reset">수정 취소</button></div>` : ""}</div>`;
     }
@@ -177,12 +179,12 @@ FL.start({
       if(!site){ alert("현장을 선택해 주세요."); return; } if(!m.date){ alert("개최일을 입력해 주세요."); return; }
       mBusy[t] = true; const btn = $("mF_" + t).querySelector('[data-a="save"]'); btn.disabled = true; btn.textContent = "저장 중…";
       try{
+        if(m.files.some(x => mf[x.id])) await FL.drive.ensureToken();
         for(const x of m.files){ const f = mf[x.id]; if(!f) continue;
-          const d = await toData(f), ref = db.collection("dv_files").doc();
-          await db.collection("dv_blobs").doc(ref.id).set({ data: d.data });
-          await ref.set({ site, cab: "5-3", docType: TY[t].doc, title: `[${TY[t].name}] ${m.date} ${m.kind}회의`, date: m.date, note: "근로자 협의·참여 화면에서 등록", fileName: d.name, mime: d.type, bytes: d.data.length, createdAt: FL.iso(), createdByName: ctx.name });
-          x.fileId = ref.id; x.fileName = d.name; x.mime = d.type; delete mf[x.id]; }
-        const data = { site, type: t, date: m.date, kind: m.kind, count: m.count === "" ? "" : +m.count, agenda: m.agenda.trim(), files: m.files.map(({ fileId, fileName, mime }) => ({ fileId, fileName, mime })), updatedAt: FL.iso(), updatedByName: ctx.name };
+          const d = await FL.drive.upload(f, { site, cab: "5-3" }), ref = db.collection("dv_files").doc();
+          await ref.set({ site, cab: "5-3", docType: TY[t].doc, title: `[${TY[t].name}] ${m.date} ${m.kind}회의`, date: m.date, note: "근로자 협의·참여 화면에서 등록", fileName: d.name, mime: d.mime, size: d.bytes, driveId: d.id, driveLink: d.link, createdAt: FL.iso(), createdByName: ctx.name });
+          x.fileId = ref.id; x.fileName = d.name; x.mime = d.mime; x.driveLink = d.link; delete mf[x.id]; }
+        const data = { site, type: t, date: m.date, kind: m.kind, count: m.count === "" ? "" : +m.count, agenda: m.agenda.trim(), files: m.files.map(({ fileId, fileName, mime, driveLink }) => ({ fileId, fileName, mime, driveLink: driveLink || "" })), updatedAt: FL.iso(), updatedByName: ctx.name };
         if(mEdit[t]) await db.collection(MC).doc(mEdit[t]).set(data, { merge: true });
         else { data.createdAt = FL.iso(); data.createdByName = ctx.name; await db.collection(MC).add(data); }
         M[t] = blankM(); mEdit[t] = null; FL.banner("");
