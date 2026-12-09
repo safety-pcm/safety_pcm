@@ -448,7 +448,8 @@ async function initStore(){
     if(!lv)return;                         // 권한 없음 안내도 auth.js 화면이 담당
     S.level=lv;
     if(!me.name&&(prof.name||user.displayName)){me.name=prof.name||user.displayName;}
-    const fs=SA.db, MAP={sites:'ra_sites',cycles:'ra_cycles',config:'ra_config'};
+    if(!me.role){me.role='안전관리자';LS.set('ra-me',me);}
+    const fs=SA.db, MAP={sites:'ra_sites',cycles:'ra_cycles',config:'ra_config'};S.raw=fs;
     const mp=p=>{const a=p.split('/');if(MAP[a[0]])a[0]=MAP[a[0]];return a.join('/');};
     db={collection:n=>fs.collection(mp(n)),doc:p=>fs.doc(mp(p))};
   }
@@ -458,10 +459,118 @@ async function initStore(){
   }
   S.db=db;S.mode=S.level==='read'?'revoked':'shared';
   const onErr=e=>{if(e&&(e.code==='revoked'||e.code==='permission-denied')){S.mode='revoked';render();}else if(e&&e.code==='unavailable'){toast('연결이 끊겼습니다. 페이지를 새로고침하면 다시 연결됩니다.');}};
-  db.collection('sites').onSnapshot(s=>{const o={};s.docs.forEach(d=>{o[d.id]=d.data();});S.sites=o;render();},onErr);
+  db.collection('sites').onSnapshot(s=>{const o={};s.docs.forEach(d=>{o[d.id]=d.data();});S.sites=o;S.sitesLoaded=true;pickSiteFromUrl();render();syncToolbox();},onErr);
+  S.raw.collection('siteRegistry').orderBy('order').onSnapshot(s=>{TB.reg=s.docs.map(d=>d.data().name).filter(Boolean);syncToolbox();},()=>{});
+  S.raw.collection('pc_meetings').doc('_config').onSnapshot(d=>{TB.org=d.exists?(d.data().orgchart||{}):{};syncToolbox();},()=>{});
   db.collection('cycles').limit(1000).onSnapshot(s=>{const o={};s.docs.forEach(d=>{o[d.id]=d.data();});S.cycles=o;render();},onErr);
   db.doc('config/main').onSnapshot(d=>{S.config=d.exists?d.data():null;render();},onErr);
   readyResolve();render();
+}
+
+/* ---- 툴박스 연동: 본사 현장 등록 + 현장 조직도(협력업체·관리감독자)를 이 도구의 현장·협력업체로 자동 반영 (추가만 하고 지우지 않음) ---- */
+const TB={reg:[],org:{}};let tbBusy=false,tbAgain=false;
+const tbKey=n=>String(n||'').replace(/[\/\s.#$\[\]]+/g,'_');
+function pickSiteFromUrl(){
+  if(S.urlDone)return;const q=new URLSearchParams(location.search).get('site');
+  if(!q){S.urlDone=true;return;}
+  const id=Object.keys(S.sites).find(i=>S.sites[i].name===q);if(id){ui.siteId=id;saveUi();S.urlDone=true;}
+}
+async function syncToolbox(){
+  if(S.mode!=='shared'||S.level==='read'||!S.sitesLoaded||!TB.reg.length)return;
+  if(tbBusy){tbAgain=true;return;}tbBusy=true;
+  try{
+    for(const nm of TB.reg){
+      const oc=TB.org[tbKey(nm)]||{};const cos=(oc.cos||[]).filter(c=>c.name&&!(c.aEnd&&c.aEnd<=today()));
+      const own=(oc.own||[]).filter(m=>m.name);
+      const ex=Object.keys(S.sites).find(i=>S.sites[i].name===nm);
+      const site=ex?S.sites[ex]:{createdAt:nowStr(),createdBy:'툴박스 연동',partners:[],supervisors:[]};
+      const partners=(site.partners||[]).map(x=>Object.assign({},x)),sups=(site.supervisors||[]).map(x=>Object.assign({},x));let ch=!ex;
+      cos.forEach(c=>{const p=partners.find(x=>x.name===c.name);if(!p){partners.push({id:'p'+uid(),name:c.name,manager:c.mgrName||''});ch=true;}else if(!p.manager&&c.mgrName){p.manager=c.mgrName;ch=true;}});
+      own.filter(m=>m.role==='관리감독자').forEach(m=>{
+        const ids=(m.cos||[]).map(cid2=>{const c=(oc.cos||[]).find(x=>x.id===cid2);const p=c&&partners.find(x=>x.name===c.name);return p&&p.id;}).filter(Boolean);
+        let sp=sups.find(x=>x.name===m.name);
+        if(!sp){sups.push({id:'u'+uid(),name:m.name,role:m.title||'관리감독자',partnerIds:ids});ch=true;}
+        else{const add=ids.filter(i=>(sp.partnerIds||[]).indexOf(i)<0);if(add.length){sp.partnerIds=(sp.partnerIds||[]).concat(add);ch=true;}}
+      });
+      const pick=r=>{const m=own.find(x=>x.role===r||String(x.role||'').indexOf(r)===0);return m?m.name:'';};
+      const patch={name:nm,partners,supervisors:sups};
+      const mg=pick('현장소장'),sf=pick('안전관리자');
+      if(!site.manager&&mg){patch.manager=mg;ch=true;}if(!site.safety&&sf){patch.safety=sf;ch=true;}
+      if(ch)await write('sites',ex||('sr_'+tbKey(nm)),Object.assign({},site,patch),false);
+    }
+  }catch(e){}
+  tbBusy=false;if(tbAgain){tbAgain=false;syncToolbox();}
+}
+/* ---- 협력업체가 제출한 위험성평가표(사진·PDF)를 AI가 읽어 위험요인으로 입력 (Gemini · lg_config/main.geminiKey 공용) ---- */
+const b64f=f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=()=>rej(new Error('파일을 읽지 못했습니다.'));r.readAsDataURL(f);});
+async function aiReadHazards(files){
+  let cfg0={};try{const g=await S.raw.collection('lg_config').doc('main').get();cfg0=g.exists?g.data():{};}catch(e){}
+  let key=cfg0.geminiKey;if(!key){try{key=localStorage.getItem('toolbox_gemini_key')||'';}catch(e){}}
+  if(!key)throw new Error('Gemini 키를 찾지 못했습니다. 현장 조직도 화면의 AI 키 설정에서 먼저 입력해 주세요.');
+  const parts=[{text:`건설현장 협력업체가 제출한 위험성평가표(사진 또는 PDF)입니다. 표의 위험요인을 빠짐없이 읽어 JSON 한 개만 출력하세요. 불확실하면 빈 문자열.
+{"risks":[{"trade":"공종","task":"세부 작업(공정)","type":"재해 형태(추락, 낙하, 협착, 감전 등 표에 적힌 대로)","hazard":"유해·위험요인","current":"현재 안전조치","grade":"위험성 등급 상/중/하 중 하나(높음·보통·낮음, 점수는 상/중/하로 환산)","measure":"위험성 감소대책","after":"개선 후 위험성 등급 상/중/하(없으면 빈 문자열)"}]}
+표에 있는 순서를 유지하고, 표의 행 하나를 위험요인 하나로 보세요.`}];
+  for(const f of files)parts.push({inline_data:{mime_type:f.type||'image/jpeg',data:await b64f(f)}});
+  const body=JSON.stringify({contents:[{role:'user',parts}],generationConfig:{temperature:0,responseMimeType:'application/json'}});
+  let r=null,err='';
+  for(const m of (cfg0.model?[cfg0.model]:['gemini-2.5-flash','gemini-2.0-flash'])){
+    for(let t=0;t<3;t++){
+      r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body});
+      if(r.ok)break;const j=await r.json().catch(()=>({}));err=(j.error&&j.error.message)||('AI 호출 실패('+r.status+')');
+      if([500,502,503,504].indexOf(r.status)<0)break;await new Promise(z=>setTimeout(z,(t+1)*3000));
+    }
+    if(r.ok)break;
+  }
+  if(!r.ok)throw new Error(err);
+  const j=await r.json(),txt=((((j.candidates||[])[0]||{}).content||{}).parts||[]).map(x=>x.text||'').join(''),m=/\{[\s\S]*\}/.exec(txt);
+  if(!m)throw new Error('읽은 결과를 해석하지 못했습니다.');
+  return (JSON.parse(m[0]).risks||[]).filter(x=>x&&x.hazard);
+}
+function aiImportForm(){
+  const site=S.sites[ui.siteId]||{};const names=(site.partners||[]).map(p=>p.name).filter(Boolean);
+  openForm({title:'위험성평가표 사진·PDF로 입력 (AI)',submit:'AI로 읽기',
+    intro:'협력업체가 낸 위험성평가표를 찍은 사진이나 PDF를 올리면 위험요인·등급·감소대책을 읽어 평가표에 추가합니다. 추가된 내용은 위험성평가표 화면에서 꼭 확인·수정하세요.',
+    fields:[{k:'partner',label:'협력업체',type:'select',req:1,options:[['','선택']].concat(names.map(n=>[n,n]))},
+      {type:'note',html:'<input id="aiF" data-own="1" type="file" accept="image/*,application/pdf" multiple style="width:100%"><small>여러 장이면 한 번에 선택하세요. (PDF·사진)</small>'}],
+    onSave:async v=>{
+      const fl=Array.from(($('#aiF')||{}).files||[]);if(!fl.length){toast('파일을 선택하세요.');return false;}
+      toast('AI가 읽는 중입니다… (10~30초)');
+      let rows;try{rows=await aiReadHazards(fl);}catch(e){toast('읽지 못했습니다: '+(e.message||e));return false;}
+      if(!rows.length){toast('위험요인을 찾지 못했습니다.');return false;}
+      const c=cur();const G=g=>(g==='상'||g==='중'||g==='하')?g:'';
+      const add=rows.map(x=>({id:uid(),partner:v.partner,trade:String(x.trade||''),task:String(x.task||''),type:mapType(x.type),hazard:String(x.hazard||''),current:String(x.current||''),grade1:G(x.grade),grade2:G(x.after),measure:String(x.measure||''),owner:site.staff||'',focus:'auto',source:'AI 입력',createdAt:nowStr(),createdBy:me.name,updatedAt:nowStr(),updatedBy:me.name}));
+      const patch={hazards:c.hazards.concat(add)};
+      if(c.steps.approve)patch.changes=c.changes.concat({at:nowStr(),by:me.name,role:me.role,text:`AI 입력 ${add.length}건 (${v.partner})`});
+      const ok=await patchCycle(patch);if(ok)toast(`${add.length}건을 추가했습니다 (상 ${add.filter(h=>h.grade1==='상').length} · 중 ${add.filter(h=>h.grade1==='중').length}). 내용을 확인하세요.`);return ok;
+    }});
+}
+/* ---- 점검표로 보내기: 상·중 위험요인 → 협력업체별 중점관리 위험요인 점검표(rk_checks, 2주) 자동 생성 → 매일 점검·TBM 일지 연동 ---- */
+function rkGroups(){
+  const c=cur();const g={};
+  c.hazards.filter(h=>h.hazard&&(h.grade1==='상'||h.grade1==='중')).slice().sort((a,b)=>(GRADE_RANK[b.grade1]||0)-(GRADE_RANK[a.grade1]||0)).forEach(h=>{const k=h.partner||'';(g[k]=g[k]||[]).push(h);});
+  return g;
+}
+function sendRkForm(){
+  if(!guard())return;const site=S.sites[ui.siteId]||{};const g=rkGroups();const keys=Object.keys(g);
+  if(!S.raw){toast('서버에 연결된 상태에서만 보낼 수 있습니다.');return;}
+  if(!keys.length){toast('상·중 등급 위험요인이 없습니다. 위험성 판정(상/중/하)을 먼저 입력하세요.');return;}
+  const from=today(),to=addDays(from,13);
+  confirmForm('중점관리 점검표로 보내기',`<b>${esc(site.name)}</b> 협력업체별로 상·중 등급 위험요인을 <b>${from} ~ ${to} (2주)</b> 점검표로 보냅니다.<br>${keys.map(k=>`· ${esc(k||'(협력업체 미지정)')} — 상 ${g[k].filter(h=>h.grade1==='상').length} · 중 ${g[k].filter(h=>h.grade1==='중').length}`).join('<br>')}<br><br>보낸 뒤에는 <b>중점관리 위험요인 점검 → 오늘 점검</b>에서 매일 ○/×로 확인하고, TBM 일지에서 그대로 불러올 수 있습니다. 같은 날 다시 보내면 위험요인만 갱신되고 확인 기록은 유지됩니다.`,'보내기',async()=>{
+    try{
+      for(const k of keys){
+        if(!k)continue;const id='ra_'+tbKey(site.name)+'_'+tbKey(k)+'_'+from;const ref=S.raw.collection('rk_checks').doc(id);
+        const risks=g[k].map(h=>({grade:h.grade1,hazard:h.hazard,measure:h.measure||'',place:h.task||h.trade||''}));
+        const ex=await ref.get();
+        if(ex.exists){await ref.set({risks,updatedAt:nowStr(),updatedByName:me.name},{merge:true});}
+        else{
+          const p=(site.partners||[]).find(x=>x.name===k)||{};const sup=supervisorNamesFor(site,k).split(',')[0].trim();
+          await ref.set({site:site.name,company:k,round:`${ui.month.slice(5)}월 (${from.slice(5)}~)`,from,to,risks,co:{name:p.manager||'',days:{}},sup:{name:sup,days:{}},sf:{name:site.safety||'',days:{}},photoCount:0,source:'수시 위험성평가',createdAt:nowStr(),createdByName:me.name,updatedAt:nowStr(),updatedByName:me.name});
+        }
+      }
+      if(g['']&&keys.length===1){toast('협력업체가 지정된 위험요인이 없습니다. 위험요인마다 협력업체를 지정하세요.');return false;}
+      toast(`${keys.filter(Boolean).length}개 업체 점검표로 보냈습니다. 점검 → 오늘 점검에서 확인하세요.`);return true;
+    }catch(e){toast('보내지 못했습니다. 권한·연결을 확인하세요.');return false;}
+  });
 }
 
 let DL=null;
@@ -506,7 +615,7 @@ function openForm(o){
     const pv=form.querySelector(`#f_${k}_pv`);if(!pv)return;
     pv.innerHTML=fileVals[k].map((p,i)=>`<span class="ph"><img src="${p.data}" alt="${esc(p.name||'사진')}"><button type="button" data-rmphoto="${k}" data-i="${i}" aria-label="사진 삭제">×</button></span>`).join('');
   };
-  form.querySelectorAll('input[type=file]').forEach(fi=>{
+  form.querySelectorAll('input[type=file]:not([data-own])').forEach(fi=>{
     const k=fi.id.replace(/^f_/,'');
     renderFilePv(k);
     fi.addEventListener('change',async()=>{
@@ -744,7 +853,7 @@ function viewRegister(){
   const editable=me.role&&me.role!=='근로자';
   const sub=c.steps.approve?'승인된 위험성평가등록부입니다. 추가·변경하면 등록부 변경 기록에 남습니다.':'협력업체소장 작성, 공사담당 1차 검토, 공사팀장 2차 검토, 안전관리자 위험도 입력, 현장소장 승인 순으로 진행합니다.';
   return `<div class="vh"><div><h1>위험성평가표</h1><p class="sub">${esc(site.name)} ${monthLabel(ui.month)}. ${sub}</p></div>
-    <div class="acts">${editable?'<button class="btn primary" data-act="addHazard">위험요인 추가</button><button class="btn" data-act="libraryPicker">라이브러리에서 가져오기</button><button class="btn" data-act="managePartners">협력업체 관리</button><button class="btn" data-act="manageSupervisors">관리감독자 매칭</button>':''}<button class="btn" data-act="exportHazards">CSV 내려받기</button><button class="btn" data-act="docHazards">평가표 문서 저장</button></div></div>
+    <div class="acts">${editable?'<button class="btn primary" data-act="addHazard">위험요인 추가</button><button class="btn" data-act="aiImport">평가표 사진·PDF 입력(AI)</button><button class="btn" data-act="sendRk">점검표로 보내기</button><button class="btn" data-act="libraryPicker">라이브러리에서 가져오기</button><button class="btn" data-act="managePartners">협력업체 관리</button><button class="btn" data-act="manageSupervisors">관리감독자 매칭</button>':''}<button class="btn" data-act="exportHazards">CSV 내려받기</button><button class="btn" data-act="docHazards">평가표 문서 저장</button></div></div>
   ${orgChartCard(site)}
   ${partnerStatusCard(site,c)}
   ${approvalTrail(c)}
@@ -1030,6 +1139,8 @@ const hzRow=h=>[h.partner,h.trade,h.task,h.hazard,h.type,h.current,h.grade1||'',
 
 /* ---------- actions ---------- */
 const ACT={
+  aiImport:()=>{if(!guard())return;if(!S.raw){toast('서버 연결 후 사용할 수 있습니다.');return;}aiImportForm();},
+  sendRk:()=>sendRkForm(),
   tab:d=>{ui.tab=d.tab;saveUi();closeModal();render();window.scrollTo(0,0);},
   month:d=>{ui.month=shiftMonth(ui.month,+d.d);saveUi();render();},
   me:()=>openMe(false),
