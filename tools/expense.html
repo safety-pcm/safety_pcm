@@ -701,6 +701,24 @@ $("bdTbl").addEventListener("change", async e => {
   try{ await db.collection("ex_config").doc("budget" + y).set({ items:items, updatedAt:iso(), updatedBy:S.user.uid }, { merge:true }); }catch(err){ onErr(err); }
 });
 
+const smCss = pre => [
+  `${pre}.sm{border-collapse:collapse;table-layout:fixed;width:100%;margin:0}`,
+  `${pre}.sm td{border:1px solid #000;padding:0 1mm;height:6.8mm;font:10pt/1.25 "Malgun Gothic","맑은 고딕",sans-serif;text-align:center;vertical-align:middle;overflow:hidden;color:#000;background:none}`,
+  `${pre}.sm tr.h td{background:#d9d9d9;border-top:2px solid #000;height:6.1mm}`,
+  `${pre}.sm tr.g td{background:#d9d9d9;height:6.1mm}`,
+  `${pre}.sm tr.y td{background:#ff0;height:6.1mm;border-bottom:2px solid #000}`,
+  `${pre}.sm td:first-child{border-left:2px solid #000}`,
+  `${pre}.sm td:last-child{border-right:2px solid #000}`,
+  `${pre}.sm td.r{text-align:right;padding-right:1.5mm}`,
+  `${pre}.sm td.l{text-align:left}`,
+  `${pre}.sm td.s9{font-size:9pt}`,
+  `${pre}h3.smt{text-align:center;font-weight:400;font-size:18pt;margin:0 0 3mm}`,
+  `${pre}.sf{font:10pt/1.6 "Malgun Gothic","맑은 고딕",sans-serif;color:#000}`,
+  `${pre}.sf table{border-collapse:collapse;width:auto}`,
+  `${pre}.sf td{border:0;padding:0 2mm;font:10pt/1.7 "Malgun Gothic","맑은 고딕",sans-serif}`
+].join("\n");
+{ const sty = document.createElement("style"); sty.textContent = smCss("#stmt "); document.head.appendChild(sty); }
+
 /* ---------- 개인카드 명세서 ---------- */
 function renderSt(){
   const y = Number($("stYear").value) || S.year, m = Number($("stMonth").value), pn = $("stPerson").value;
@@ -708,31 +726,37 @@ function renderSt(){
   const list = S.txns.filter(t => t.person === pn && yearOf(t) === y && monthOf(t) === m).sort(txCmp);
   const secs = { 1:[], 2:[], 3:[] }; list.forEach(t => secs[secOf(t)].push(t));
   const sums = [1,2,3].map(k => secs[k].reduce((s, t) => s + (Number(t.amount) || 0), 0));
-  const dd = d => d ? d.slice(2).replace(/-/g, ".") : "";
-  const rowGen = (t, i) => [i, dd(t.date), esc(t.merchant || ""), esc(t.bizNo || ""), `<div style="text-align:right">${won(t.amount)}</div>`, esc(t.desc)];
-  const fuel = (t, i) => [i, dd(t.date), esc(t.from || ""), esc(t.to || ""), t.km ? esc(t.km) : "", `<div style="text-align:right">${won(t.amount)}</div>`];
-  const tbl = (cols, rows, subHtml) => `<table style="margin-bottom:8px"><tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr>${rows || `<tr><td colspan="${cols.length}" style="text-align:center">내역 없음</td></tr>`}${subHtml}</table>`;
-  const r1 = secs[1].map((t, i) => `<tr>${fuel(t, i + 1).map(c => `<td>${c}</td>`).join("").replace(/<\/td>$/, mvBtns(t, secs[1][i - 1], secs[1][i + 1], "st") + "</td>")}</tr>`).join("");
-  const r2 = secs[2].map((t, i) => `<tr>${rowGen(t, i + 1).map(c => `<td>${c}</td>`).join("").replace(/<\/td>$/, mvBtns(t, secs[2][i - 1], secs[2][i + 1], "st") + "</td>")}</tr>`).join("");
-  const r3 = secs[3].map((t, i) => `<tr>${rowGen(t, i + 1).map(c => `<td>${c}</td>`).join("").replace(/<\/td>$/, mvBtns(t, secs[3][i - 1], secs[3][i + 1], "st") + "</td>")}</tr>`).join("");
-  const total = sums[0] + sums[1] + sums[2];
-  $("stmt").innerHTML = `<h3>개인카드사용명세서(${String(y).slice(2)}년 ${m}월분)</h3>
-    <div style="margin-bottom:6px"><b>부서(현장)명:</b> ${esc(p.dept || "")}</div>
-    ${tbl(["NO","사용일자","출발지","도착","주행(km)","지출금액"], r1, `<tr><td style="text-align:center">①</td><td style="text-align:center">소계</td><td colspan="3">유류비</td><td style="text-align:right"><b>${won(sums[0])}</b></td></tr>`)}
-    ${tbl(["NO","사용일자","거래처명","사업자번호","지출금액","지출내용"], r2, `<tr><td style="text-align:center">②</td><td style="text-align:center">소계</td><td colspan="2">통행료</td><td style="text-align:right"><b>${won(sums[1])}</b></td><td></td></tr>`)}
-    ${tbl(["NO","사용일자","거래처명","사업자번호","지출금액","지출내용"], r3, `<tr><td style="text-align:center">③</td><td style="text-align:center">소계</td><td colspan="2">기타경비</td><td style="text-align:right"><b>${won(sums[2])}</b></td><td></td></tr>`)}
-    <table style="margin-bottom:8px"><tr><td><b>합계 ①+②+③ =</b></td><td style="text-align:right"><b>${won(total)}</b> 원</td></tr></table>
-    <div>※ 작성 시 카드별로 구분하고, 사용일자별 순서로 작성 요망. (1인 1카드 사용 권장)</div>
-    <div>첨부: 카드영수증, 세금계산서 외</div>
-    <p style="text-align:center;margin:18px 0">상기 내용과 같이 ${y}년 ${m}월 개인카드를 사용(지출)하였음을 보고합니다.</p>
-    <p style="text-align:center;margin:10px 0">${y}. ${pad(new Date().getMonth() + 1)}. ${pad(new Date().getDate())}.</p>
-    <table class="nb" style="width:auto;margin-left:30%">
-      <tr><td><b>◈ 카드번호 :</b></td><td>${esc(p.card || "")}</td></tr>
-      <tr><td><b>◈ 보유자</b></td><td></td></tr>
-      <tr><td>부서(현장) :</td><td>${esc(p.dept || "")}</td></tr>
-      <tr><td>직 책 :</td><td>${esc(p.title || "")}</td></tr>
-      <tr><td>성 명 :</td><td>${esc(p.name)} (인)</td></tr>
-    </table>`;
+  const SMW = [3.1, 7.6, 12.8, 9.2, 8.0, 6.3, 7.5, 8.7, 5.6, 8.7, 15.4, 7.1];
+const SMH = ["NO", "사용일자", "거래처명", "사업자번호", "출발지", "경유(1)", "경유(2)", "도착", "주행(km)", "지출금액", "지출내용", "카드번호"];
+const SML = { 1:"유류비", 2:"통행료", 3:"기타경비" }, SMM = { 1:"①", 2:"②", 3:"③" };
+const dd = d => { const q = String(d || "").split("-").map(Number); return q.length === 3 ? String(q[0]).slice(2) + "/" + q[1] + "/" + q[2] : ""; };
+const td = (v, cls, span) => `<td${cls ? ` class="${cls}"` : ""}${span ? ` colspan="${span}"` : ""}>${v == null ? "" : v}</td>`;
+let body = "";
+[1, 2, 3].forEach(k => {
+  body += `<tr class="h">` + SMH.map((h, i) => k === 1 && i === 5 ? td(h, "", 2) : (k === 1 && i === 6 ? "" : td(h))).join("") + `</tr>`;
+  const arr = secs[k].length ? secs[k] : [null];
+  arr.forEach((t, i) => {
+    if(!t){ body += `<tr>${td("")}${td("")}${td("")}${td("")}${td("")}${k === 1 ? td("", "", 2) : td("") + td("")}${td("")}${td("")}${td("")}${td("")}${td("")}</tr>`; return; }
+    const mv = mvBtns(t, secs[k][i - 1], secs[k][i + 1], "st");
+    if(k === 1) body += `<tr>${td(i + 1)}${td(dd(t.date))}${td("")}${td("")}${td(esc(t.from || ""))}${td("", "", 2)}${td(esc(t.to || ""))}${td(t.km ? esc(t.km) : "")}${td(won(t.amount), "r")}${td("")}${td(mv)}</tr>`;
+    else body += `<tr>${td(i + 1)}${td(dd(t.date))}${td(esc(t.merchant || ""), "s9")}${td(esc(t.bizNo || ""))}${td("")}${td("")}${td("")}${td("")}${td("")}${td(won(t.amount), "r")}${td(esc(t.desc || ""), "s9 l")}${td(mv)}</tr>`;
+  });
+  body += `<tr class="g">${td(SMM[k])}${td("소계")}${td(SML[k])}${td("")}${td("")}${td("")}${td("")}${td("")}${td("")}${td(won(sums[k - 1]), "r")}${td("")}${td("")}</tr>`;
+});
+const total = sums[0] + sums[1] + sums[2], now = new Date(), sp = s => String(s).split("").join(" ");
+body += `<tr class="y">${td("합계①+②+③=", "", 4)}${td("")}${td("")}${td("")}${td("")}${td("")}${td(won(total), "r")}${td("", "", 2)}</tr>`;
+$("stmt").innerHTML = `<h3 class="smt">개인카드사용명세서(${String(y).slice(2)}년 ${m}월분)</h3>
+    <div class="sf" style="display:flex;margin:0 0 2mm"><div style="width:10.7%;text-align:center">부서(현장)명:</div><div style="width:12.8%;text-align:center">${esc(p.dept || "")}</div></div>
+    <table class="sm"><colgroup>${SMW.map(w => `<col style="width:${w}%">`).join("")}</colgroup>${body}</table>
+    <div class="sf" style="font-size:9pt;margin-top:1mm">※작성시 카드별로 구분하고, 사용일자별순서로 작성요망.(1인 1카드 사용권장)</div>
+    <div class="sf" style="margin-top:7mm">&nbsp;&nbsp;첨부:&nbsp; 카드영수증, 세금계산서 외</div>
+    <div class="sf" style="margin:7mm 0 0 4%">상기 내용과 같이&nbsp; ${y}년 ${m}월 개인카드를 사용(지출) 하였슴을 보고합니다.</div>
+    <div class="sf" style="text-align:center;margin-top:7mm">${now.getFullYear()}년 ${now.getMonth() + 1}월 ${now.getDate()}일 ${"일월화수목금토"[now.getDay()]}요일</div>
+    <table class="nb sf" style="margin:7mm 0 0 14%"><tr><td style="text-align:left">◈ 카드번호 :</td><td style="text-align:left">${esc(p.card || "")}</td></tr>
+      <tr><td style="text-align:left;padding-top:3mm">◈ 보유자</td><td></td></tr>
+      <tr><td style="text-align:right">부서(현장):</td><td style="text-align:left">${esc(p.dept || "")}</td></tr>
+      <tr><td style="text-align:right">직&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;책 :</td><td style="text-align:left">${esc(p.title || "")}</td></tr>
+      <tr><td style="text-align:right">성&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;명 :</td><td style="text-align:left">${esc(sp(pn))} (인)</td></tr></table>`;
 }
 ["stYear","stMonth","stPerson"].forEach(id => $(id).addEventListener("change", renderSt));
 let TRIPS = [];
@@ -904,7 +928,7 @@ $("btnPrint").addEventListener("click", async () => {
   { const tp = tripSel(); let tripHtml = "";
     for(let i = 0; i < tp.length; i += 8){ tripHtml += '<div class="rc tp"><div class="th">차량운행자료</div><div class="tg">' + tp.slice(i, i + 8).map((x, j) => '<div class="tc"><div class="tci"><img src="' + x.data + '"></div><table class="tcap"><tr><td style="width:13%">NO.</td><td style="width:11%">' + (i + j + 1) + '</td><td style="width:15%">날짜</td><td>' + (p => p[0] + "년 " + Number(p[1]) + "월 " + Number(p[2]) + "일")(String(x.date).split("-")) + '</td></tr></table></div>').join("") + '</div></div>'; }
     pages = tripHtml + pages; }
-  const css = 'body{font:12px/1.5 "Malgun Gothic",sans-serif;color:#000;margin:0}.st{padding:12mm}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border:1px solid #000;padding:3px 5px}th{background:#eee}.nb td{border:0}.rc{page-break-before:always;padding:12mm;text-align:center}.rh{height:16mm}.rc img{max-width:100%;max-height:240mm;object-fit:contain}.tp{text-align:left}.th{font-size:18px;text-align:center;margin-bottom:6mm}.tg{display:grid;grid-template-columns:1fr 1fr;gap:5mm 8mm}.tc{break-inside:avoid;border:1px solid #000}.tci{height:47mm;text-align:left;padding:1.5mm;border-bottom:1px solid #000}.tci img{width:auto;max-width:100%;max-height:44mm}.tcap{width:100%;border-collapse:collapse;text-align:center;font-size:11px;margin:0}.tcap td{border:1px solid #000;padding:2px}@page{size:A4;margin:0}';
+  const css = 'body{font:12px/1.5 "Malgun Gothic",sans-serif;color:#000;margin:0}.st{padding:12mm}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border:1px solid #000;padding:3px 5px}th{background:#eee}.nb td{border:0}.rc{page-break-before:always;padding:12mm;text-align:center}.rh{height:16mm}.rc img{max-width:100%;max-height:240mm;object-fit:contain}.tp{text-align:left}.th{font-size:18px;text-align:center;margin-bottom:6mm}.tg{display:grid;grid-template-columns:1fr 1fr;gap:5mm 8mm}.tc{break-inside:avoid;border:1px solid #000}.tci{height:47mm;text-align:left;padding:1.5mm;border-bottom:1px solid #000}.tci img{width:auto;max-width:100%;max-height:44mm}.tcap{width:100%;border-collapse:collapse;text-align:center;font-size:11px;margin:0}.tcap td{border:1px solid #000;padding:2px}@page{size:A4;margin:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}' + smCss("");
   w.document.open(); w.document.write('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>개인카드사용명세서</title><style>' + css + '</style></head><body><div class="st">' + $("stmt").innerHTML.replace(/<span class="mvs">[\s\S]*?<\/span>/g, "") + '</div>' + pages + '</body></html>'); w.document.close(); w.focus();
   setTimeout(() => w.print(), 700 + k * 200);
 });
