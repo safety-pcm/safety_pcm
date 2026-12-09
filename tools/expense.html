@@ -45,6 +45,9 @@
   .bar h1{font-size:15px;margin:0;font-weight:800;flex:1}
   .role{font-size:11.5px;color:var(--ink-soft)}
   .banner{margin:12px 16px 0;padding:10px 14px;background:var(--hazard-soft);border:1px solid var(--hazard);border-radius:8px}
+  .mvs{float:right;white-space:nowrap}
+  .mvs button{border:1px solid #bbb;background:#fff;border-radius:4px;font-size:10px;line-height:1.2;padding:1px 5px;margin-left:2px;cursor:pointer}
+  .mvs button:disabled{opacity:.3;cursor:default}
   .cats{display:flex;gap:8px;padding:12px 16px 0;flex-wrap:wrap}
   .cat{border:2px solid var(--line);background:var(--surface);color:var(--ink-soft);padding:10px 18px;border-radius:10px;cursor:pointer;font:700 15px var(--font)}
   .cat .cs{display:block;font:500 11px var(--font);opacity:.8;margin-top:2px}
@@ -381,25 +384,26 @@ function filteredTx(){
   const y = Number($("txYear").value) || S.year, m = Number($("txMonth").value) || 0, p = $("txPerson").value, c = $("txCat").value, q = $("txQ").value.trim().toLowerCase();
   return S.txns.filter(t => yearOf(t) === y && (!m || monthOf(t) === m) && (!p || t.person === p) && (!c || classify(t) === c)
     && (!q || (String(t.desc) + " " + String(t.merchant || "")).toLowerCase().includes(q)))
-    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    .sort((a, b) => txCmp(b, a));
 }
 function renderTx(){
   const list = filteredTx();
   const sum = list.reduce((s, t) => s + (Number(t.amount) || 0), 0);
   const un = list.filter(t => classify(t) === "미분류").length;
   $("txSum").innerHTML = `${list.length}건 · 합계 <b>${won(sum)}</b>원` + (un ? ` · <span class="chip warn">미분류 ${un}건</span>` : "");
-  $("txTbl").querySelector("tbody").innerHTML = list.slice(0, 600).map(t => {
+  $("txTbl").querySelector("tbody").innerHTML = list.slice(0, 600).map((t, i) => {
     const c = classify(t);
     return `<tr class="${c === "미분류" ? "warn" : ""}"><td>${esc(t.date)}</td><td>${esc(t.person)}</td><td class="n">${won(t.amount)}</td>
       <td>${esc(t.desc)}</td><td>${esc(t.merchant || "")}</td><td><span class="chip ${c === "미분류" ? "warn" : ""}">${esc(c)}</span></td>
       <td>${t.hasImg ? `<button class="btn sm ghost" data-img="${t.id}">보기</button>` : ""}</td>
-      <td><button class="btn sm ghost" data-edit="${t.id}">수정</button> <button class="btn sm bad" data-del="${t.id}">삭제</button></td></tr>`;
+      <td>${mvBtns(t, list[i - 1], list[i + 1], "tx")}<button class="btn sm ghost" data-edit="${t.id}">수정</button> <button class="btn sm bad" data-del="${t.id}">삭제</button></td></tr>`;
   }).join("") + (list.length > 600 ? `<tr><td colspan="8" class="hint">600건까지만 표시합니다. 월·사용자로 좁혀 보세요.</td></tr>` : "");
 }
 ["txYear","txMonth","txPerson","txCat"].forEach(id => $(id).addEventListener("change", renderTx));
 $("txQ").addEventListener("input", renderTx);
 $("txTbl").addEventListener("click", async e => {
   const b = e.target.closest("button"); if(!b) return;
+  if(b.dataset.mv){ const [ma, mo, mp] = b.dataset.mv.split(":"); moveTx(ma, mo, mp); return; }
   if(b.dataset.edit) openTx(S.txns.find(t => t.id === b.dataset.edit));
   if(b.dataset.del && confirm("이 거래를 삭제할까요? (되돌릴 수 없습니다)")){
     try{ const id = b.dataset.del, t = S.txns.find(x => x.id === id); await db.collection("ex_txns").doc(id).delete();
@@ -436,7 +440,7 @@ $("mSave").addEventListener("click", async () => {
                  from:$("mFrom").value.trim(), to:$("mTo").value.trim(), km:Number($("mKm").value) || 0, cat:$("mCat").value || "", updatedAt:iso(), updatedBy:S.user.uid };
   try{
     const ref = editing ? db.collection("ex_txns").doc(editing.id) : db.collection("ex_txns").doc();
-    await ref.set(editing ? data : { ...data, createdAt:iso(), createdBy:S.user.uid }, { merge:true });
+    await ref.set(editing ? data : { ...data, seq:seqNext(), createdAt:iso(), createdBy:S.user.uid }, { merge:true });
     const rf = $("mImgFile").files[0];
     if(rf){ const im = await loadImg(rf); await db.collection("ex_imgs").doc(ref.id).set({ data:toJpeg(im, 1100, .7), createdAt:iso() }); await ref.set({ hasImg:true }, { merge:true }); }
     $("mTx").hidden = true;
@@ -701,16 +705,16 @@ $("bdTbl").addEventListener("change", async e => {
 function renderSt(){
   const y = Number($("stYear").value) || S.year, m = Number($("stMonth").value), pn = $("stPerson").value;
   const p = S.persons.find(x => x.name === pn) || { name:pn };
-  const list = S.txns.filter(t => t.person === pn && yearOf(t) === y && monthOf(t) === m).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+  const list = S.txns.filter(t => t.person === pn && yearOf(t) === y && monthOf(t) === m).sort(txCmp);
   const secs = { 1:[], 2:[], 3:[] }; list.forEach(t => secs[secOf(t)].push(t));
   const sums = [1,2,3].map(k => secs[k].reduce((s, t) => s + (Number(t.amount) || 0), 0));
   const dd = d => d ? d.slice(2).replace(/-/g, ".") : "";
   const rowGen = (t, i) => [i, dd(t.date), esc(t.merchant || ""), esc(t.bizNo || ""), `<div style="text-align:right">${won(t.amount)}</div>`, esc(t.desc)];
   const fuel = (t, i) => [i, dd(t.date), esc(t.from || ""), esc(t.to || ""), t.km ? esc(t.km) : "", `<div style="text-align:right">${won(t.amount)}</div>`];
   const tbl = (cols, rows, subHtml) => `<table style="margin-bottom:8px"><tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr>${rows || `<tr><td colspan="${cols.length}" style="text-align:center">내역 없음</td></tr>`}${subHtml}</table>`;
-  const r1 = secs[1].map((t, i) => `<tr>${fuel(t, i + 1).map(c => `<td>${c}</td>`).join("")}</tr>`).join("");
-  const r2 = secs[2].map((t, i) => `<tr>${rowGen(t, i + 1).map(c => `<td>${c}</td>`).join("")}</tr>`).join("");
-  const r3 = secs[3].map((t, i) => `<tr>${rowGen(t, i + 1).map(c => `<td>${c}</td>`).join("")}</tr>`).join("");
+  const r1 = secs[1].map((t, i) => `<tr>${fuel(t, i + 1).map(c => `<td>${c}</td>`).join("").replace(/<\/td>$/, mvBtns(t, secs[1][i - 1], secs[1][i + 1], "st") + "</td>")}</tr>`).join("");
+  const r2 = secs[2].map((t, i) => `<tr>${rowGen(t, i + 1).map(c => `<td>${c}</td>`).join("").replace(/<\/td>$/, mvBtns(t, secs[2][i - 1], secs[2][i + 1], "st") + "</td>")}</tr>`).join("");
+  const r3 = secs[3].map((t, i) => `<tr>${rowGen(t, i + 1).map(c => `<td>${c}</td>`).join("").replace(/<\/td>$/, mvBtns(t, secs[3][i - 1], secs[3][i + 1], "st") + "</td>")}</tr>`).join("");
   const total = sums[0] + sums[1] + sums[2];
   $("stmt").innerHTML = `<h3>개인카드사용명세서(${String(y).slice(2)}년 ${m}월분)</h3>
     <div style="margin-bottom:6px"><b>부서(현장)명:</b> ${esc(p.dept || "")}</div>
@@ -764,7 +768,7 @@ $("btnTripAdd").addEventListener("click", async () => {
   try{ const data = toJpeg(await loadImg(f), 1100, .8);
     const tref = db.collection("ex_config").doc(), xref = db.collection("ex_txns").doc(), b = db.batch();
     b.set(tref, { kind:"trip", person:pn, date, data, from, to, km, amount:amt, txId:xref.id, createdAt:iso(), createdBy:S.user.uid });
-    b.set(xref, { date, person:pn, amount:amt, merchant:"", bizNo:"", from, to, km, desc:"자차유류비(" + from + "→" + to + ")", src:"trip", tripId:tref.id, createdAt:iso(), createdBy:S.user.uid });
+    b.set(xref, { seq:seqNext(), date, person:pn, amount:amt, merchant:"", bizNo:"", from, to, km, desc:"자차유류비(" + from + "→" + to + ")", src:"trip", tripId:tref.id, createdAt:iso(), createdBy:S.user.uid });
     await b.commit();
     $("tripFile").value = ""; $("tripAmt").value = ""; $("tripKm").value = ""; st.textContent = "①유류비에 " + won(amt) + "원을 등록했습니다."; await renderTrips(true);
   }catch(e){ console.warn(e); st.textContent = "저장하지 못했습니다: " + e.message; }
@@ -793,7 +797,7 @@ $("btnXlsx").addEventListener("click", async () => {
     if(!window.ExcelJS) throw new Error("엑셀 라이브러리를 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.");
     const y = Number($("stYear").value) || S.year, m = Number($("stMonth").value), pn = $("stPerson").value;
     const p = S.persons.find(x => x.name === pn) || { name:pn };
-    const list = S.txns.filter(t => t.person === pn && yearOf(t) === y && monthOf(t) === m).sort((a, b) => (secOf(a) - secOf(b)) || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    const list = S.txns.filter(t => t.person === pn && yearOf(t) === y && monthOf(t) === m).sort((a, b) => (secOf(a) - secOf(b)) || txCmp(a, b));
     const secs = { 1:[], 2:[], 3:[] }; list.forEach(t => secs[secOf(t)].push(t));
     const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet("개인카드" + m + "월", { views:[{ showGridLines:false }] });
     const FN = "맑은 고딕", GRAY = { type:"pattern", pattern:"solid", fgColor:{ argb:"FFD9D9D9" } }, YEL = { type:"pattern", pattern:"solid", fgColor:{ argb:"FFFFFF00" } };
@@ -890,7 +894,7 @@ $("btnPrint").addEventListener("click", async () => {
   const w = window.open("", "_blank"); if(!w){ window.print(); return; }
   w.document.write("<p style='font:14px sans-serif;padding:20px'>인쇄 문서를 준비하는 중…</p>");
   const y = Number($("stYear").value) || S.year, m = Number($("stMonth").value), pn = $("stPerson").value;
-  const list = S.txns.filter(t => t.person === pn && yearOf(t) === y && monthOf(t) === m).sort((a, b) => (secOf(a) - secOf(b)) || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const list = S.txns.filter(t => t.person === pn && yearOf(t) === y && monthOf(t) === m).sort((a, b) => (secOf(a) - secOf(b)) || txCmp(a, b));
   let pages = "", k = 0; const pseen = {};
   for(const t of list){ if(!t.hasImg) continue; let d = null;
     try{ d = (await db.collection("ex_imgs").doc(t.id).get()).data(); }catch(e){}
@@ -901,7 +905,7 @@ $("btnPrint").addEventListener("click", async () => {
     for(let i = 0; i < tp.length; i += 8){ tripHtml += '<div class="rc tp"><div class="th">차량운행자료</div><div class="tg">' + tp.slice(i, i + 8).map((x, j) => '<div class="tc"><div class="tci"><img src="' + x.data + '"></div><table class="tcap"><tr><td style="width:13%">NO.</td><td style="width:11%">' + (i + j + 1) + '</td><td style="width:15%">날짜</td><td>' + (p => p[0] + "년 " + Number(p[1]) + "월 " + Number(p[2]) + "일")(String(x.date).split("-")) + '</td></tr></table></div>').join("") + '</div></div>'; }
     pages = tripHtml + pages; }
   const css = 'body{font:12px/1.5 "Malgun Gothic",sans-serif;color:#000;margin:0}.st{padding:12mm}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border:1px solid #000;padding:3px 5px}th{background:#eee}.nb td{border:0}.rc{page-break-before:always;padding:12mm;text-align:center}.rh{height:16mm}.rc img{max-width:100%;max-height:240mm;object-fit:contain}.tp{text-align:left}.th{font-size:18px;text-align:center;margin-bottom:6mm}.tg{display:grid;grid-template-columns:1fr 1fr;gap:5mm 8mm}.tc{break-inside:avoid;border:1px solid #000}.tci{height:47mm;text-align:left;padding:1.5mm;border-bottom:1px solid #000}.tci img{width:auto;max-width:100%;max-height:44mm}.tcap{width:100%;border-collapse:collapse;text-align:center;font-size:11px;margin:0}.tcap td{border:1px solid #000;padding:2px}@page{size:A4;margin:0}';
-  w.document.open(); w.document.write('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>개인카드사용명세서</title><style>' + css + '</style></head><body><div class="st">' + $("stmt").innerHTML + '</div>' + pages + '</body></html>'); w.document.close(); w.focus();
+  w.document.open(); w.document.write('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>개인카드사용명세서</title><style>' + css + '</style></head><body><div class="st">' + $("stmt").innerHTML.replace(/<span class="mvs">[\s\S]*?<\/span>/g, "") + '</div>' + pages + '</body></html>'); w.document.close(); w.focus();
   setTimeout(() => w.print(), 700 + k * 200);
 });
 
@@ -1003,7 +1007,7 @@ function renderPending(){
     <td><input data-p="${i}:merchant" value="${esc(p.merchant)}"></td>
     <td><input data-p="${i}:bizNo" value="${esc(p.bizNo)}" style="width:110px"></td>
     <td><span class="chip" data-cat="${i}">${esc(classify(p))}</span></td>
-    <td><button class="btn sm bad" data-rm="${i}">빼기</button></td></tr>`).join("");
+    <td><button class="btn sm ghost" data-pm="${i}:-1">▲</button><button class="btn sm ghost" data-pm="${i}:1">▼</button> <button class="btn sm bad" data-rm="${i}">빼기</button></td></tr>`).join("");
 }
 $("rcTbl").addEventListener("input", e => {
   const el = e.target; if(!el.dataset.p) return; const [i, k] = el.dataset.p.split(":"); S.pending[i][k] = k === "amount" ? Number(el.value) || 0 : el.value;
@@ -1018,7 +1022,7 @@ $("btnSavePending").addEventListener("click", async () => {
     const batch = db.batch();
     S.pending.forEach(p => {
       const ref = db.collection("ex_txns").doc(); const { img, ...rest } = p;
-      batch.set(ref, { ...rest, hasImg:!!img, createdAt:iso(), createdBy:S.user.uid, src:"receipt" });
+      batch.set(ref, { ...rest, hasImg:!!img, seq:seqNext(), createdAt:iso(), createdBy:S.user.uid, src:"receipt" });
       if(img) batch.set(db.collection("ex_imgs").doc(ref.id), { data:img, createdAt:iso() });
     });
     await batch.commit(); const n = S.pending.length; S.pending = []; renderPending(); $("rcThumbs").innerHTML = "";
@@ -1052,7 +1056,7 @@ async function saveTxns(list){
   const ids = [], fresh = [];
   list.forEach(t => { const k = txKey(t); if(pool[k] && pool[k].length) ids.push(pool[k].shift()); else { const ref = db.collection("ex_txns").doc(); ids.push(ref.id); fresh.push([ref, t]); } });
   for(let i = 0; i < fresh.length; i += 400){
-    const batch = db.batch(); fresh.slice(i, i + 400).forEach(([ref, t]) => batch.set(ref, { ...t, createdAt:iso(), createdBy:S.user.uid }));
+    const batch = db.batch(); fresh.slice(i, i + 400).forEach(([ref, t]) => batch.set(ref, { ...t, seq:seqNext(), createdAt:iso(), createdBy:S.user.uid }));
     await batch.commit();
   }
   return { added:fresh.length, skipped:list.length - fresh.length, ids };
@@ -1171,6 +1175,36 @@ $("btnImpPhoto").addEventListener("click", async () => {
   bt.disabled = false; $("impPhoto").value = "";
   if(add){ showTab("rc"); renderPending(); $("rcSaveStat").className = "aistat ok"; $("rcSaveStat").textContent = `사진에서 ${add}건을 읽었습니다.` + (dup ? ` 이미 저장된 ${dup}건은 제외했습니다.` : "") + " 아래 표에서 일자·금액·지출내용을 확인한 뒤 저장하세요."; }
   else{ st.className = fail ? "aistat err" : "aistat"; st.textContent = fail ? "읽은 건이 없습니다." : (dup ? `읽은 ${dup}건이 모두 이미 저장되어 있습니다.` : "표에서 지출 행을 찾지 못했습니다."); }
+});
+
+let _sqLast = 0; const seqNext = () => (_sqLast = Math.max(Date.now() * 1000, _sqLast + 1));
+function txCmp(a, b){
+  const A = a.seq == null, B = b.seq == null; if(A !== B) return A ? -1 : 1; if(!A) return a.seq - b.seq;
+  const da = String(a.date || ""), dbb = String(b.date || ""); if(da !== dbb) return da < dbb ? -1 : 1;
+  const ca = String(a.createdAt || ""), cb = String(b.createdAt || ""); if(ca !== cb) return ca < cb ? -1 : 1;
+  return a.id < b.id ? -1 : 1;
+}
+function mvBtns(t, prev, next, view){
+  const ok = o => o && o.person === t.person && yearOf(o) === yearOf(t) && monthOf(o) === monthOf(t);
+  const d = (o, pos) => ok(o) ? `data-mv="${t.id}:${o.id}:${pos}"` : "disabled";
+  const up = view === "tx" ? d(prev, "after") : d(prev, "before"), dn = view === "tx" ? d(next, "before") : d(next, "after");
+  return `<span class="mvs"${view === "tx" ? ' style="float:none;margin-right:6px"' : ""}><button ${up} title="위로">▲</button><button ${dn} title="아래로">▼</button></span>`;
+}
+async function moveTx(idA, idB, pos){
+  const a = S.txns.find(x => x.id === idA), b = S.txns.find(x => x.id === idB);
+  if(!a || !b || a.person !== b.person || yearOf(a) !== yearOf(b) || monthOf(a) !== monthOf(b)) return;
+  const grp = S.txns.filter(x => x.person === a.person && yearOf(x) === yearOf(a) && monthOf(x) === monthOf(a)).sort(txCmp).filter(x => x.id !== idA);
+  const j = grp.findIndex(x => x.id === idB); grp.splice(pos === "before" ? j : j + 1, 0, a);
+  const base = Date.now() * 1000, batch = db.batch();
+  grp.forEach((x, k) => { x.seq = base + k; batch.update(db.collection("ex_txns").doc(x.id), { seq:base + k }); });
+  _sqLast = Math.max(_sqLast, base + grp.length);
+  try{ await batch.commit(); }catch(e){ onErr(e); }
+  renderAll();
+}
+$("stmt").addEventListener("click", e => { const b = e.target.closest("button[data-mv]"); if(!b) return; const [a, o, pos] = b.dataset.mv.split(":"); moveTx(a, o, pos); });
+$("rcTbl").addEventListener("click", e => {
+  const b = e.target.closest("[data-pm]"); if(!b) return; const [i, d] = b.dataset.pm.split(":").map(Number), j = i + d;
+  if(j < 0 || j >= S.pending.length) return; [S.pending[i], S.pending[j]] = [S.pending[j], S.pending[i]]; renderPending();
 });
 
 /* ---------- 엑셀 내보내기 ---------- */
