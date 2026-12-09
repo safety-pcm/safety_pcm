@@ -588,7 +588,7 @@ async function bdPrint(){
   w.document.write("<p style='font:14px sans-serif;padding:20px'>인쇄 문서를 준비하는 중…</p>");
   try{
     const { y, m } = bdBase(), M = bdModel(y, m), memo = ($("bdMemo").value || "").trim(), att = await bdAttach(M), lines = bdLines(M);
-    const W = [6, 36, 14, 10, 18].concat(Array(12).fill(11), [18, 19, 10, 12]);
+    const W = [6, 30, 12, 9, 17].concat(Array(12).fill(12), [18, 19, 10, 10]);
     let t = `<table class="bd"><colgroup>${W.map(x => `<col style="width:${x}mm">`).join("")}</colgroup><tr class="hd"><th>No</th><th>항목</th><th>적용</th><th>비고</th><th>연간예산(원)</th>` + Array.from({ length:12 }, (_, i) => `<th>${i + 1}월</th>`).join("") + `<th>집행 누계</th><th class="rem">잔여예산</th><th>집행률</th><th>비고</th></tr>`;
     M.rows.forEach(r => { const it = r.it;
       t += `<tr><td class="c">${it.id}</td><td class="l">${esc(it.title)}</td><td class="c">${esc(it.apply || "")}</td><td class="c">${esc(it.note || "")}</td><td class="n bl">${r.ann ? won(r.ann) : ""}</td>` + r.mm.slice(1).map(v => `<td class="n${it.auto ? "" : " bl"}">${v ? won(v) : ""}</td>`).join("") + `<td class="n">${r.ex ? won(r.ex) : "-"}</td><td class="n rem">${acct(r.ann - r.ex)}</td><td class="c">${r.ann ? (r.ex / r.ann * 100).toFixed(1) + "%" : ""}</td><td></td></tr>`; });
@@ -603,19 +603,20 @@ body{margin:0;font-family:"Malgun Gothic","맑은 고딕",sans-serif;color:#000}
 .pp{page:port;width:210mm;height:297mm;display:flex;align-items:center;justify-content:center;page-break-after:always;overflow:hidden}
 .pp:last-child{page-break-after:auto}
 .pp img{max-width:198mm;max-height:285mm;display:block}
-.top{display:flex;justify-content:space-between;align-items:flex-start;width:275mm}
-.top .sp{width:72mm}.top .ti{flex:1;text-align:center;font-size:18pt;font-weight:700;padding-top:7mm}
+.top{display:flex;justify-content:space-between;align-items:flex-start;width:277mm}
+.top .sp{width:72mm}.top .ti{flex:1;text-align:center;font-size:16pt;font-weight:700;padding-top:8mm;white-space:nowrap}
 table.ap{border-collapse:collapse;width:72mm;font-size:8pt}
 .ap th,.ap td{border:1px solid #000;text-align:center;padding:0}
 .ap th{height:6mm;font-weight:600}.ap td{height:15mm}.ap td.al{width:7mm;height:auto;font-weight:600}
-table.bd{border-collapse:collapse;table-layout:fixed;width:275mm;font-size:7pt;margin-top:5mm}
-.bd th,.bd td{border:1px solid #000;padding:0 1mm;height:7.5mm;overflow:hidden}
+table.bd{border-collapse:collapse;table-layout:fixed;width:277mm;font-size:6pt;margin-top:5mm}
+.bd th,.bd td{border:1px solid #000;padding:0 .5mm;height:7.5mm;overflow:hidden;white-space:nowrap}
+.bd td.l,.bd td.c{white-space:normal}
 .bd tr.hd th{background:#1f4e79;color:#fff;height:9mm;font-size:7.5pt}
 .bd td.n{text-align:right}.bd td.c{text-align:center}.bd td.l{text-align:left;font-size:7.5pt}
 .bd td.bl{color:#1f5fbf}
 .bd .rem{border-left:2px solid #000;border-right:2px solid #000;font-weight:700}
 .bd tr.tot td{background:#dbe5f1;font-weight:700;height:8mm}
-.blk{display:flex;width:275mm;border:1px solid #000;border-top:none;box-sizing:border-box;font-size:8pt}
+.blk{display:flex;width:277mm;border:1px solid #000;border-top:none;box-sizing:border-box;font-size:8pt}
 .blk .lab{width:36mm;border-right:1px solid #000;display:flex;align-items:center;justify-content:center;text-align:center;padding:1mm;box-sizing:border-box}
 .blk .txt{flex:1;padding:1.5mm 2mm;line-height:1.5}`;
     const html = `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><title>본사 안전보건 예산 월별 관리표 ${y}년 ${m}월</title><style>${css}</style></head><body><div class="pl"><div class="top"><div class="sp"></div><div class="ti">본사 안전보건 예산 월별 관리표 (${y}년 ${m}월)</div>${ap}</div>${t}${blk}</div>` + att.map(a => `<div class="pp"><img src="${a.src}"></div>`).join("") + `</body></html>`;
