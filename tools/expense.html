@@ -712,12 +712,16 @@ const smCss = pre => [
   `${pre}.sm td.r{text-align:right;padding-right:1.5mm}`,
   `${pre}.sm td.l{text-align:left}`,
   `${pre}.sm td.s9{font-size:9pt}`,
+  `${pre}.sm td{white-space:nowrap}`,
+  `${pre}.sm td.l{white-space:normal}`,
   `${pre}h3.smt{text-align:center;font-weight:400;font-size:18pt;margin:0 0 3mm}`,
   `${pre}.sf{font:10pt/1.6 "Malgun Gothic","맑은 고딕",sans-serif;color:#000}`,
   `${pre}.sf table{border-collapse:collapse;width:auto}`,
   `${pre}.sf td{border:0;padding:0 2mm;font:10pt/1.7 "Malgun Gothic","맑은 고딕",sans-serif}`
 ].join("\n");
 { const sty = document.createElement("style"); sty.textContent = smCss("#stmt "); document.head.appendChild(sty); }
+function smFit(root){ root.querySelectorAll(".sm td").forEach(function(td){ if(td.classList.contains("l") || td.querySelector(".mvs") || !td.clientWidth) return; td.style.fontSize = ""; var fs = parseFloat(getComputedStyle(td).fontSize); while(td.scrollWidth > td.clientWidth + 1 && fs > 4){ fs -= 0.5; td.style.fontSize = fs + "px"; } }); }
+{ let lw = 0; new ResizeObserver(() => { const w = $("stmt").clientWidth; if(w && w !== lw){ lw = w; smFit($("stmt")); } }).observe($("stmt")); }
 
 /* ---------- 개인카드 명세서 ---------- */
 function renderSt(){
@@ -757,6 +761,7 @@ $("stmt").innerHTML = `<h3 class="smt">개인카드사용명세서(${String(y).s
       <tr><td style="text-align:right">부서(현장):</td><td style="text-align:left">${esc(p.dept || "")}</td></tr>
       <tr><td style="text-align:right">직&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;책 :</td><td style="text-align:left">${esc(p.title || "")}</td></tr>
       <tr><td style="text-align:right">성&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;명 :</td><td style="text-align:left">${esc(sp(pn))} (인)</td></tr></table>`;
+  smFit($("stmt"));
 }
 ["stYear","stMonth","stPerson"].forEach(id => $(id).addEventListener("change", renderSt));
 let TRIPS = [];
@@ -828,7 +833,7 @@ $("btnXlsx").addEventListener("click", async () => {
     const med = { style:"medium" }, thin = { style:"thin" }, NF = '_-* #,##0_-;\\-* #,##0_-;_-* "-"_-;_-@_-';
     [3.9, 9.6, 16.1, 11.6, 10.1, 7.9, 9.4, 10.9, 7, 11, 19.4, 8.9].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
     const styleRow = (r, o) => { for(let c = 1; c <= 12; c++){ const cell = ws.getCell(r, c);
-      cell.font = { name:FN, size:10 }; cell.alignment = { horizontal:"center", vertical:"middle", wrapText:true };
+      cell.font = { name:FN, size:10 }; cell.alignment = { horizontal:"center", vertical:"middle", wrapText:c === 11, shrinkToFit:c !== 11 };
       cell.border = { left:c === 1 ? med : thin, right:c === 12 ? med : thin, top:o.top || thin, bottom:o.bottom || thin };
       if(o.fill) cell.fill = o.fill; } ws.getRow(r).height = o.h; };
     ws.mergeCells("A1:L1"); const t1 = ws.getCell("A1"); t1.value = "개인카드사용명세서(" + String(y).slice(2) + "년 " + m + "월분)"; t1.font = { name:FN, size:18 }; t1.alignment = { horizontal:"center", vertical:"middle" }; ws.getRow(1).height = 26.25;
@@ -929,7 +934,7 @@ $("btnPrint").addEventListener("click", async () => {
     for(let i = 0; i < tp.length; i += 8){ tripHtml += '<div class="rc tp"><div class="th">차량운행자료</div><div class="tg">' + tp.slice(i, i + 8).map((x, j) => '<div class="tc"><div class="tci"><img src="' + x.data + '"></div><table class="tcap"><tr><td style="width:13%">NO.</td><td style="width:11%">' + (i + j + 1) + '</td><td style="width:15%">날짜</td><td>' + (p => p[0] + "년 " + Number(p[1]) + "월 " + Number(p[2]) + "일")(String(x.date).split("-")) + '</td></tr></table></div>').join("") + '</div></div>'; }
     pages = tripHtml + pages; }
   const css = 'body{font:12px/1.5 "Malgun Gothic",sans-serif;color:#000;margin:0}.st{padding:12mm}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border:1px solid #000;padding:3px 5px}th{background:#eee}.nb td{border:0}.rc{page-break-before:always;padding:12mm;text-align:center}.rh{height:16mm}.rc img{max-width:100%;max-height:240mm;object-fit:contain}.tp{text-align:left}.th{font-size:18px;text-align:center;margin-bottom:6mm}.tg{display:grid;grid-template-columns:1fr 1fr;gap:5mm 8mm}.tc{break-inside:avoid;border:1px solid #000}.tci{height:47mm;text-align:left;padding:1.5mm;border-bottom:1px solid #000}.tci img{width:auto;max-width:100%;max-height:44mm}.tcap{width:100%;border-collapse:collapse;text-align:center;font-size:11px;margin:0}.tcap td{border:1px solid #000;padding:2px}@page{size:A4;margin:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}' + smCss("");
-  w.document.open(); w.document.write('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>개인카드사용명세서</title><style>' + css + '</style></head><body><div class="st">' + $("stmt").innerHTML.replace(/<span class="mvs">[\s\S]*?<\/span>/g, "") + '</div>' + pages + '</body></html>'); w.document.close(); w.focus();
+  w.document.open(); w.document.write('<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>개인카드사용명세서</title><style>' + css + '</style></head><body><div class="st">' + $("stmt").innerHTML.replace(/<span class="mvs">[\s\S]*?<\/span>/g, "") + '</div>' + pages + '<script>(' + smFit.toString() + ')(document);addEventListener("load", function(){ (' + smFit.toString() + ')(document); });<\/script></body></html>'); w.document.close(); w.focus();
   setTimeout(() => w.print(), 700 + k * 200);
 });
 
