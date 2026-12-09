@@ -280,8 +280,18 @@ FL.start({
     }
 
     /* ============================ 3. 기본정보·계상액 ============================ */
+    let OC = {}; /* 현장 조직도(pc_meetings/_config.orgchart) — 협력업체 산안비 연동(읽기 전용) */
     let SI = siteDoc(SITE);
     function loadSI(){ SI = siteDoc(SITE); }
+    function coCard(){
+      const o = (OC || {})[FL.key(SITE)], cos = o && (o.cos || []).filter(c => c.name); if(!cos || !cos.length) return `<div class="card"><h2>협력업체 산업안전보건관리비 (현장 조직도 연동)</h2><div class="hint">현장 조직도·협력업체 화면에 협력업체를 등록하면 업체별 산안비가 여기에 표시됩니다. <a href="site-org.html?site=${encodeURIComponent(SITE)}">현장 조직도 열기 →</a></div></div>`;
+      const tot = cos.reduce((a, c) => a + num(c.safety), 0), own = num(SI.budgetTotal) || budgetSum(SI);
+      return `<div class="card"><h2>협력업체 산업안전보건관리비 (현장 조직도 연동)</h2>
+        <table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="background:var(--surface-2)">${["업체", "공종", "공사금액", "산안비 계상액(원)"].map(h => `<th style="border:1px solid var(--line);padding:5px 6px">${h}</th>`).join("")}</tr>
+        ${cos.map(c => `<tr><td style="border:1px solid var(--line);padding:5px 6px">${esc(c.name)}</td><td style="border:1px solid var(--line);padding:5px 6px">${esc(c.trade || "")}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${c.amount ? esc(c.amount) + "억원" : ""}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${num(c.safety) ? fmt(num(c.safety)) : "<span class='hint'>미입력</span>"}</td></tr>`).join("")}
+        <tr style="background:var(--surface-2);font-weight:700"><td colspan="3" style="border:1px solid var(--line);padding:5px 6px">협력업체 합계</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${fmt(tot)}</td></tr></table>
+        <div class="hint" style="font-size:13px;color:var(--ink)">원청 계상액 ${fmt(own)}원 + 협력업체 ${fmt(tot)}원 = <b>${fmt(own + tot)}</b>원 &nbsp; <a href="site-org.html?site=${encodeURIComponent(SITE)}">업체별 금액은 현장 조직도에서 입력·수정 →</a></div></div>`;
+    }
     function renderBase(){
       const ro = !ctx.canWrite(), bs = budgetSum(SI), bt = num(SI.budgetTotal);
       $("v-b").innerHTML = `${siteSel("siB")}
@@ -296,7 +306,8 @@ FL.start({
         <div class="rows" style="margin-top:10px">${CATN.map((c, i) => `<div class="rrow" style="grid-template-columns:1.6fr 1fr"><div style="align-self:center">${esc(c)}</div>${FL.inp(`budget.${i}`, SI.budget[i], {type:"number", extra:'min="0" inputmode="numeric" placeholder="0"', ro})}</div>`).join("")}</div>
         <div class="hint" id="bSum" style="font-size:13px;color:var(--ink)">항목별 합계 <b>${fmt(bs)}</b>원${bt && Math.round(bt) !== Math.round(bs) ? ` <span class="tag warn">계상된 산안비와 ${fmt(Math.abs(bt - bs))}원 차이</span>` : ""}</div>
         ${ro ? "" : `<button class="primary wr" id="btnSaveB" type="button">저장</button>`}
-      </div>`;
+      </div>
+      ${coCard()}`;
       syncSites();
     }
     FL.bind($("v-b"), () => SI, k => {
@@ -390,6 +401,7 @@ FL.start({
       const a = document.activeElement; if(a && a.closest && a.closest("#v-i") && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) renderEntryList(); else renderAll();
       if(!(a && a.closest && a.closest("#v-s") && a.tagName === "INPUT")) renderReport();
     }, FL.onErr);
+    db.collection("pc_meetings").doc("_config").onSnapshot(s => { OC = s.exists ? (s.data().orgchart || {}) : {}; const a = document.activeElement; if(!(a && a.closest && a.closest("#v-b,#v-p"))) renderBase(); }, () => {});
     renderAll();
   }
 });
