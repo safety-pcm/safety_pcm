@@ -50,7 +50,7 @@ FL.start({
         <div class="row3"><div><label class="first">현장 책임자 직책</label>${FL.inp("cos." + i + ".mgrTitle", c.mgrTitle)}</div><div><label class="first">현장 책임자 성명</label>${FL.inp("cos." + i + ".mgrName", c.mgrName)}</div><div><label class="first">근로자 수(명)</label>${FL.inp("cos." + i + ".workers", c.workers, { type: "number" })}</div></div>
         <div class="row3"><div><label class="first">산업안전보건관리비 계상액(원) · 7-1 산안비 연동</label>${FL.inp("cos." + i + ".safety", c.safety, { type: "number", ph: "예: 52000000" })}</div><div></div><div></div></div>
         <div class="row3"><div><label class="first">공사금액(억원, 부가세 제외)</label>${FL.inp("cos." + i + ".amount", c.amount, { type: "number", ph: "예: 25.5" })}</div><div><label class="first">공사 시작일</label>${FL.inp("cos." + i + ".start", c.start, { type: "date" })}</div><div><label class="first">공사 종료일</label>${FL.inp("cos." + i + ".end", c.end, { type: "date" })}</div></div>
-        <div class="btns">${(c.files || []).map((f, k) => `<button class="sbtn" type="button" data-a="fview" data-i="${i}" data-k="${k}">계약서 ${esc(f.fileName || "보기")}</button>`).join("")}${ro ? "" : `<button class="sbtn" type="button" data-a="cai" data-i="${i}" style="font-weight:700">계약서 AI로 읽어 입력</button><input type="file" id="aif${i}" data-a="aifile" data-i="${i}" accept="application/pdf,image/*" hidden><label class="sbtn" style="cursor:pointer">+ 계약서 첨부<input type="file" data-a="fadd" data-i="${i}" accept="image/*,application/pdf" multiple hidden></label><button class="sbtn danger" type="button" data-a="cdel" data-i="${i}">업체 빼기</button>`}</div></div>`).join("") || `<div class="empty">등록된 협력업체가 없습니다.</div>`;
+        <div class="btns">${(c.files || []).map((f, k) => `<button class="sbtn" type="button" data-a="fview" data-i="${i}" data-k="${k}">계약서 ${esc(f.fileName || "보기")}</button>`).join("")}${ro ? "" : `<button class="sbtn" type="button" data-a="cai" data-i="${i}" style="font-weight:700">계약서·내역서 AI로 읽어 입력</button><input type="file" id="aif${i}" data-a="aifile" data-i="${i}" accept="application/pdf,image/*" multiple hidden><label class="sbtn" style="cursor:pointer">+ 계약서 첨부<input type="file" data-a="fadd" data-i="${i}" accept="image/*,application/pdf" multiple hidden></label><button class="sbtn danger" type="button" data-a="cdel" data-i="${i}">업체 빼기</button>`}</div></div>`).join("") || `<div class="empty">등록된 협력업체가 없습니다.</div>`;
       host.innerHTML = `<datalist id="trades">${TRADES.map(t => `<option value="${t}">`).join("")}</datalist><div class="card"><h2>현장 조직도 — ${esc(SITE || "(현장 없음)")}</h2>
         <label class="first">현장</label><select id="oSite">${FL.siteList.map(n => `<option${n === SITE ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
         <div class="hint">본사가 등록한 현장마다 원청 조직과 협력업체를 입력합니다. 협력업체 공사금액이 <b>${LIMIT}억원 이상</b>이면 자동으로 노사협의체 대상으로 분류되어 <a href="council-roster.html?site=${encodeURIComponent(SITE)}">노사협의체 위원 명단</a>에 들어갑니다.</div>
@@ -84,13 +84,14 @@ FL.start({
     const lsKey = () => { try{ return localStorage.getItem(KEYN) || ""; }catch(_){ return ""; } };
     const askKey = () => { const k = (prompt("Gemini API 키를 붙여넣으세요.\n(법률자문 미팅일지 설정에 등록된 키가 있으면 입력 없이도 자동으로 쓰입니다. 이 칸은 그 키를 못 읽을 때만 사용 — 이 브라우저에만 저장)\n비워 두면 저장된 키를 지웁니다.", lsKey()) || "").trim(); try{ if(k) localStorage.setItem(KEYN, k); else localStorage.removeItem(KEYN); }catch(_){} return k; };
     const b64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = () => rej(new Error("파일을 읽지 못했습니다.")); r.readAsDataURL(f); });
-    async function readContract(file){
+    async function readContract(files){
       const cfg = await lgCfg(), key = cfg.geminiKey || lsKey(); if(!key) throw new Error("Gemini 키를 찾지 못했습니다. 'AI 키 설정'에서 입력해 주세요.");
-      const data = await b64(file), mime = file.type || "image/jpeg";
+      const fparts = []; for(const f of files) fparts.push({ inline_data: { mime_type: f.type || "image/jpeg", data: await b64(f) } });
       const prompt = `이 문서는 건설 하도급(협력업체) 계약서입니다. 아래 항목을 찾아 JSON 한 개만 출력하세요. 없거나 불확실하면 빈 문자열("") 또는 null.
-{"name":"수급인(하도급업체) 상호","ceo":"수급인 대표자 성명","trade":"공종 또는 공사 종류(예: 전기, 통신, 소방, 철근콘크리트)","amountWon":계약금액 숫자(원 단위, 쉼표 없이),"vatIncluded":계약금액이 부가가치세 포함이면 true, 별도·제외면 false, 불명확하면 null,"safetyCostWon":산업안전보건관리비(산안비) 계상액 숫자(원 단위, 계약서에 명시된 경우만, 없으면 null),"start":"착공일 YYYY-MM-DD","end":"준공일 YYYY-MM-DD","client":"도급인(원청) 상호"}
+{"name":"수급인(하도급업체) 상호","ceo":"수급인 대표자 성명","trade":"공종 또는 공사 종류(예: 전기, 통신, 소방, 철근콘크리트)","amountWon":계약금액 숫자(원 단위, 쉼표 없이),"vatIncluded":계약금액이 부가가치세 포함이면 true, 별도·제외면 false, 불명확하면 null,"safetyCostWon":산업안전보건관리비 금액 숫자(원 단위, 없으면 null),"start":"착공일 YYYY-MM-DD","end":"준공일 YYYY-MM-DD","client":"도급인(원청) 상호"}
+산업안전보건관리비는 계약서 본문에 없고 원가계산서·원가내역서·공사원가 내역서 같은 붙임 표에 "안전관리비", "산업안전보건관리비", "안전보건관리비", "산안비"라는 항목으로 적혀 있을 수 있습니다. 표에서 그 항목의 금액(합계 열, 부가세 제외 금액)을 찾아 적으세요. 여러 파일이 오면 모두 살펴보세요.
 금액이 '일금 ○○원정' 같은 한글 표기와 숫자가 함께 있으면 서로 맞는지 확인해서 숫자로 적으세요.`;
-      const body = JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: mime, data } }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } });
+      const body = JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }].concat(fparts) }], generationConfig: { temperature: 0, responseMimeType: "application/json" } });
       const models = cfg.model ? [cfg.model] : ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"];
       let r = null, err = "";
       for(const m of models){
@@ -111,14 +112,14 @@ FL.start({
       if(t.dataset.k && /^cos\.\d+\.(amount|name)$/.test(t.dataset.k) && R){ setTimeout(() => { const ae = document.activeElement, k = ae && ae.dataset && ae.dataset.k; render(); if(k){ const el = $("v-o").querySelector(`[data-k="${k}"]`); if(el){ el.focus(); try{ el.setSelectionRange(el.value.length, el.value.length); }catch(_){} } } }, 0); return; }
       if(!a || !ctx.canWrite() || !R) return;
       if(a === "oc"){ const m = R.own[+t.dataset.i]; if(!m) return; m.cos = (m.cos || []).filter(x => x !== t.dataset.c); if(t.checked) m.cos.push(t.dataset.c); }
-      else if(a === "aifile"){ const c = R.cos[+t.dataset.i], f = t.files[0]; t.value = ""; if(!c || !f) return;
+      else if(a === "aifile"){ const c = R.cos[+t.dataset.i], fl = [...t.files]; t.value = ""; if(!c || !fl.length) return;
         FL.banner("계약서를 읽는 중입니다… (수십 초 걸릴 수 있습니다)");
-        try{ const x = await readContract(f); FL.banner("");
+        try{ const x = await readContract(fl); FL.banner("");
           const won = Number(x.amountWon) || 0, eok = won ? won / 1e8 : 0, net = x.vatIncluded === true ? eok / 1.1 : eok, netTxt = net ? (Math.round(net * 100) / 100) + "" : "";
-          const msg = `계약서에서 읽은 내용입니다. 맞는지 확인해 주세요.\n\n업체명: ${x.name || "-"}\n대표자: ${x.ceo || "-"}\n공종: ${x.trade || "-"}\n계약금액: ${won ? won.toLocaleString() + "원" : "-"} (${x.vatIncluded === true ? "부가세 포함 → 제외 환산" : x.vatIncluded === false ? "부가세 별도/제외" : "부가세 여부 불명"})\n→ 입력될 공사금액: ${netTxt ? netTxt + "억원" : "-"}${net >= LIMIT ? "  (노사협의체 대상)" : ""}\n산업안전보건관리비: ${Number(x.safetyCostWon) ? Number(x.safetyCostWon).toLocaleString() + "원" : "-"}\n공사기간: ${x.start || "-"} ~ ${x.end || "-"}\n도급인: ${x.client || "-"}\n\n입력칸에 적용할까요? (읽은 값이 있는 칸만 덮어씁니다)`;
+          const msg = `계약서에서 읽은 내용입니다. 맞는지 확인해 주세요.\n\n업체명: ${x.name || "-"}\n대표자: ${x.ceo || "-"}\n공종: ${x.trade || "-"}\n계약금액: ${won ? won.toLocaleString() + "원" : "-"} (${x.vatIncluded === true ? "부가세 포함 → 제외 환산" : x.vatIncluded === false ? "부가세 별도/제외" : "부가세 여부 불명"})\n→ 입력될 공사금액: ${netTxt ? netTxt + "억원" : "-"}${net >= LIMIT ? "  (노사협의체 대상)" : ""}\n산업안전보건관리비: ${Number(x.safetyCostWon) ? Number(x.safetyCostWon).toLocaleString() + "원" : "못 찾음 (원가계산서·내역서 파일도 함께 선택해 보세요)"}\n공사기간: ${x.start || "-"} ~ ${x.end || "-"}\n도급인: ${x.client || "-"}\n\n입력칸에 적용할까요? (읽은 값이 있는 칸만 덮어씁니다)`;
           if(!confirm(msg)) return;
           if(x.name) c.name = x.name; if(x.ceo) c.ceo = x.ceo; if(x.trade) c.trade = x.trade; if(netTxt) c.amount = netTxt; if(Number(x.safetyCostWon)) c.safety = String(Math.round(Number(x.safetyCostWon))); if(x.start) c.start = x.start; if(x.end) c.end = x.end;
-          try{ const d = await FL.drive.upload(f, { site: SITE, cab: "5-2" }); c.files.push({ fileName: d.name, mime: d.mime, driveId: d.id, driveLink: d.link }); }catch(_){ }
+          try{ for(const f of fl){ const d = await FL.drive.upload(f, { site: SITE, cab: "5-2" }); c.files.push({ fileName: d.name, mime: d.mime, driveId: d.id, driveLink: d.link }); } }catch(_){ }
           render(); alert("입력칸에 적용했습니다. 내용을 확인하고 '조직도 저장'을 눌러 주세요."); }
         catch(err){ FL.banner(""); alert("계약서를 읽지 못했습니다: " + (err.message || err)); } }
       else if(a === "fadd"){ const c = R.cos[+t.dataset.i]; if(!c) return; const fs = [...t.files]; if(!fs.length) return;
