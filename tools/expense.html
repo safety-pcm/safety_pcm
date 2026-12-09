@@ -231,7 +231,9 @@
     <div class="row"><label class="f">① 경비 원장 엑셀 (거래내역·분류규칙·본사예산_월별관리 시트)<input type="file" id="impLedger" accept=".xlsx"></label><button class="btn" id="btnImpLedger">가져오기</button></div>
     <div class="row"><label class="f">② 개인카드 사용명세서 엑셀 (예: 개인카드11월 시트)<input type="file" id="impCard" accept=".xlsx"></label>
       <label class="f">사용자<select id="impCardPerson"></select></label><button class="btn" id="btnImpCard">가져오기</button></div>
-    <div class="aistat" id="impStat"></div>
+    <div class="row"><label class="f">③ 사진으로 가져오기 (개인카드 사용명세서·카드 이용내역 캡처, 여러 장 가능)<input type="file" id="impPhoto" accept="image/*" multiple></label>
+      <label class="f">사용자<select id="impPhotoPerson"></select></label><button class="btn" id="btnImpPhoto">사진 읽기</button></div>
+    <div class="aistat" id="impStat">③은 AI가 표를 읽어 영수증 입력 화면의 확인표에 올려 주며, 확인 후 저장해야 반영됩니다. 이미 저장된 건(일자·금액이 같은 건)은 제외됩니다.</div>
   </div>
   <div class="panel">
     <h2>AI(Gemini) 키</h2>
@@ -362,7 +364,7 @@ function fillSelects(){
   const opt = (arr, all) => (all ? `<option value="">${all}</option>` : "") + arr.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
   const keep = id => { const el = $(id), v = el.value; return v; };
   const setSel = (id, html) => { const el = $(id); if(el.dataset.h === html) return; const v = el.value; el.innerHTML = html; el.dataset.h = html; if([...el.options].some(o => o.value === v)) el.value = v; };
-  setSel("rcPerson", opt(names)); setSel("mPerson", opt(names)); setSel("impCardPerson", opt(names));
+  setSel("rcPerson", opt(names)); setSel("mPerson", opt(names)); setSel("impCardPerson", opt(names)); setSel("impPhotoPerson", opt(names));
   setSel("txPerson", opt(names, "전체")); setSel("stPerson", opt(names.filter(n => n !== "법인카드")));
   setSel("txCat", opt(CATS.concat(["미분류"]), "전체"));
   setSel("mCat", `<option value="">자동 (규칙)</option>` + CATS.map(c => `<option>${c}</option>`).join(""));
@@ -935,8 +937,8 @@ function toJpeg(img, max, q){
 const PROMPT = `이 사진은 한국의 영수증(카드전표, 승차권, 숙박 결제내역 등)입니다. 사진에 보이는 결제 건을 모두 찾아 JSON 배열로만 답하세요. 각 항목은
 {"date":"YYYY-MM-DD(결제일, 모르면 빈 문자열)","merchant":"상호","bizNo":"사업자번호(숫자만, 없으면 빈 문자열)","amount":결제금액(정수, 원),"kind":"다음 중 하나: ${KINDS.join(", ")}"}
 형식입니다. 금액은 실제 결제(승인) 합계이며 쉼표 없이 숫자만 쓰세요. 읽을 수 없는 값은 추측하지 말고 비워 두세요. 한국도로공사 하이패스·통행료 영수증은 kind를 "톨비"로, 주유소 영수증은 "주유"로 쓰세요. 한 장에 영수증이 여러 개 있으면 각각 한 항목으로 쓰세요.`;
-async function aiRead(key, dataUrl){
-  const parts = [{ text:PROMPT }, { inline_data:{ mime_type:"image/jpeg", data:dataUrl.split(",")[1] } }];
+async function aiRead(key, dataUrl, prm){
+  const parts = [{ text:prm || PROMPT }, { inline_data:{ mime_type:"image/jpeg", data:dataUrl.split(",")[1] } }];
   const cand = S.aiModel ? [S.aiModel] : (await listModels(key)).slice(0, 4);
   let last;
   for(const m of cand){
@@ -1141,6 +1143,34 @@ $("btnImpCard").addEventListener("click", async () => {
     }
     st.className = "aistat " + (ok ? "ok" : "err"); st.textContent = msg;
   }catch(e){ console.warn(e); st.className = "aistat err"; st.textContent = "가져오지 못했습니다: " + e.message; }
+});
+
+const TPROMPT = () => `이 사진은 한국 회사의 개인카드 사용명세서(엑셀 표를 캡처하거나 출력한 것) 또는 카드 이용내역 화면입니다. 표에 있는 지출 행을 빠짐없이 모두 찾아 JSON 배열로만 답하세요. 각 항목은
+{"date":"YYYY-MM-DD(사용일자)","desc":"지출내용(표의 지출내용·용도 칸 그대로)","merchant":"거래처(상호)","bizNo":"사업자번호(숫자만, 없으면 빈 문자열)","amount":금액(정수, 원)}
+형식입니다. 제목, 머리글, 합계·소계 행, 결재란은 제외하세요. 날짜에 연도가 없으면 ${S.year}년으로 쓰세요. 금액은 쉼표 없이 숫자만 쓰고, 읽을 수 없는 값은 추측하지 말고 비워 두세요.`;
+$("btnImpPhoto").addEventListener("click", async () => {
+  const files = [...$("impPhoto").files], st = $("impStat"), bt = $("btnImpPhoto");
+  if(!files.length){ st.className = "aistat err"; st.textContent = "사진을 먼저 선택해 주세요."; return; }
+  const key = S.aiKey || S.lgKey;
+  if(!key){ st.className = "aistat err"; st.textContent = "아래에서 Gemini API 키를 먼저 등록해 주세요."; return; }
+  const person = $("impPhotoPerson").value; bt.disabled = true;
+  const have = {}; S.txns.filter(x => x.person === person).forEach(x => { const k = x.date + "|" + (Number(x.amount) || 0); have[k] = (have[k] || 0) + 1; });
+  let n = 0, add = 0, dup = 0, fail = 0;
+  for(const f of files){
+    n++; st.className = "aistat"; st.innerHTML = `<span class="spin"></span>${n}/${files.length}번째 사진을 읽고 있습니다…`;
+    try{
+      const img = await loadImg(f), ai = toJpeg(img, 2000, .9), arr = await aiRead(key, ai, TPROMPT());
+      arr.forEach(r => {
+        const amount = Number(String(r.amount || "").replace(/[^\d]/g, "")) || 0, date = String(r.date || "").slice(0, 10);
+        if(!amount) return;
+        const k = date + "|" + amount; if(have[k] > 0){ have[k]--; dup++; return; }
+        S.pending.push({ date, person, amount, desc:String(r.desc || r.kind || "기타"), merchant:String(r.merchant || ""), bizNo:String(r.bizNo || "").replace(/[^\d]/g, ""), img:"" }); add++;
+      });
+    }catch(e){ console.warn(e); fail++; st.className = "aistat err"; st.textContent = n + "번째 사진을 읽지 못했습니다: " + (e.message || e); await new Promise(r => setTimeout(r, 1500)); }
+  }
+  bt.disabled = false; $("impPhoto").value = "";
+  if(add){ showTab("rc"); renderPending(); $("rcSaveStat").className = "aistat ok"; $("rcSaveStat").textContent = `사진에서 ${add}건을 읽었습니다.` + (dup ? ` 이미 저장된 ${dup}건은 제외했습니다.` : "") + " 아래 표에서 일자·금액·지출내용을 확인한 뒤 저장하세요."; }
+  else{ st.className = fail ? "aistat err" : "aistat"; st.textContent = fail ? "읽은 건이 없습니다." : (dup ? `읽은 ${dup}건이 모두 이미 저장되어 있습니다.` : "표에서 지출 행을 찾지 못했습니다."); }
 });
 
 /* ---------- 엑셀 내보내기 ---------- */
