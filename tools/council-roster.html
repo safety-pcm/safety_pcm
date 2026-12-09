@@ -40,7 +40,7 @@ FL.start({
       const has = org => r.users.concat(r.workers).some(m => m.org === org), added = [], co0 = oc.company || "대라수건설(주)";
       (oc.own || []).filter(m => /^(현장소장|안전관리자|보건관리자)/.test(m.role) && m.name).forEach(m => { if(!r.users.some(u => u.org === co0 && u.name === m.name)){ r.users.push({ id: uid(), org: co0, title: m.title || m.role.replace(/\(.*\)/, ""), name: m.name, ceo: "", birth: "", trade: "" }); added.push(co0 + " " + m.name); } });
       if(!r.workers.some(w => w.org === co0) && r.users.some(u => u.org === co0)) r.workers.push({ id: uid(), org: co0, title: "근로자대표", name: "", ceo: "", birth: "", trade: "" });
-      (oc.cos || []).filter(c => c.name && parseFloat(c.amount) >= 20 && !has(c.name)).forEach(c => {
+      (oc.cos || []).filter(c => c.name && !String(c.kind || "").startsWith("분리") && parseFloat(c.amount) >= 20 && !has(c.name)).forEach(c => {
         r.users.push({ id: uid(), org: c.name, title: c.mgrTitle || "현장대리인", name: c.mgrName || "", ceo: c.ceo || "", birth: "", trade: "" });
         r.workers.push({ id: uid(), org: c.name, title: "근로자대표", name: "", ceo: "", birth: "", trade: c.trade || "" }); added.push(c.name);
       });
