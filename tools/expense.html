@@ -177,18 +177,18 @@
   <div class="panel">
     <div class="row"><label class="f">연도<select id="bdYear"></select></label><label class="f">기준월<select id="bdMonth"></select></label>
       <button class="btn" id="btnPrintBd">관리표 인쇄</button><button class="btn ghost" id="btnXlsBd">엑셀로 내보내기</button>
-      <span class="hint">자동 항목은 거래내역 분류에서 월별로 반영되고, 그 밖의 집행은 아래 지출결의서로 등록하면 해당 월에 합산됩니다. 기준월 이후 달은 집계에서 제외됩니다.</span></div>
+      <span class="hint">자동 항목은 거래내역 분류에서 월별로 반영되고, 파란색 칸은 직접 입력하면 바로 저장됩니다(지출결의서 금액 등). 기준월 이후 달은 집계에서 제외됩니다.</span></div>
     <div class="scroll"><table id="bdTbl"></table></div>
     <div class="aistat" id="bdWarn"></div>
-    <label class="f" style="margin-top:8px">비고 (인쇄·엑셀 하단에 들어갑니다)<textarea id="bdMemo" rows="2" style="width:100%" autocomplete="off" name="bd_memo_x"></textarea></label>
+    <label class="f" style="margin-top:8px">비고 · 지출결의 내용을 직접 입력 (인쇄·엑셀 하단에 들어갑니다)<textarea id="bdMemo" rows="8" style="width:100%" autocomplete="off" name="bd_memo_x"></textarea></label>
   </div>
   <div class="panel">
-    <h2>지출결의서 등록 <span class="hint">· 카드 외에 지출결의서로 집행한 건을 올리면 해당 월 집행액과 품의 내용에 들어가고, 첨부는 인쇄·엑셀 뒤에 붙습니다</span></h2>
+    <h2>지출결의서 스캔본 보관 <span class="hint">· 지출결의서 스캔본(사진·PDF)을 올려 보관만 합니다. 금액·비고에는 반영되지 않고, 첨부는 인쇄·엑셀 뒤에 붙습니다</span></h2>
     <div class="row">
       <label class="f">결의일자<input type="date" id="resDate"></label>
-      <label class="f">예산 항목<select id="resItem" style="max-width:260px"></select></label>
-      <label class="f">금액(원)<input type="number" id="resAmt" name="res_amt_x" autocomplete="off" style="width:120px"></label>
-      <label class="f">품의 내용<input id="resTitle" name="res_title_x" autocomplete="off" style="width:340px" placeholder="26년 1/4분기 사내 안전관리자 정기회의 외부 초빙강사료 지급"></label>
+      <label class="f" style="display:none">예산 항목<select id="resItem" style="max-width:260px"></select></label>
+      <label class="f" style="display:none">금액(원)<input type="number" id="resAmt" name="res_amt_x" autocomplete="off" style="width:120px"></label>
+      <label class="f">제목<input id="resTitle" name="res_title_x" autocomplete="off" style="width:340px" placeholder="26년 1/4분기 사내 안전관리자 정기회의 외부 초빙강사료 지급"></label>
       <label class="f">구분<input id="resTag" name="res_tag_x" list="resTagList" autocomplete="off" style="width:110px" placeholder="단발성"><datalist id="resTagList"><option value="단발성"><option value="월별지급 예정"></datalist></label>
       <label class="f">지출결의서 첨부 (사진·PDF)<input type="file" id="resFile" accept="image/*,application/pdf" multiple></label>
       <button class="btn" id="btnResAdd">등록</button>
@@ -490,7 +490,6 @@ function itemMonthly(it, year){
   const a = Array(13).fill(0);
   if(it.auto){ const s = ymSum(year, t => it.cats.includes(classify(t))); for(let i = 1; i <= 12; i++) a[i] = s[i]; }
   else { for(let i = 1; i <= 12; i++) a[i] = Number((it.man || {})[i]) || 0; }
-  RES.forEach(r => { if(String(r.itemId) === String(it.id) && String(r.date || "").startsWith(year + "-")){ a[Number(String(r.date).slice(5, 7))] += Number(r.amount) || 0; } });
   return a;
 }
 function bdBase(){ const y = Number($("bdYear").value) || S.year; let m = Number($("bdMonth").value); if(!m) m = (y === new Date().getFullYear()) ? new Date().getMonth() + 1 : 12; return { y, m }; }
@@ -516,7 +515,7 @@ function renderBd(){
     let st = ""; if(ann){ st = ex > ann ? "예산초과" : ex > ann * m / 12 ? "주의" : "정상"; if(st === "예산초과") over.push(it.title); }
     h += `<tr><td>${it.id}</td><td>${esc(it.title)}</td><td>${esc(it.apply || "")}</td><td>${esc(it.note || "")}${it.auto ? ` <span class="chip">자동</span>` : ""}</td>
       <td class="n"><input type="number" data-ann="${it.id}" value="${ann || ""}" style="width:104px"></td>` +
-      r.mm.slice(1).map((v, i) => (i + 1) > m ? `<td class="n" style="background:#f3f3f3"></td>` : `<td class="n"${it.auto ? "" : ` style="color:#2e75b6"`}>${v ? won(v) : ""}</td>`).join("") +
+      r.mm.slice(1).map((v, i) => (i + 1) > m ? `<td class="n" style="background:#f3f3f3"></td>` : `${it.auto ? `<td class="n">${v ? won(v) : ""}</td>` : `<td class="n" style="padding:0"><input data-man="${it.id}:${i + 1}" value="${v || ""}" inputmode="numeric" autocomplete="off" style="width:100%;min-width:54px;box-sizing:border-box;border:0;background:transparent;text-align:right;color:#2e75b6;font:inherit;padding:4px 5px"></td>`}`).join("") +
       `<td class="n"><b>${won(ex)}</b></td><td class="n">${acct(ann - ex)}</td><td class="n">${ann ? (ex / ann * 100).toFixed(1) + "%" : ""}</td>
       <td>${st ? `<span class="chip ${st === "예산초과" ? "bad" : st === "주의" ? "warn" : "good"}">${st}</span>` : ""}</td></tr>`;
   });
@@ -534,10 +533,10 @@ function renderRes(){
   if(!$("resDate").value){ const d = new Date(); $("resDate").value = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
   const y = Number($("bdYear").value) || S.year, list = resOf(y, 12);
   const bs = `style="padding:3px 8px;font-size:12px"`;
-  let h = `<tr><th>일자</th><th>항목</th><th>품의 내용</th><th class="n">금액</th><th>구분</th><th>첨부</th><th></th></tr>`;
+  let h = `<tr><th>일자</th><th>제목</th><th>구분</th><th>첨부</th><th></th></tr>`;
   list.forEach(r => { const it = items.find(i => String(i.id) === String(r.itemId));
-    h += `<tr><td>${esc(r.date)}</td><td>${it ? it.id + ". " + esc(it.title) : esc(String(r.itemId))}</td><td>${esc(r.title)}</td><td class="n">${won(r.amount)}</td><td>${esc(r.tag || "")}</td><td>${r.hasImg ? `<button class="btn ghost" ${bs} data-resview="${r.id}">보기</button>` : "-"}</td><td><button class="btn ghost" ${bs} data-resdel="${r.id}">삭제</button></td></tr>`; });
-  if(!list.length) h += `<tr><td colspan="7" style="text-align:center;color:#888">등록된 지출결의서가 없습니다.</td></tr>`;
+    h += `<tr><td>${esc(r.date)}</td><td>${esc(r.title)}</td><td>${esc(r.tag || "")}</td><td>${r.hasImg ? `<button class="btn ghost" ${bs} data-resview="${r.id}">보기</button>` : "-"}</td><td><button class="btn ghost" ${bs} data-resdel="${r.id}">삭제</button></td></tr>`; });
+  if(!list.length) h += `<tr><td colspan="5" style="text-align:center;color:#888">보관 중인 지출결의서 스캔본이 없습니다.</td></tr>`;
   $("resTbl").innerHTML = h;
 }
 async function pdfToImgs(file){
@@ -563,7 +562,7 @@ $("bdMemo").addEventListener("change", async () => { const y = Number($("bdYear"
 $("btnResAdd").addEventListener("click", async () => {
   const st = $("resStat"), bt = $("btnResAdd");
   const date = $("resDate").value, itemId = $("resItem").value, amount = Number($("resAmt").value) || 0, title = $("resTitle").value.trim(), tag = $("resTag").value.trim(), files = [...$("resFile").files];
-  if(!date || !itemId || !amount || !title){ st.className = "aistat err"; st.textContent = "일자·항목·금액·품의 내용을 모두 입력해 주세요."; return; }
+  if(!date || !title){ st.className = "aistat err"; st.textContent = "일자와 제목을 입력해 주세요."; return; }
   bt.disabled = true; st.className = "aistat"; st.innerHTML = '<span class="spin"></span>저장하는 중입니다…';
   try{
     const ims = []; for(const f of files){ if(f.type === "application/pdf" || /\.pdf$/i.test(f.name)) ims.push(...await pdfToImgs(f)); else ims.push(await loadImg(f)); }
@@ -573,7 +572,7 @@ $("btnResAdd").addEventListener("click", async () => {
     if(ims.length){ const arr = fitImgs(ims); batch.set(db.collection("ex_imgs").doc(id), { data:arr[0], extra:arr.slice(1), createdAt:iso() }); }
     await batch.commit(); RES.push({ id, ...doc });
     $("resAmt").value = ""; $("resTitle").value = ""; $("resTag").value = ""; $("resFile").value = "";
-    st.className = "aistat ok"; st.textContent = "등록했습니다. 해당 월 집행액에 반영되었습니다."; renderBd();
+    st.className = "aistat ok"; st.textContent = "스캔본을 보관했습니다."; renderBd();
   }catch(e){ console.warn(e); st.className = "aistat err"; st.textContent = "저장하지 못했습니다: " + e.message; }
   finally{ bt.disabled = false; }
 });
@@ -599,7 +598,7 @@ async function bdPrint(){
     M.rows.forEach(r => { const it = r.it;
       t += `<tr><td class="c">${it.id}</td><td class="l">${esc(it.title)}</td><td class="c">${esc(it.apply || "")}</td><td class="c">${esc(it.note || "")}</td><td class="n bl">${r.ann ? won(r.ann) : ""}</td>` + r.mm.slice(1).map(v => `<td class="n${it.auto ? "" : " bl"}">${v ? won(v) : ""}</td>`).join("") + `<td class="n">${r.ex ? won(r.ex) : "-"}</td><td class="n rem">${acct(r.ann - r.ex)}</td><td class="c">${r.ann ? (r.ex / r.ann * 100).toFixed(1) + "%" : ""}</td><td></td></tr>`; });
     t += `<tr class="tot"><td></td><td>계</td><td></td><td></td><td class="n">${won(M.totA)}</td>` + M.totM.slice(1).map(v => `<td class="n">${v ? won(v) : "-"}</td>`).join("") + `<td class="n">${won(M.totE)}</td><td class="n rem">${acct(M.totA - M.totE)}</td><td class="c">${M.totA ? (M.totE / M.totA * 100).toFixed(1) + "%" : ""}</td><td></td></tr></table>`;
-    const blk = `<div class="blk"><div class="lab">지출결의서 품의 내용</div><div class="txt">${lines.length ? lines.map(esc).join("<br>") : "&nbsp;"}</div></div><div class="blk"><div class="lab">비 고</div><div class="txt">${memo ? esc(memo).replace(/\n/g, "<br>") : "&nbsp;"}</div></div>`;
+    const blk = `<div class="blk"><div class="lab">비 고</div><div class="txt">${memo ? esc(memo).replace(/\n/g, "<br>") : "&nbsp;"}</div></div>`;
     const ap = `<table class="ap"><tr><td rowspan="2" class="al">결<br>재</td><th>담 당</th><th>검 토</th><th>확 인</th><th>승 인</th></tr><tr><td></td><td></td><td></td><td></td></tr></table>`;
     const css = `@page land{size:A4 landscape;margin:0}@page port{size:A4 portrait;margin:0}
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -667,9 +666,7 @@ async function bdXlsx(){
     for(let r = HR; r <= rt; r++) ws.getCell(r, 19).border = { top:thin, bottom:thin, left:med, right:med };
     const L = Math.max(lines.length, 1), rb = rt + 1;
     const blockLabel = (r1, r2, text) => { ws.mergeCells(r1, 1, r2, 2); const q = ws.getCell(r1, 1); q.value = text; q.font = { name:FN, size:9, bold:true }; q.alignment = { horizontal:"center", vertical:"middle", wrapText:true }; for(let r = r1; r <= r2; r++) for(let c = 1; c <= 2; c++) ws.getCell(r, c).border = box; };
-    blockLabel(rb, rb + L - 1, "지출결의서 품의 내용");
-    for(let j = 0; j < L; j++){ const r = rb + j; ws.mergeCells(r, 3, r, 21); const q = ws.getCell(r, 3); q.value = lines[j] || ""; q.font = { name:FN, size:9 }; q.alignment = { horizontal:"left", vertical:"middle" }; for(let c = 3; c <= 21; c++) ws.getCell(r, c).border = box; ws.getRow(r).height = 16; }
-    const rm = rb + L; blockLabel(rm, rm, "비 고"); ws.mergeCells(rm, 3, rm, 21); const mq = ws.getCell(rm, 3); mq.value = memo; mq.font = { name:FN, size:9 }; mq.alignment = { horizontal:"left", vertical:"middle", wrapText:true };
+    const rm = rb; blockLabel(rm, rm, "비 고"); ws.mergeCells(rm, 3, rm, 21); const mq = ws.getCell(rm, 3); mq.value = memo; mq.font = { name:FN, size:9 }; mq.alignment = { horizontal:"left", vertical:"middle", wrapText:true };
     for(let c = 3; c <= 21; c++) ws.getCell(rm, c).border = box; ws.getRow(rm).height = Math.max(24, 15 * (memo ? memo.split("\n").length : 1));
     ws.pageSetup.printArea = "A1:U" + rm;
     if(att.length){
@@ -697,8 +694,8 @@ $("bdTbl").addEventListener("change", async e => {
   const el = e.target; const items = S.items || (S.items = JSON.parse(JSON.stringify(DEF_ITEMS)));
   const y = Number($("bdYear").value) || S.year;
   if(el.dataset.ann){ items.find(i => i.id == el.dataset.ann).annual = Number(el.value) || 0; }
-  if(el.dataset.man){ const [id, m] = el.dataset.man.split(":"); const it = items.find(i => i.id == id); (it.man = it.man || {}); it.man[m] = Number(el.value) || 0; }
-  try{ await db.collection("ex_config").doc("budget" + y).set({ items:items, updatedAt:iso(), updatedBy:S.user.uid }, { merge:true }); }catch(err){ onErr(err); }
+  if(el.dataset.man){ const [id, m] = el.dataset.man.split(":"); const it = items.find(i => i.id == id); (it.man = it.man || {}); it.man[m] = Number(String(el.value).replace(/,/g, "")) || 0; }
+  try{ await db.collection("ex_config").doc("budget" + y).set({ items:items, updatedAt:iso(), updatedBy:S.user.uid }, { merge:true }); renderBd(); }catch(err){ onErr(err); }
 });
 
 const smCss = pre => [
