@@ -23,8 +23,8 @@
    ========================================================================= */
 FL.start({
   key: "rk", title: "중점관리 위험요인 일일점검표",
-  tabs: [["w", "작성"], ["l", "작성 목록"]],
-  hashMap: { rk: "w" },
+  tabs: [["t", "오늘 점검"], ["w", "위험성평가표 접수·작성"], ["l", "작성 목록"]],
+  hashMap: { rk: "t" },
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc, COL = "rk_checks";
     const ROLES = [["co", "협력업체 담당자", "협력업체 담당자", "상·중 등급"], ["sup", "관리감독자", "관리감독자", "상 등급"], ["sf", "안전관리자", "안전관리자", "상 등급"]];
@@ -32,13 +32,77 @@ FL.start({
     const blankRole = () => ({ name: "", days: {} });  /* days["i_d"] = "○" | "×" */
     const blank = () => {
       const from = FL.today();
-      return { site: FL.siteList[0] || "", company: "", round: "", from, to: FL.addDays(from, 6),
+      return { site: FL.siteList[0] || "", company: "", round: "", from, to: FL.addDays(from, 13),
         risks: [blankRisk("상"), blankRisk("상"), blankRisk("중")], co: blankRole(), sup: blankRole(), sf: blankRole(), role: "co" };
     };
     let F = blank(), editId = null, picker = null, docs = [];
     const pics = {};   /* "role|i" -> [dataURL] */
-    const dayList = () => Array.from({ length: 7 }, (_, d) => FL.addDays(F.from, d));
+    const nDays = (a, b) => Math.max(1, Math.min(31, Math.round((new Date(b) - new Date(a)) / 864e5) + 1 || 7));
+    const dayList = () => Array.from({ length: nDays(F.from, F.to) }, (_, d) => FL.addDays(F.from, d));
     const targets = role => F.risks.map((r, i) => ({ r, i })).filter(x => role === "co" ? (x.r.hazard || x.r.measure) : (x.r.grade === "상" && (x.r.hazard || x.r.measure)));
+
+    /* ---- 현장 조직도(협력업체·원청 담당자) 연동 ---- */
+    let CFG = {}; const TODAYS = () => FL.today();
+    const coActive = c => c.name && !(c.aEnd && c.aEnd <= TODAYS()) && ((c.aStart || c.start) ? (c.aStart || c.start) <= TODAYS() : true);
+    const activeCos = site => (((CFG.orgchart || {})[FL.key(site)] || {}).cos || []).filter(coActive);
+    const ownNames = (site, c) => { const own = ((CFG.orgchart || {})[FL.key(site)] || {}).own || [], pick = role => { const l = own.filter(m => m.role === role && m.name), m = l.find(x => (x.cos || []).includes(c.id)) || l[0]; return m ? m.name : ""; }; return { sup: pick("관리감독자"), sf: pick("안전관리자") }; };
+    /* ---- 위험성평가표 AI 읽기 (Gemini · lg_config/main.geminiKey 공용) ---- */
+    const b64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = () => rej(new Error("파일을 읽지 못했습니다.")); r.readAsDataURL(f); });
+    async function aiRead(files){
+      try{
+        FL.banner("위험성평가표를 AI가 읽는 중입니다… (10~30초)");
+        let cfg = {}; try{ const g = await db.collection("lg_config").doc("main").get(); cfg = g.exists ? g.data() : {}; }catch(_){}
+        const key = cfg.geminiKey || (function(){ try{ return localStorage.getItem("toolbox_gemini_key") || ""; }catch(_){ return ""; } })();
+        if(!key) throw new Error("Gemini 키를 찾지 못했습니다. '현장 조직도' 화면의 AI 키 설정에서 먼저 입력해 주세요.");
+        const parts = [{ text: `건설현장 협력업체가 제출한 위험성평가표(사진 또는 PDF)입니다. 표의 위험요인을 모두 읽어 JSON 한 개만 출력하세요. 불확실하면 빈 문자열.
+{"company":"협력업체명(없으면 빈 문자열)","risks":[{"grade":"위험성 등급: 상, 중, 하 중 하나(표에 '높음/보통/낮음', 점수가 있으면 상/중/하로 환산)","hazard":"유해·위험요인","measure":"감소대책","place":"작업위치 또는 작업명"}]}
+등급이 상·중·하로 구분되지 않았으면 위험성이 가장 큰 순으로 판단하되 불확실하면 "중". 표에 있는 순서를 유지하세요.` }];
+        for(const f of files) parts.push({ inline_data: { mime_type: f.type || "image/jpeg", data: await b64(f) } });
+        const body = JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { temperature: 0, responseMimeType: "application/json" } });
+        let r = null, err = ""; for(const m of (cfg.model ? [cfg.model] : ["gemini-2.5-flash", "gemini-2.0-flash"])){ for(let t = 0; t < 3; t++){ r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body }); if(r.ok) break; const j = await r.json().catch(() => ({})); err = (j.error && j.error.message) || ("AI 호출 실패(" + r.status + ")"); if(![500, 502, 503, 504].includes(r.status)) break; await new Promise(z => setTimeout(z, (t + 1) * 3000)); } if(r.ok) break; }
+        if(!r.ok) throw new Error(err);
+        const j = await r.json(), txt = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(x => x.text || "").join(""), mm = /\{[\s\S]*\}/.exec(txt); if(!mm) throw new Error("읽은 결과를 해석하지 못했습니다.");
+        const out = JSON.parse(mm[0]), rs = (out.risks || []).filter(x => x && (x.hazard || x.measure)), keep = rs.filter(x => x.grade === "상" || x.grade === "중"), low = rs.length - keep.length;
+        if(!keep.length) throw new Error("상·중 등급 위험요인을 찾지 못했습니다." + (low ? ` (하 등급 ${low}건은 제외)` : ""));
+        keep.sort((a, b) => (a.grade === "상" ? 0 : 1) - (b.grade === "상" ? 0 : 1));
+        FL.banner(""); if(!confirm(`위험요인 ${keep.length}건(상 ${keep.filter(x => x.grade === "상").length} · 중 ${keep.filter(x => x.grade === "중").length}${low ? ", 하 " + low + "건 제외" : ""})을 읽었습니다.\n현재 입력된 위험요인을 바꿔 넣을까요?`)) return;
+        F.risks = keep.map(x => ({ grade: x.grade, hazard: String(x.hazard || ""), measure: String(x.measure || ""), place: String(x.place || "") }));
+        ROLES.forEach(x => { F[x[0]].days = {}; }); Object.keys(pics).forEach(k => delete pics[k]);
+        if(!F.company.trim() && out.company) F.company = String(out.company);
+        renderForm(); alert("입력칸에 적용했습니다. 위험요인·등급을 확인하고 '점검표 저장'을 눌러 주세요.");
+      }catch(e){ FL.banner(""); alert("읽지 못했습니다: " + (e.message || e)); }
+    }
+
+    /* ---------- 오늘 점검: 현재 투입 업체의 2주 위험성평가표 → 매일 ○/× 한 번 누르기 ---------- */
+    let TS = "";
+    const cover = (l, d) => l.from <= d && d <= l.to;
+    const roleTargets = (l, role) => (l.risks || []).map((r, i) => ({ r, i })).filter(x => (x.r.hazard || x.r.measure) && (role === "co" || x.r.grade === "상"));
+    function renderToday(){
+      const host = $("v-t"); if(!host) return; const ro = !ctx.canWrite(), d = TODAYS();
+      if(!TS || !FL.siteList.includes(TS)) TS = FL.siteList[0] || "";
+      const cur = docs.filter(l => l.site === TS && cover(l, d)), act = activeCos(TS);
+      const noDoc = act.filter(c => !cur.some(l => l.company === c.name)), soon = cur.filter(l => { const left = Math.round((new Date(l.to) - new Date(d)) / 864e5); return left <= 2; });
+      let todo = 0, done = 0, bad = 0;
+      const cards = cur.map(l => { const di = Math.round((new Date(d) - new Date(l.from)) / 864e5);
+        const rows = ROLES.map(ro_ => { const R = l[ro_[0]] || {}, tg = roleTargets(l, ro_[0]); if(!tg.length) return "";
+          return `<div style="margin:6px 0 2px;font-size:12.5px;font-weight:700">${ro_[1]}${R.name ? " · " + esc(R.name) : ""} <span style="font-weight:400;color:var(--ink-soft)">(${ro_[3]})</span></div>` + tg.map(({ r, i }) => { const v = (R.days || {})[`${i}_${di}`] || ""; todo++; if(v) done++; if(v === "×") bad++;
+            return `<div style="display:flex;gap:8px;align-items:center;padding:4px 0;border-top:1px dashed var(--line)"><span style="flex:1;font-size:13px"><b style="color:${r.grade === "상" ? "#b91c1c" : "#b45309"}">[${esc(r.grade)}]</b> ${esc(r.hazard || r.measure)}${r.place ? ` <span class="hint">· ${esc(r.place)}</span>` : ""}</span>${ro ? `<b>${esc(v) || "-"}</b>` : `<button type="button" class="sbtn${v === "○" ? " pri" : ""}" data-t="${esc(l.id)}|${ro_[0]}|${i}|${di}|○">○ 양호</button><button type="button" class="sbtn${v === "×" ? " danger" : ""}" data-t="${esc(l.id)}|${ro_[0]}|${i}|${di}|×">× 미흡</button>`}</div>`; }).join(""); }).join("");
+        return `<div class="card" style="margin:10px 0"><div style="font-weight:700">${esc(l.company)} <span class="hint">${esc(l.from.slice(5))} ~ ${esc(l.to.slice(5))} · ${di + 1}일차</span></div>${rows}</div>`; }).join("");
+      host.innerHTML = `<div class="card"><h2>오늘 점검 — ${esc(FL.dateKo ? FL.dateKo(d) : d)}</h2>
+        <div class="hint" style="line-height:1.7">협력업체가 2주마다 내는 위험성평가표에서 확정된 <b>상·중 위험요인</b>을 매일 확인합니다. <b>상 등급</b>은 협력업체 담당자·원청 관리감독자·안전관리자가, <b>중 등급</b>은 협력업체 담당자가 확인하고, 누른 결과는 바로 저장되어 7-1 문서(점검표)로 출력됩니다. 확인한 위험요인은 TBM 일지에서 그대로 불러와 교육할 수 있습니다.</div>
+        <label class="first">현장</label><select id="tSite">${FL.siteList.map(n => `<option${n === TS ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
+        <div class="btns" style="margin:8px 0"><span class="tag">진행 중 평가표 ${cur.length}건</span><span class="tag">오늘 확인 ${done} / ${todo}</span>${bad ? `<span class="tag" style="color:#b91c1c">미흡 ${bad}건</span>` : ""}</div>
+        ${noDoc.length ? `<div class="hint" style="color:#b91c1c;margin:6px 0"><b>투입 중인데 진행 중인 위험성평가표가 없는 업체:</b> ${noDoc.map(c => esc(c.name)).join(", ")} — '접수·작성' 탭에서 2주 평가표를 입력하세요.</div>` : ""}
+        ${soon.length ? `<div class="hint" style="color:#b45309;margin:6px 0"><b>평가표 기간이 곧 끝납니다:</b> ${soon.map(l => esc(l.company) + "(~" + esc(l.to.slice(5)) + ")").join(", ")} — 다음 2주 평가표를 받아 주세요.</div>` : ""}
+        ${cards || `<div class="empty">오늘 기간에 해당하는 위험성평가표가 없습니다.</div>`}</div>`;
+      $("tSite").onchange = e => { TS = e.target.value; renderToday(); };
+    }
+    $("v-t").addEventListener("click", async e => {
+      const b = e.target.closest("button[data-t]"); if(!b || !ctx.canWrite()) return;
+      const [id, role, i, di, v] = b.dataset.t.split("|"), l = docs.find(x => x.id === id); if(!l) return;
+      const cur = ((l[role] || {}).days || {})[`${i}_${di}`], nv = cur === v ? "" : v;
+      try{ await db.collection(COL).doc(id).update({ [`${role}.days.${i}_${di}`]: nv, updatedAt: FL.iso(), updatedByName: ctx.name }); FL.banner(""); }catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
+    });
 
     function renderForm(){
       const ro = !ctx.canWrite();
@@ -46,6 +110,9 @@ FL.start({
       $("v-w").innerHTML = `<div class="card"><h2>${editId ? "점검표 수정" : "점검표 작성"}</h2>
         <div class="row3"><div><label>현장</label>${FL.sel("site", F.site, FL.siteList, false, ro)}</div><div><label>협력업체명</label>${FL.inp("company", F.company, {ro})}</div><div><label>회차 (월 / 회차)</label>${FL.inp("round", F.round, {ph:"예: 11월 4회차", ro})}</div></div>
         <div class="row2"><div><label>점검기간 시작</label>${FL.inp("from", F.from, {type:"date", ro})}</div><div><label>점검기간 종료</label>${FL.inp("to", F.to, {type:"date", ro})}</div></div>
+        ${ro ? "" : `<div class="btns" style="margin:6px 0"><select id="coPick" style="max-width:260px"><option value="">투입 협력업체에서 선택…</option>${activeCos(F.site).map(c => `<option value="${esc(c.id)}">${esc(c.name)}${c.trade ? " (" + esc(c.trade) + ")" : ""}</option>`).join("")}</select>
+          <button class="sbtn wr" type="button" data-act="aiRead" style="font-weight:700">협력업체 위험성평가표 사진·PDF로 위험요인 자동 입력(AI)</button><input type="file" id="aiFile" accept="image/*,application/pdf" multiple hidden></div>
+          <div class="hint">협력업체를 고르면 현장 조직도의 현장 책임자·원청 관리감독자·안전관리자 성명이 자동으로 들어갑니다. 2주마다 받는 위험성평가표를 찍어 올리면 위험요인·감소대책·등급(상/중)을 AI가 읽어 채웁니다 — 내용은 꼭 확인하세요.</div>`}
         <h3>□ 확정된 위험요인 <span style="font-weight:400;color:var(--ink-faint)">(수시 위험성평가 회의 결과)</span></h3>
         <div class="rows">${F.risks.map((r, i) => `<div class="rrow" style="grid-template-columns:70px 1.4fr 1.4fr 1fr auto">
           ${FL.sel(`risks.${i}.grade`, r.grade, ["상", "중"], false, ro)}
@@ -72,7 +139,11 @@ FL.start({
         FL.makePicker(m, pics[k], 3); if(ro) m.style.display = "none";
       });
     }
-    FL.bind($("v-w"), () => F, k => { if(k === "from"){ F.to = FL.addDays(F.from, 6); renderForm(); } });
+    $("v-w").addEventListener("change", e => {
+      if(e.target.id === "coPick"){ const c = activeCos(F.site).find(x => x.id === e.target.value); if(!c) return; F.company = c.name; if(c.mgrName) F.co.name = c.mgrName; const o = ownNames(F.site, c); if(o.sup) F.sup.name = o.sup; if(o.sf) F.sf.name = o.sf; renderForm(); }
+      if(e.target.id === "aiFile"){ const fl = [...e.target.files]; e.target.value = ""; if(fl.length) aiRead(fl); }
+    });
+    FL.bind($("v-w"), () => F, k => { if(k === "from"){ F.to = FL.addDays(F.from, 13); renderForm(); } });
     FL.bindSeg($("v-w"), () => F, () => { const y = window.scrollY; renderForm(); window.scrollTo(0, y); });
     /* 위험요인·등급 입력을 마치면(포커스 이동 시) 아래 점검 대상 목록을 갱신 */
     $("v-w").addEventListener("change", e => {
@@ -82,6 +153,7 @@ FL.start({
     $("v-w").addEventListener("click", e => {
       const rb = e.target.closest("#roleSeg button"); if(rb){ F.role = rb.dataset.role; renderForm(); return; }
       if(e.target.id === "btnSave"){ save(); return; }
+      if(e.target.closest("[data-act=aiRead]")){ $("aiFile").click(); return; }
       const b = e.target.closest("[data-act]"); if(!b) return;
       const a = b.dataset.act, i = +b.dataset.i;
       if(a === "rAdd"){ F.risks.push(blankRisk("중")); renderForm(); }
@@ -118,7 +190,7 @@ FL.start({
     /* ---------- 출력: 협력업체 / 관리감독자 / 안전관리자 3쪽 ---------- */
     function docHtml(L, photos){
       const n = v => (v === "" || v == null) ? "" : esc(v);
-      const days = Array.from({ length: 7 }, (_, d) => FL.addDays(L.from, d));
+      const days = Array.from({ length: nDays(L.from, L.to) }, (_, d) => FL.addDays(L.from, d));
       const period = `${(L.from || "").replace(/-/g, ".")} ~ ${(L.to || "").replace(/-/g, ".")}`;
       return ROLES.map((ro, ri) => {
         const R = L[ro[0]] || {}, list = (L.risks || []).map((r, i) => ({ r, i })).filter(x => (x.r.hazard || x.r.measure) && (ro[0] === "co" || x.r.grade === "상"));
@@ -131,9 +203,9 @@ FL.start({
         <table><tr><th style="width:5%">NO</th><th style="width:7%">등급</th><th style="width:34%">확정된 위험요인</th><th>확정된 감소대책</th><th style="width:16%">작업위치</th></tr>
           ${(risks.length ? risks : [{ r:{}, i:0 }]).map(({ r, i }) => `<tr><td class="c">${i + 1}</td><td class="c">${n(r.grade)}</td><td>${n(r.hazard)}</td><td>${n(r.measure)}</td><td>${n(r.place)}</td></tr>`).join("")}</table>
         <div class="sec">□ 일일 이행 확인 (매일 사진 첨부 후 판정 선택: ○ 양호 / × 미흡)</div>
-        <table><tr><th style="width:5%">NO</th><th style="width:7%">등급</th><th style="width:9%">구분</th>${days.map(d => `<th>${d.slice(5).replace("-", "/")}<br>(${FL.dow(d)})</th>`).join("")}</tr>
+        <table><tr><th style="width:5%">NO</th><th style="width:7%">등급</th><th style="width:9%">구분</th>${days.map(d => `<th style="font-size:${days.length > 8 ? "6.5pt" : "inherit"};white-space:nowrap;padding:1pt">${days.length > 8 ? (+d.slice(5, 7)) + "/" + (+d.slice(8)) : d.slice(5).replace("-", "/")}<br>(${FL.dow(d)})</th>`).join("")}</tr>
           ${risks.map(({ r, i }) => { const ph = photos.filter(p => p.key === `${ro[0]}|${i}`);
-            return `<tr><td class="c" rowspan="2">${i + 1}</td><td class="c" rowspan="2">${n(r.grade)}</td><td class="c">이행 사진</td><td colspan="7" style="font-size:8pt">${ph.length ? `사진 ${ph.length}장 첨부 (뒷면)` : ""}</td></tr>
+            return `<tr><td class="c" rowspan="2">${i + 1}</td><td class="c" rowspan="2">${n(r.grade)}</td><td class="c">이행 사진</td><td colspan="${days.length}" style="font-size:8pt">${ph.length ? `사진 ${ph.length}장 첨부 (뒷면)` : ""}</td></tr>
             <tr><td class="c">판정</td>${days.map((d, di) => `<td class="c"><b>${n((R.days || {})[`${i}_${di}`])}</b></td>`).join("")}</tr>`; }).join("")}</table>
         ${(() => { const ph = photos.filter(p => p.key.startsWith(ro[0] + "|")); return ph.length ? `<div class="sec">※ 이행 사진 (${ro[1]})</div><div class="ph">${ph.map(p => `<div><img src="${p.data}" alt=""><div>${(+p.key.split("|")[1]) + 1}번 위험요인</div></div>`).join("")}</div>` : ""; })()}
         </div>`; }).join("");
@@ -164,13 +236,15 @@ FL.start({
       }).join("") : `<div class="empty">작성한 점검표가 없습니다.</div>`;
     }
 
-    renderForm(); renderList();
+    renderForm(); renderList(); renderToday();
+    db.collection("pc_meetings").doc("_config").onSnapshot(sn => { CFG = sn.exists ? sn.data() : {}; renderToday(); const a = document.activeElement; if(!(a && a.closest && a.closest("#v-w") && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) renderForm(); }, () => {});
     FL.onSites(() => {
+      renderToday();
       if(!editId && !FL.siteList.includes(F.site)) F.site = FL.siteList[0] || "";
       const a = document.activeElement; if(!(a && a.closest && a.closest("#v-w") && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) renderForm();
       renderList();
     });
-    db.collection(COL).orderBy("from", "desc").limit(300).onSnapshot(s => { docs = s.docs.map(d => ({ id: d.id, ...d.data() })); FL.banner(""); renderList(); }, FL.onErr);
+    db.collection(COL).orderBy("from", "desc").limit(300).onSnapshot(s => { docs = s.docs.map(d => ({ id: d.id, ...d.data() })); FL.banner(""); renderList(); renderToday(); }, FL.onErr);
   }
 });
 </script>

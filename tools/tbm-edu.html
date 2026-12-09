@@ -64,6 +64,7 @@ FL.start({
         ${ro ? "" : `<div class="btns"><button class="sbtn wr" type="button" data-act="wAdd">+ 작업 추가</button></div>`}
 
         <h3>■ 위험성평가</h3>
+        ${ro ? "" : `<div class="btns" style="margin:0 0 8px"><button class="sbtn wr" type="button" data-act="rkLoad" style="font-weight:700">오늘의 중점관리 위험요인 불러오기 (중점관리 점검표 연동)</button></div>`}
         <div class="rows">${T.risks.map((r, i) => `<div class="rrow" style="grid-template-columns:1fr">
           <div class="row2"><input type="text" data-k="risks.${i}.hazard" value="${esc(r.hazard)}" placeholder="${i + 1}. 잠재 유해위험 요인"${ro ? " readonly" : ""}><input type="text" data-k="risks.${i}.measure" value="${esc(r.measure)}" placeholder="수립/확정한 안전보건대책"${ro ? " readonly" : ""}></div>
           <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--ink-soft)"><span>중점관리항목 ${FL.segHtml(`risks.${i}.key`, r.key, [["예", "g"], ["아니오", "n"]], ro)}</span><span>금일 작업 ${FL.segHtml(`risks.${i}.today`, r.today, [["예", "g"], ["아니오", "n"]], ro)}</span>
@@ -83,6 +84,26 @@ FL.start({
       if(ro) $("tbPk").style.display = "none";
     }
     FL.bind($("v-tw"), () => T, k => { if(k === "riskNos" || k === "method" || k.startsWith("done.")){ if(k.startsWith("done.")) return; /* 문구 갱신 */ const a = document.activeElement; tbRefreshText(); } });
+    /* 중점관리 위험요인 점검표(rk_checks) → TBM 위험성평가 칸 자동 입력: 현장·교육일 기준 진행 중인 2주 평가표의 상·중 위험요인 */
+    async function rkLoad(){
+      try{
+        const sn = await db.collection("rk_checks").orderBy("from", "desc").limit(300).get(), d = (T.at || "").slice(0, 10) || FL.today();
+        let l = sn.docs.map(x => ({ id: x.id, ...x.data() })).filter(x => x.site === T.site && x.from <= d && d <= x.to);
+        if(!l.length){ alert(`${T.site || "선택 현장"}에 ${d} 기간의 중점관리 위험요인 점검표가 없습니다.\n'중점관리 위험요인 점검표 → 접수·작성'에서 협력업체 2주 위험성평가표를 먼저 입력해 주세요.`); return; }
+        if(T.company.trim()){ const m = l.filter(x => x.company === T.company.trim()); if(m.length) l = m; }
+        let pick = l[0];
+        if(l.length > 1){ const n = prompt("불러올 협력업체 번호를 입력하세요.\n" + l.map((x, i) => `${i + 1}. ${x.company}`).join("\n"), "1"); if(!n) return; pick = l[(+n || 1) - 1]; if(!pick) return; }
+        const rs = (pick.risks || []).map((r, i) => ({ r, no: i + 1 })).filter(x => (x.r.hazard || x.r.measure) && (x.r.grade === "상" || x.r.grade === "중"));
+        if(!rs.length){ alert("상·중 등급 위험요인이 없습니다."); return; }
+        const has = T.risks.some(r => r.hazard || r.measure);
+        if(has && !confirm(`${pick.company}의 상·중 위험요인 ${rs.length}건으로 위험성평가 칸을 바꿔 넣을까요?`)) return;
+        if(!T.company.trim()) T.company = pick.company;
+        T.risks = rs.map(x => ({ hazard: (x.r.grade === "상" ? "[상] " : "[중] ") + (x.r.hazard || ""), measure: x.r.measure || "", key: "예", today: "예" }));
+        T.riskNos = rs.map(x => x.no).join(", ");
+        if(!T.works.some(w => w.place || w.detail)) T.works = rs.map(x => x.r.place).filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 4).map(pl => ({ place: pl, detail: "", count: "", who: "" })).concat([{ place:"", detail:"", count:"", who:"" }]);
+        tbForm();
+      }catch(e){ FL.onErr(e); alert("불러오지 못했습니다."); }
+    }
     function tbRefreshText(){
       document.querySelectorAll("#v-tw label.chk span").forEach((sp, i) => { sp.textContent = `${i + 1}. ` + TB_ITEMS[i].replace("{riskNos}", T.riskNos || "  ").replace("{method}", T.method || "      "); });
     }
@@ -94,6 +115,7 @@ FL.start({
       else if(a === "wDel"){ T.works.splice(i, 1); if(!T.works.length) T.works.push({ place:"", detail:"", count:"", who:"" }); tbForm(); }
       else if(a === "rAdd"){ T.risks.push({ hazard:"", measure:"", key:"", today:"" }); tbForm(); }
       else if(a === "rDel"){ T.risks.splice(i, 1); if(!T.risks.length) T.risks.push({ hazard:"", measure:"", key:"", today:"" }); tbForm(); }
+      else if(a === "rkLoad") rkLoad();
       else if(a === "tNew"){ if(confirm("작성 중인 내용을 지우고 새 일지를 시작할까요?")){ T = tbBlank(); tbId = null; tbPics.length = 0; tbForm(); } }
       else if(a === "tPrint") FL.showDoc(tbDoc(T, tbPics.map(d => ({ data:d }))), false);
       else if(a === "tOpinion") window.open("participation.html?route=TBM&site=" + encodeURIComponent(T.site || "") + "#op", "_blank");

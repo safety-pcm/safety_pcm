@@ -185,6 +185,7 @@
         <div><label>현장</label><select id="ptSite"></select></div>
         <div><label>점검일자</label><input type="date" id="ptDate"></div>
       </div>
+      <div id="ptRk" style="margin-top:12px"></div>
       <div id="ptChecklist" style="margin-top:14px"></div>
       <div class="score"><span>실시간 이행률</span><b id="ptScore">—</b></div>
       <button class="primary" id="ptSubmit">점검 결과 제출</button>
@@ -434,6 +435,15 @@ function fillSelect(sel, names, {all, allLabel, emptyLabel} = {}){
   if(!all && !names.length){ const o = document.createElement("option"); o.value = ""; o.textContent = emptyLabel || "(등록된 현장 없음)"; sel.appendChild(o); return; }
   names.forEach(n => { const o = document.createElement("option"); o.value = n; o.textContent = n; sel.appendChild(o); });
   if(names.includes(prev)) sel.value = prev;
+}
+/* 중점관리 위험요인 점검표(rk_checks) 연동 — 순회점검 때 현장에서 확인할 오늘의 상·중 위험요인 */
+function renderRk(){
+  const host = $("ptRk"); if(!host) return; const site = $("ptSite").value, d = $("ptDate").value || nowInput().slice(0, 10);
+  const L = (S.rk || []).filter(x => x.site === site && x.from <= d && d <= x.to);
+  if(!L.length){ host.innerHTML = site ? `<div class="hint" style="border:1px dashed var(--line,#ccc);border-radius:8px;padding:8px 10px">이 현장·날짜에 진행 중인 중점관리 위험요인(협력업체 2주 위험성평가표)이 없습니다.</div>` : ""; return; }
+  host.innerHTML = `<div style="border:1px solid var(--line,#ccc);border-radius:8px;padding:8px 10px"><b>오늘 중점관리 위험요인 — 순회 시 현장에서 이행 여부를 확인하세요</b>` + L.map(l => { const di = Math.round((new Date(d) - new Date(l.from)) / 864e5);
+    const rows = (l.risks || []).map((r, i) => ({ r, i })).filter(x => x.r.hazard && (x.r.grade === "상" || x.r.grade === "중")); const chk = (role, i) => ((l[role] || {}).days || {})[i + "_" + di] || "";
+    return `<div style="margin-top:6px;font-size:13px"><b>${esc(l.company)}</b> <span class="hint">(${esc(l.from.slice(5))}~${esc(l.to.slice(5))})</span>` + rows.map(({ r, i }) => `<div style="padding:2px 0">· <b style="color:${r.grade === "상" ? "#b91c1c" : "#b45309"}">[${esc(r.grade)}]</b> ${esc(r.hazard)}${r.place ? " <span class='hint'>(" + esc(r.place) + ")</span>" : ""} <span class="hint">— 오늘 확인: 협력 ${chk("co", i) || "-"}${r.grade === "상" ? " · 관리감독 " + (chk("sup", i) || "-") + " · 안전 " + (chk("sf", i) || "-") : ""}</span></div>`).join("") + `</div>`; }).join("") + `</div>`;
 }
 function fillSites(){
   const reg = S.sites;
@@ -864,9 +874,11 @@ async function init(){
     nmPicker = makePicker($("nmPk"), nmStore, MAX_PHOTOS);
   }
 
-  db.collection("siteRegistry").orderBy("order").onSnapshot(s => { S.sites = s.docs.map(d => d.data().name).filter(Boolean); renderAll(); }, onErr);
+  db.collection("siteRegistry").orderBy("order").onSnapshot(s => { S.sites = s.docs.map(d => d.data().name).filter(Boolean); renderAll(); renderRk(); }, onErr);
   const sub = (col, key) => db.collection(col).orderBy("createdAt", "desc").limit(300).onSnapshot(s => { S[key] = s.docs.map(d => ({id:d.id, ...d.data()})); banner(""); renderAll(); }, onErr);
   sub("nm_reports", "nm"); sub("nm_patrols", "pt"); sub("nm_actions", "ca");
+  db.collection("rk_checks").orderBy("from", "desc").limit(300).onSnapshot(sn => { S.rk = sn.docs.map(x => ({id: x.id, ...x.data()})); renderRk(); }, () => {});
+  $("ptSite").addEventListener("change", renderRk); $("ptDate").addEventListener("change", renderRk);
 }
 init();
 })();
