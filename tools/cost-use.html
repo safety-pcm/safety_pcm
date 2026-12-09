@@ -284,13 +284,18 @@ FL.start({
     let SI = siteDoc(SITE);
     function loadSI(){ SI = siteDoc(SITE); }
     function coCard(){
-      const o = (OC || {})[FL.key(SITE)], cos = o && (o.cos || []).filter(c => c.name); if(!cos || !cos.length) return `<div class="card"><h2>협력업체 산업안전보건관리비 (현장 조직도 연동)</h2><div class="hint">현장 조직도·협력업체 화면에 협력업체를 등록하면 업체별 산안비가 여기에 표시됩니다. <a href="site-org.html?site=${encodeURIComponent(SITE)}">현장 조직도 열기 →</a></div></div>`;
-      const tot = cos.reduce((a, c) => a + num(c.safety), 0), own = num(SI.budgetTotal) || budgetSum(SI);
-      return `<div class="card"><h2>협력업체 산업안전보건관리비 (현장 조직도 연동)</h2>
-        <table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="background:var(--surface-2)">${["업체", "공종", "공사금액", "산안비 계상액(원)"].map(h => `<th style="border:1px solid var(--line);padding:5px 6px">${h}</th>`).join("")}</tr>
-        ${cos.map(c => `<tr><td style="border:1px solid var(--line);padding:5px 6px">${esc(c.name)}</td><td style="border:1px solid var(--line);padding:5px 6px">${esc(c.trade || "")}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${c.amount ? esc(c.amount) + "억원" : ""}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${num(c.safety) ? fmt(num(c.safety)) : "<span class='hint'>미입력</span>"}</td></tr>`).join("")}
-        <tr style="background:var(--surface-2);font-weight:700"><td colspan="3" style="border:1px solid var(--line);padding:5px 6px">협력업체 합계</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${fmt(tot)}</td></tr></table>
-        <div class="hint" style="font-size:13px;color:var(--ink)">원청 계상액 ${fmt(own)}원 + 협력업체 ${fmt(tot)}원 = <b>${fmt(own + tot)}</b>원 &nbsp; <a href="site-org.html?site=${encodeURIComponent(SITE)}">업체별 금액은 현장 조직도에서 입력·수정 →</a></div></div>`;
+      const o = (OC || {})[FL.key(SITE)], all = o && (o.cos || []).filter(x => x.name);
+      const head = `<h2>협력업체 산업안전보건관리비 (현장 조직도 연동)</h2>`;
+      if(!all || !all.length) return `<div class="card">${head}<div class="hint">현장 조직도·협력업체 화면에 협력업체를 등록하면 업체별 산안비가 여기에 표시됩니다. <a href="site-org.html?site=${encodeURIComponent(SITE)}">현장 조직도 열기 →</a></div></div>`;
+      const sepc = all.filter(c => (c.kind || "").startsWith("분리")), sub = all.filter(c => !(c.kind || "").startsWith("분리"));
+      const tot = sepc.reduce((a, c) => a + num(c.safety), 0), own = num(SI.budgetTotal) || budgetSum(SI), td = "border:1px solid var(--line);padding:5px 6px";
+      return `<div class="card">${head}
+        <div class="hint">분리발주 공정(시행사 직접 발주)은 업체별로 산안비를 따로 계상하고, 하도급 업체는 원청(시공사) 계상액에 포함됩니다.</div>
+        <table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="background:var(--surface-2)">${["업체", "공종", "구분", "공사금액", "산안비 계상액(원)"].map(h => `<th style="${td}">${h}</th>`).join("")}</tr>
+        ${sepc.map(c => `<tr><td style="${td}">${esc(c.name)}</td><td style="${td}">${esc(c.trade || "")}</td><td style="${td}">분리발주</td><td style="${td};text-align:right">${c.amount ? esc(c.amount) + "억원" : ""}</td><td style="${td};text-align:right">${num(c.safety) ? fmt(num(c.safety)) : "<span class='hint'>미입력</span>"}</td></tr>`).join("") || `<tr><td colspan="5" style="${td}" class="hint">분리발주 업체 없음</td></tr>`}
+        ${sub.map(c => `<tr style="color:var(--ink-3,#777)"><td style="${td}">${esc(c.name)}</td><td style="${td}">${esc(c.trade || "")}</td><td style="${td}">하도급</td><td style="${td};text-align:right">${c.amount ? esc(c.amount) + "억원" : ""}</td><td style="${td};text-align:right">원청 계상액에 포함</td></tr>`).join("")}
+        <tr style="background:var(--surface-2);font-weight:700"><td colspan="4" style="${td}">분리발주 산안비 합계</td><td style="${td};text-align:right">${fmt(tot)}</td></tr></table>
+        <div class="hint" style="font-size:13px;color:var(--ink)">원청 계상액 ${fmt(own)}원 + 분리발주 ${fmt(tot)}원 = <b>${fmt(own + tot)}</b>원 &nbsp; <a href="site-org.html?site=${encodeURIComponent(SITE)}">업체별 금액은 현장 조직도에서 입력·수정 →</a></div></div>`;
     }
     function renderBase(){
       const ro = !ctx.canWrite(), bs = budgetSum(SI), bt = num(SI.budgetTotal);
