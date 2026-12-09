@@ -750,7 +750,7 @@ let body = "";
 const total = sums[0] + sums[1] + sums[2], now = new Date(), sp = s => String(s).split("").join(" ");
 body += `<tr class="y">${td("합계①+②+③=", "", 4)}${td("")}${td("")}${td("")}${td("")}${td("")}${td(won(total), "r")}${td("", "", 2)}</tr>`;
 $("stmt").innerHTML = `<h3 class="smt">개인카드사용명세서(${String(y).slice(2)}년 ${m}월분)</h3>
-    <div class="sf" style="display:flex;margin:0 0 2mm"><div style="width:10.7%;text-align:center">부서(현장)명:</div><div style="width:12.8%;text-align:center">${esc(p.dept || "")}</div></div>
+    <div class="sf" style="margin:0 0 2mm;white-space:nowrap"><span style="display:inline-block;width:23%;text-align:center">부서(현장)명:</span><span>${esc(p.dept || "")}</span></div>
     <table class="sm"><colgroup>${SMW.map(w => `<col style="width:${w}%">`).join("")}</colgroup>${body}</table>
     <div class="sf" style="font-size:9pt;margin-top:1mm">※작성시 카드별로 구분하고, 사용일자별순서로 작성요망.(1인 1카드 사용권장)</div>
     <div class="sf" style="margin-top:7mm">&nbsp;&nbsp;첨부:&nbsp; 카드영수증, 세금계산서 외</div>
