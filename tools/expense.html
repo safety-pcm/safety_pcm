@@ -45,6 +45,10 @@
   .bar h1{font-size:15px;margin:0;font-weight:800;flex:1}
   .role{font-size:11.5px;color:var(--ink-soft)}
   .banner{margin:12px 16px 0;padding:10px 14px;background:var(--hazard-soft);border:1px solid var(--hazard);border-radius:8px}
+  .cats{display:flex;gap:8px;padding:12px 16px 0;flex-wrap:wrap}
+  .cat{border:2px solid var(--line);background:var(--surface);color:var(--ink-soft);padding:10px 18px;border-radius:10px;cursor:pointer;font:700 15px var(--font)}
+  .cat .cs{display:block;font:500 11px var(--font);opacity:.8;margin-top:2px}
+  .cat.on{background:var(--ink);color:var(--surface);border-color:var(--ink)}
   .tabs{display:flex;gap:4px;padding:10px 16px 0;flex-wrap:wrap}
   .tab{border:1px solid var(--line);background:var(--surface);color:var(--ink-soft);padding:8px 14px;border-radius:8px 8px 0 0;cursor:pointer;font:600 13px var(--font)}
   .tab.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
@@ -105,13 +109,17 @@
 <body>
 <div class="bar"><h1>본사 경비·예산 관리</h1><span class="role" id="roleBadge"></span><a class="role" href="../index.html" target="_top">첫 화면</a></div>
 <div class="banner" id="banner" hidden></div>
+<div class="cats" id="cats">
+  <button class="cat on" data-g="pay">개인지급결의서 <span class="cs">영수증 · 거래내역 · 개인카드 명세서</span></button>
+  <button class="cat" data-g="bud">본사 예산 <span class="cs">월별집계 · 예산 집행</span></button>
+</div>
 <div class="tabs" id="tabs">
   <button class="tab on" data-t="rc">영수증 입력</button>
   <button class="tab" data-t="tx">거래내역</button>
-  <button class="tab" data-t="sm">월별집계</button>
-  <button class="tab" data-t="bd">예산 집행</button>
   <button class="tab" data-t="st">개인카드 명세서</button>
-  <button class="tab" data-t="cf">설정·가져오기</button>
+  <button class="tab" data-t="sm" hidden>월별집계</button>
+  <button class="tab" data-t="bd" hidden>예산 집행</button>
+  <button class="tab" data-t="cf" style="margin-left:auto">설정·가져오기</button>
 </div>
 <div class="wrap">
 
@@ -315,11 +323,22 @@ const yearOf = t => Number(String(t.date || "").slice(0, 4)) || 0;
 function secOf(t){ const d = t.desc || ""; if(/주유|유류/.test(d)) return 1; if(/톨|통행|하이패스/.test(d)) return 2; return 3; }
 
 /* ---------- 탭 ---------- */
-function showTab(t){
-  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+const TG = {rc:"pay", tx:"pay", st:"pay", sm:"bud", bd:"bud", cf:"cf"}, TFIRST = {pay:"rc", bud:"sm"};
+let LOCK = new URLSearchParams(location.search).get("g"); if(LOCK !== "pay" && LOCK !== "bud") LOCK = "";
+let GCUR = LOCK || "pay";
+function paintTabs(t){
+  if(LOCK && TG[t] !== LOCK) t = TFIRST[LOCK];
+  if(TG[t] !== "cf") GCUR = TG[t];
+  document.querySelectorAll(".tab").forEach(b => { const bg = TG[b.dataset.t]; b.hidden = LOCK ? bg !== LOCK : (bg !== GCUR && bg !== "cf"); b.classList.toggle("on", b.dataset.t === t); });
+  document.querySelectorAll("#cats .cat").forEach(b => b.classList.toggle("on", b.dataset.g === GCUR));
+  $("cats").hidden = !!LOCK;
+  const h1 = document.querySelector(".bar h1"); if(h1) h1.textContent = LOCK === "pay" ? "개인지급결의서" : LOCK === "bud" ? "본사 예산 관리" : "본사 경비·예산 관리";
   ["rc","tx","sm","bd","st","cf"].forEach(k => $("v-" + k).hidden = k !== t);
-  renderAll();
+  return t;
 }
+function showTab(t){ paintTabs(t); renderAll(); }
+$("cats").addEventListener("click", e => { const b = e.target.closest(".cat"); if(b) showTab(TFIRST[b.dataset.g]); });
+paintTabs(LOCK ? TFIRST[LOCK] : "rc");
 $("tabs").addEventListener("click", e => { const b = e.target.closest(".tab"); if(b) showTab(b.dataset.t); });
 
 function fillSelects(){
