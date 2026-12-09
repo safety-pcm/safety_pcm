@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>위험성평가 현황(총괄)</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "ra";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   위험성평가 현황(총괄) — 본사용 통계 (읽기 전용)
+   현장에서 작성하는 수시 위험성평가(risk-assessment.html: ra_sites / ra_cycles / ra_config)를 집계합니다.
+   현장별: 협력업체 수 · 위험성평가표 제출 협력업체 수 · 위험요인 수 · 위험성(상/중/하) · 중점관리 요인 수 · 승인 여부
+   ========================================================================= */
+FL.start({
+  key: "ra", title: "위험성평가 현황(총괄)",
+  tabs: [["s", "월별 현황"]],
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc, month0 = FL.today().slice(0, 7);
+    let SITES = {}, CYC = {}, CFG = {}, M = month0;
+    const focusGrades = () => (CFG.focusGrades || ["상"]);
+    const isFocus = h => h.focus === "yes" ? true : h.focus === "no" ? false : focusGrades().indexOf(h.grade1) >= 0;
+    const months = () => { const s = new Set([month0]); Object.values(CYC).forEach(c => c.month && s.add(c.month)); return [...s].sort().reverse(); };
+
+    function rowOf(id, s){
+      const c = CYC[id + "_" + M], partners = (s.partners || []), hz = (c && c.hazards) || [];
+      const sub = partners.filter(p => hz.some(h => h.partner === p.name || h.partner === p.id)), n = g => hz.filter(h => h.grade1 === g).length;
+      const st = c && c.steps ? c.steps : {};
+      return { name: s.name || id, partners: partners.length, sub: sub.length, miss: partners.filter(p => !sub.includes(p)).map(p => p.name), hz: hz.length, hi: n("상"), mid: n("중"), lo: n("하"), focus: hz.filter(isFocus).length, started: !!c, approved: !!st.approve, steps: Object.keys(st).filter(k => st[k]).length };
+    }
+    function render(){
+      const host = $("v-s"); if(!host) return;
+      const ids = Object.keys(SITES), rows = ids.map(id => rowOf(id, SITES[id])).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+      const sum = k => rows.reduce((a, r) => a + r[k], 0), td = "padding:6px 8px;border-top:1px solid var(--line);text-align:center", tdl = td.replace("center", "left");
+      host.innerHTML = `<div class="card"><h2>위험성평가 현황 — 총괄</h2>
+        <div class="hint">현장에서 작성한 수시 위험성평가를 월별로 집계합니다(읽기 전용). 작성·수정은 각 현장의 '수시 위험성평가' 화면에서 합니다.</div>
+        <label class="first">대상 월</label><select id="sMonth">${months().map(m => `<option${m === M ? " selected" : ""}>${m}</option>`).join("")}</select>
+        <div class="btns" style="margin:10px 0"><span class="tag">현장 ${rows.length}곳</span><span class="tag">시작한 현장 ${rows.filter(r => r.started).length}곳</span><span class="tag">협력업체 ${sum("partners")}개사</span><span class="tag">표 제출 ${sum("sub")}개사</span><span class="tag">위험요인 ${sum("hz")}건</span><span class="tag" style="color:#b91c1c">중점관리 ${sum("focus")}건</span><span class="tag">승인 완료 ${rows.filter(r => r.approved).length}곳</span></div>
+        <div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="background:var(--surface-2)">${["현장", "협력업체", "표 제출", "위험요인", "상", "중", "하", "중점관리", "진행 단계", "승인"].map(h => `<th style="${td}">${h}</th>`).join("")}</tr>
+        ${rows.map(r => `<tr><td style="${tdl}">${esc(r.name)}</td><td style="${td}">${r.partners}</td><td style="${td}">${r.started ? r.sub + " / " + r.partners : "-"}${r.started && r.miss.length ? `<br><span style="font-size:11px;color:#b45309">미제출: ${r.miss.map(esc).join(", ")}</span>` : ""}</td><td style="${td}">${r.started ? r.hz : "-"}</td><td style="${td}">${r.started ? r.hi : "-"}</td><td style="${td}">${r.started ? r.mid : "-"}</td><td style="${td}">${r.started ? r.lo : "-"}</td><td style="${td};font-weight:700;color:${r.focus ? "#b91c1c" : "inherit"}">${r.started ? r.focus : "-"}</td><td style="${td}">${r.started ? r.steps + "단계" : "<span class='hint'>미시작</span>"}</td><td style="${td}">${r.approved ? "✔" : r.started ? "대기" : "-"}</td></tr>`).join("") || `<tr><td colspan="10" style="${td}" class="hint">등록된 현장이 없습니다.</td></tr>`}</table></div></div>`;
+      $("sMonth").onchange = e => { M = e.target.value; render(); };
+    }
+    db.collection("ra_sites").onSnapshot(s => { SITES = {}; s.docs.forEach(d => SITES[d.id] = d.data()); render(); }, FL.onErr);
+    db.collection("ra_cycles").limit(1000).onSnapshot(s => { CYC = {}; s.docs.forEach(d => CYC[d.id] = d.data()); render(); }, FL.onErr);
+    db.collection("ra_config").doc("main").onSnapshot(d => { CFG = d.exists ? d.data() : {}; render(); }, () => {});
+  }
+});
+</script>
+</body>
+</html>
