@@ -8,7 +8,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="../firebase-config.js"></script>
-<script>window.TOOL_KEY = "ir";</script>
+<script>window.TOOL_KEY = "ac";</script>
 <script src="../auth.js"></script>
 <script src="field-lib.js"></script>
 <script src="drive-lib.js"></script>
@@ -16,7 +16,7 @@
 <body>
 <script>
 /* =========================================================================
-   재해 서류 관리 (도구 키: ir, 컬렉션 ir_cases) — 본사용, 관리자 전용(개발 중)
+   재해 서류 관리 (도구 키: ac — 「재해 발생 보고·조사」와 같은 권한, 컬렉션 ir_cases) — 파일철 10-1, 현장별 서류 관리
    - 과거 재해 1건 = 문서 1개. 건마다 서류 7종의 보유 여부(○ 있음 / △ 일부·확인필요 / × 없음 / – 해당없음)를 관리합니다.
    - 스캔본(PDF·사진)을 올리면 Gemini 가 서류 종류를 읽어 해당 서류를 자동으로 '있음'으로 바꿉니다.
      (묶음 PDF 안에 여러 서류가 있으면 모두 체크. 올리기 전에 결과를 확인·수정할 수 있습니다.)
@@ -31,7 +31,7 @@ const CATS = ["사고·공단", "사고·자체", "질병성", "공단(유형미
 const REQ = { "사고·공단": [0, 1, 3, 4, 5, 6], "사고·자체": [0, 1], "질병성": [3, 4, 5, 6], "공단(유형미확인)": [3, 4, 5, 6] };
 const GEM = "https://generativelanguage.googleapis.com/v1beta", KEYN = "toolbox_gemini_key", MAXAI = 14 * 1024 * 1024;
 FL.start({
-  key: "ir", title: "재해 서류 관리",
+  key: "ac", title: "재해 서류 관리",
   tabs: [["l", "재해 목록"], ["d", "건 상세·스캔 올리기"], ["r", "요청 서류"], ["s", "설정"]],
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc;
@@ -69,6 +69,7 @@ FL.start({
         (rows.length ? rows.map(c => `<tr data-id="${esc(c.id)}" style="cursor:pointer"><td style="${td}">${esc(c.date)}</td><td style="${tl}">${esc(c.site)}</td><td style="${tl}">${esc(c.co)}</td><td style="${tl}">${esc(c.victim)}</td><td style="${td}">${esc(c.cat)}</td><td style="${tl}">${esc((c.type || "").slice(0, 14))}</td>${[0, 1, 2, 3, 4, 5, 6].map(k => { const m = mark(c, k); return `<td style="${td};${cls(m)}">${m}</td>`; }).join("")}<td style="${td};color:#c0392b;font-weight:700">${missing(c).filter(k => reqOf(c).includes(k)).length || ""}</td></tr>`).join("") : `<tr><td colspan="14" style="${td}">${CASES.length ? "조건에 맞는 건이 없습니다." : "아직 건이 없습니다. 설정 탭에서 '재해 대장 53건 불러오기'를 눌러 주세요."}</td></tr>`);
     }
     ["fY", "fS", "fC", "fT"].forEach(id => $(id).onchange = renderList);
+    const prefSite = new URLSearchParams(location.search).get("site") || "";
     $("lTb").addEventListener("click", e => { const tr = e.target.closest("tr[data-id]"); if(tr){ SEL = tr.dataset.id; PEND = []; renderDetail(); FL.show("d"); } });
 
     /* ---------------- 건 상세 ---------------- */
@@ -86,7 +87,7 @@ FL.start({
         <h3>올린 파일 ${(c.files || []).length}개</h3>
         ${(c.files || []).length ? (c.files || []).map((f, i) => `<div style="border:1px solid var(--line);padding:8px;margin-top:6px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b style="flex:1;min-width:180px;word-break:break-all">${esc(f.name)}</b>${f.link ? `<a class="sbtn" href="${esc(f.link)}" target="_blank" rel="noopener">열기</a>` : ""}${ctx.canDelete() ? `<button class="sbtn" type="button" data-rm="${i}">목록에서 빼기</button>` : ""}</div>
           <div style="margin-top:6px">${SHORT.map((n, k) => `<label style="display:inline-flex;gap:3px;align-items:center;margin:0 10px 0 0;font-size:12.5px;color:var(--ink)"><input type="checkbox" data-fk="${i}:${k}"${(f.kinds || []).includes(k) ? " checked" : ""}${w ? "" : " disabled"}>${n}</label>`).join("")}</div></div>`).join("") : '<div class="hint">아직 올린 파일이 없습니다.</div>'}
-        ${w ? `<h3>스캔본 올리기</h3><div class="hint" style="margin:0 0 8px">PDF·사진을 고르면 AI가 서류 종류를 읽습니다. 결과를 확인한 뒤 [확인하고 저장]을 누르면 드라이브에 올라가고, 서류 현황이 바뀝니다. 묶음 PDF는 안에 든 서류를 모두 체크합니다. (${Math.round(MAXAI / 1048576)}MB 넘는 파일, hwp·엑셀 등은 AI 없이 직접 고르시면 됩니다.)</div>
+        ${w ? `<h3>스캔본 올리기</h3><div class="hint" style="margin:0 0 8px">PDF·사진을 고르면 AI가 서류 종류를 읽습니다. AI가 읽은 결과에 문제가 없으면 구글 드라이브에 자동으로 저장되고 서류 현황이 바뀝니다(이름이 다르거나 읽지 못한 파일은 확인 후 [확인하고 저장]). 저장한 뒤에도 서류 종류는 고칠 수 있습니다. 묶음 PDF는 안에 든 서류를 모두 체크합니다. (${Math.round(MAXAI / 1048576)}MB 넘는 파일, hwp·엑셀 등은 AI 없이 직접 고르시면 됩니다.)</div>
           <input type="file" id="dFiles" multiple accept="application/pdf,image/*,.hwp,.hwpx,.xls,.xlsx,.zip"><div id="pBox"></div>` : ""}`;
       if(w) renderPend();
     }
@@ -96,7 +97,7 @@ FL.start({
       else if(t.id === "dMemo"){ await save(c, { memo: t.value }); }
       else if(t.dataset.have != null){ const h = (c.have || ["", "", "", "", "", "", ""]).slice(); h[+t.dataset.have] = t.value; await save(c, { have: h }); }
       else if(t.dataset.fk){ const [i, k] = t.dataset.fk.split(":").map(Number), fs = FL.clone(c.files || []), s = new Set(fs[i].kinds || []); t.checked ? s.add(k) : s.delete(k); fs[i].kinds = [...s].sort(); await save(c, { files: fs }); }
-      else if(t.id === "dFiles"){ const fl = [...t.files]; t.value = ""; if(fl.length) analyze(fl); }
+      else if(t.id === "dFiles"){ const fl = [...t.files]; t.value = ""; if(fl.length){ let ok = false; try{ await FL.drive.ensureToken(); ok = true; }catch(_){ } analyze(fl, ok); } }
     });
     $("dBody").addEventListener("click", async e => {
       const c = cur(); if(!c) return; const b = e.target.closest("button"); if(!b) return;
@@ -140,7 +141,7 @@ FL.start({
       const map = { "조사표": 0, "재해보고서": 1, "동종대책": 2, "공단통지": 3, "의견서": 4, "근로계약서": 5, "노무비": 6 };
       return { kinds: [...new Set((o.docs || []).map(x => map[x]).filter(x => x != null))].sort(), person: o.person || "", date: o.date || "", note: o.note || "" };
     }
-    async function analyze(files){
+    async function analyze(files, auto){
       const c = cur(); if(!c) return; PEND = files.map(f => ({ file: f, kinds: [], st: "wait", msg: "" })); renderPend();
       for(const p of PEND){
         const f = p.file, ai = f.size <= MAXAI && (/pdf$|^image\//i.test(f.type) || /\.(pdf|jpe?g|png)$/i.test(f.name));
@@ -155,6 +156,7 @@ FL.start({
         }catch(e){ p.st = "err"; p.msg = "AI 읽기 실패: " + (e.message || e) + " — 파일명으로 추측한 결과입니다. 직접 확인해 주세요."; }
         renderPend();
       }
+      if(auto && PEND.length && PEND.every(p => p.st !== "err" && !p.warn && p.kinds.length)){ const b = $("pBox") && $("pBox").querySelector('[data-act="commit"]'); if(b) commit(b, true); }
     }
     function renderPend(){
       const box = $("pBox"); if(!box) return; if(!PEND.length){ box.innerHTML = ""; return; }
@@ -166,9 +168,9 @@ FL.start({
         <div class="btns"><button class="primary" type="button" data-act="commit"${busy ? " disabled" : ""}>확인하고 저장</button><button class="sbtn" type="button" data-act="cancel">취소</button></div></div>`;
       box.querySelectorAll("[data-pk]").forEach(x => x.onchange = () => { const [i, k] = x.dataset.pk.split(":").map(Number), s = new Set(PEND[i].kinds); x.checked ? s.add(k) : s.delete(k); PEND[i].kinds = [...s].sort(); });
     }
-    async function commit(btn){
+    async function commit(btn, auto){
       const c = cur(); if(!c || !PEND.length) return;
-      try{ btn.disabled = true; btn.textContent = "구글 로그인 확인 중…"; await FL.drive.ensureToken(); }catch(e){ btn.disabled = false; btn.textContent = "확인하고 저장"; alert(e.message || e); return; }
+      try{ btn.disabled = true; btn.textContent = "구글 로그인 확인 중…"; if(!auto) await FL.drive.ensureToken(); else await FL.drive.ensureToken().catch(() => { throw new Error("구글 로그인이 필요합니다. [확인하고 저장]을 다시 눌러 주세요."); }); }catch(e){ btn.disabled = false; btn.textContent = "확인하고 저장"; alert(e.message || e); return; }
       const folder = FL.key(`${c.date} ${c.co} ${c.victim}`).replace(/_+/g, " ").trim(), fs = FL.clone(c.files || []), fail = [];
       for(const p of PEND){
         try{ btn.textContent = "올리는 중… " + p.file.name.slice(0, 20); const d = await FL.drive.upload(p.file, { site: "재해서류", cab: String(c.year) + " " + c.site + " " + folder });
@@ -201,7 +203,7 @@ FL.start({
     function renderSet(){
       const w = ctx.canWrite();
       $("sBody").innerHTML = `<h3 style="margin-top:0">재해 대장 불러오기</h3><div class="hint" style="margin:0 0 8px">재해자 이름이 들어 있어서 코드에는 넣지 않았습니다. 따로 받은 시작 데이터 파일(재해서류_시작데이터.json)을 골라 처음 한 번 넣으세요. 이미 있는 건은 덮어쓰지 않고, 없는 건만 추가합니다.</div>
-        <input type="file" id="sFile" accept=".json,application/json"${w ? "" : " disabled"}><div id="sMsg" class="hint"></div>
+        <input type="file" id="sFile" accept=".json,application/json"${w && ctx.canManage() ? "" : " disabled"}><div id="sMsg" class="hint"></div>
         <h3>Gemini 키</h3><div class="hint" style="margin:0 0 6px">법률자문 미팅일지에 등록한 키를 자동으로 씁니다. 그 키를 읽지 못할 때만 아래에 입력하세요(이 브라우저에만 저장).</div>
         <input id="sKey" type="text" autocomplete="off" placeholder="비워 두면 저장된 키를 지웁니다" value="${esc(lsKey())}"><button class="sbtn" type="button" data-s="key" style="margin-top:6px">이 브라우저에 저장</button>
         <h3>파일 저장 위치</h3><div class="hint">구글 드라이브 › 안전관리 툴박스 › 재해서류 › 연도 현장 날짜 업체 재해자 (앱이 만든 파일만 접근합니다)</div>`;
@@ -219,7 +221,7 @@ FL.start({
       if(b.dataset.s === "key"){ try{ const v = $("sKey").value.trim(); v ? localStorage.setItem(KEYN, v) : localStorage.removeItem(KEYN); $("sMsg").textContent = ""; alert("저장했습니다."); }catch(_){ alert("이 브라우저에는 저장할 수 없습니다."); } }
     });
 
-    function renderAll(){ fillFilters(); renderList(); renderReq(); if(cur() && !PEND.length) renderDetail(); }
+    function renderAll(){ fillFilters(); if(prefSite && !$("fS").dataset.p && uniq("site").includes(prefSite)){ $("fS").value = prefSite; $("fS").dataset.p = "1"; } renderList(); renderReq(); if(cur() && !PEND.length) renderDetail(); }
     renderSet();
     db.collection("ir_cases").orderBy("date", "desc").limit(500).onSnapshot(s => { CASES = s.docs.map(d => ({ ...d.data(), id: d.id })); FL.banner(""); renderAll(); }, FL.onErr);
   }
