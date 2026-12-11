@@ -395,7 +395,9 @@ const MODES = {
       { label: "10  개선", items: [
         { id:"site.nm",     title:"아차사고 신고", icon:"alert",  key:"nm", url:"tools/near-miss.html", hash:"nm" },
         { id:"site.nmlog",  title:"아차사고 관리대장", icon:"file", key:"nm", url:"tools/near-miss.html", hash:"lg" },
-        { id:"site.ca",     title:"시정조치", icon:"clip",   key:"nm", url:"tools/near-miss.html", hash:"ca" } ] },
+        { id:"site.ca",     title:"시정조치", icon:"clip",   key:"nm", url:"tools/near-miss.html", hash:"ca" },
+        { id:"site.accdocs", title:"재해 발생 보고·조사", icon:"folder", key:"ac", url:"tools/incident-docs.html", cab:"현장 10-1",
+          docs:["10-1-1 중대재해 발생 보고","10-1-2 재해조사 결과·재발방지 대책 보고서","10-1-3 산업재해조사표 사본"] } ] },
       { label: "서류", items: [
         { id:"site.docs", title:"현장 서류 캐비넷", icon:"folder", key:"dv", url:"tools/doc-vault.html", cab:"전체",
           docs:["파일철 15개 전체를 번호순으로 열람하고, 스캔·사진 서류를 파일철별로 보관"] } ] }
@@ -408,10 +410,8 @@ const MODES = {
         { id:"hq.home", title:"대시보드", icon:"dash", home:true, key:"dev" } ] },
       { label: "현장 관리", items: [
         { id:"hq.sites",   title:"현장 등록·현황", icon:"building", key:"dev", url:"tools/site-registry.html" },
-        { id:"hq.compare", title:"현장 현황 집계",  icon:"chart", key:"hd", url:"tools/hq-dashboard.html" } ] },
-      { label: "재해 관리", items: [
-        { id:"hq.accdocs", title:"재해 발생 보고·조사", icon:"folder", key:"ac", url:"tools/incident-docs.html" },
-        { id:"hq.accstats", title:"산업재해 통계", icon:"chart", key:"ac", url:"tools/incident-stats.html" } ] },
+        { id:"hq.compare", title:"현장 현황 집계",  icon:"chart", key:"hd", url:"tools/hq-dashboard.html" },
+        { id:"hq.accstats", title:"산업재해 통계",   icon:"chart", key:"ac", url:"tools/incident-stats.html" } ] },
       { label: "점검·심사", items: [
         { id:"hq.report", title:"본사점검 보고서 관리",      icon:"file",  key:"hq", url:"tools/hq-report.html" },
         { id:"hq.review", title:"중대재해 이행점검 서류심사", icon:"shield", key:"dr", url:"tools/disaster-review.html" } ] },
