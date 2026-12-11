@@ -163,7 +163,7 @@ FL.start({
     }
 
     /* ============================ 2. 월별 사용내역서 ============================ */
-    let rMonth = FL.today().slice(0, 7);
+    let rMonth = FL.today().slice(0, 7), rTouched = false;
     function calc(name, ym){
       const s = siteDoc(name), its = siteItems(name);
       const rows = CATS.map((c, i) => {
@@ -185,6 +185,7 @@ FL.start({
     }
     function renderReport(){
       const host = $("v-s");
+      if(!rTouched && SITE){ const ms = siteItems(SITE).map(x => x.month).filter(Boolean); if(ms.length && !ms.includes(rMonth)) rMonth = ms.reduce((a, b) => a > b ? a : b); }
       const c = SITE ? calc(SITE, rMonth) : null, ro = !ctx.canWrite();
       const totalBudget = c ? (num(c.s.budgetTotal) || c.tot.budget) : 0;
       host.innerHTML = `${siteSel("siS")}
@@ -213,7 +214,7 @@ FL.start({
       return `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr style="background:var(--surface-2)">${["월", "당월 사용(원)", "누계 사용(원)", "사용률", "누계 공정률"].map(h => `<th style="border:1px solid var(--line);padding:5px 6px">${h}</th>`).join("")}</tr>
         ${rows.map(r => `<tr><td style="border:1px solid var(--line);padding:5px 6px;text-align:center">${r.m}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${fmt(r.cur)}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${fmt(r.cum)}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${pct(r.cum, tb)}</td><td style="border:1px solid var(--line);padding:5px 6px;text-align:right">${r.prog ? esc(r.prog) + "%" : ""}</td></tr>`).join("")}</table></div>`;
     }
-    $("v-s").addEventListener("change", e => { if(e.target.id === "rMonth"){ rMonth = e.target.value || rMonth; renderReport(); } });
+    $("v-s").addEventListener("change", e => { if(e.target.id === "rMonth"){ rTouched = true; rMonth = e.target.value || rMonth; renderReport(); } });
     $("v-s").addEventListener("click", async e => {
       if(e.target.id === "btnProg"){
         if(!SITE) return;
@@ -395,7 +396,7 @@ FL.start({
       its.forEach(x => { const k = vName(x), o = m[k] || (m[k] = { name: k, n: 0, sum: 0, cat: CATS.map(() => 0), last: "" }); o.n++; o.sum += num(x.amount); if(x.catIdx >= 0) o.cat[x.catIdx] += num(x.amount); if(x.usedAt > o.last) o.last = x.usedAt; });
       return { its, list: Object.values(m).sort((a, b) => b.sum - a.sum) };
     }
-    const TH = "border:1px solid var(--line);padding:5px 6px", TD = TH;
+    const TH = "border:1px solid var(--line);padding:6px 8px;white-space:nowrap", TD = "border:1px solid var(--line);padding:6px 8px;white-space:nowrap", VS = ["관리자 임금", "안전시설비", "보호구", "진단비", "교육비", "건강장해", "기술지도비", "본사전담조직", "위험성평가"];
     function renderVendor(){
       const host = $("v-v"); if(!host) return;
       const { its, list } = SITE ? vendorList() : { its: [], list: [] };
@@ -403,16 +404,16 @@ FL.start({
       host.innerHTML = `${siteSel("siV")}
       <div class="card"><h2>업체(지급처)별 사용 현황</h2>
         <div class="row3"><div><label>사용일 시작</label><input type="date" id="vFrom" value="${esc(VFROM)}"></div><div><label>사용일 끝</label><input type="date" id="vTo" value="${esc(VTO)}"></div><div><label>&nbsp;</label><button class="sbtn" type="button" data-act="vAll" style="padding:9px 10px;width:100%">전체 기간</button></div></div>
-        ${list.length ? `<div style="overflow-x:auto;margin-top:12px"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
-          <tr style="background:var(--surface-2)"><th style="${TH}">지급처(업체)</th><th style="${TH}">건수</th><th style="${TH}">사용금액</th><th style="${TH}">비율</th>${CATS.map((c, i) => usedCats[i] ? `<th style="${TH};font-size:11px">${i + 1}. ${esc(c.slice(0, 7))}</th>` : "").join("")}<th style="${TH}">최근 사용일</th></tr>
-          ${list.map(o => `<tr data-act="vPick" data-v="${esc(o.name)}" style="cursor:pointer${o.name === VSEL ? ";background:#eef5ff" : ""}"><td style="${TD};font-weight:600">${esc(o.name)}</td><td style="${TD};text-align:center">${o.n}</td><td style="${TD};text-align:right">${fmt(o.sum)}</td><td style="${TD};text-align:center">${pct(o.sum, tot)}</td>${CATS.map((c, i) => usedCats[i] ? `<td style="${TD};text-align:right">${o.cat[i] ? fmt(o.cat[i]) : ""}</td>` : "").join("")}<td style="${TD};text-align:center">${esc(o.last)}</td></tr>`).join("")}
+        ${list.length ? `<div style="overflow-x:auto;margin-top:12px"><table style="width:100%;border-collapse:collapse;font-size:12px">
+          <tr style="background:var(--surface-2)"><th style="${TH}">지급처(업체)</th><th style="${TH}">건수</th><th style="${TH}">사용금액</th><th style="${TH}">비율</th>${CATS.map((c, i) => usedCats[i] ? `<th style="${TH};font-size:11.5px"><span style="color:var(--muted,#888)">${i + 1}.</span> ${VS[i]}</th>` : "").join("")}<th style="${TH}">최근 사용일</th></tr>
+          ${list.map(o => `<tr data-act="vPick" data-v="${esc(o.name)}" style="cursor:pointer${o.name === VSEL ? ";background:#eef5ff" : ""}"><td style="${TD};font-weight:600;white-space:normal;min-width:150px">${esc(o.name)}</td><td style="${TD};text-align:center">${o.n}</td><td style="${TD};text-align:right">${fmt(o.sum)}</td><td style="${TD};text-align:center">${pct(o.sum, tot)}</td>${CATS.map((c, i) => usedCats[i] ? `<td style="${TD};text-align:right">${o.cat[i] ? fmt(o.cat[i]) : ""}</td>` : "").join("")}<td style="${TD};text-align:center">${esc(o.last)}</td></tr>`).join("")}
           <tr style="background:var(--surface-2);font-weight:700"><td style="${TD}">계 (${list.length}개 업체)</td><td style="${TD};text-align:center">${its.length}</td><td style="${TD};text-align:right">${fmt(tot)}</td><td style="${TD}"></td>${CATS.map((c, i) => usedCats[i] ? `<td style="${TD};text-align:right">${fmt(list.reduce((a, o) => a + o.cat[i], 0))}</td>` : "").join("")}<td style="${TD}"></td></tr></table></div>
           <div class="hint">업체 행을 누르면 아래에 그 업체의 사용내역이 나옵니다.</div>
           <div class="btns"><button class="sbtn" type="button" data-act="vPrintAll">업체별 집계표 출력</button></div>` : `<div class="hint" style="margin-top:10px">${SITE ? "사용내역이 없습니다." : "현장을 선택하세요."}</div>`}
       </div>
       ${cur ? `<div class="card"><h2>${esc(cur.name)} — ${cur.n}건 · ${fmt(cur.sum)}원</h2><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
         <tr style="background:var(--surface-2)">${["사용일", "항목", "세부내용", "수량", "단가", "금액", "증빙", "비고"].map(h => `<th style="${TH}">${h}</th>`).join("")}</tr>
-        ${its.filter(x => vName(x) === cur.name).sort((a, b) => String(a.usedAt).localeCompare(String(b.usedAt))).map(x => `<tr><td style="${TD};text-align:center;white-space:nowrap">${esc(x.usedAt)}</td><td style="${TD}">${esc(x.cat)}</td><td style="${TD}">${esc(x.desc)}</td><td style="${TD};text-align:right">${esc(x.qty)}</td><td style="${TD};text-align:right">${x.price !== "" && x.price != null ? fmt(num(x.price)) : ""}</td><td style="${TD};text-align:right">${fmt(num(x.amount))}</td><td style="${TD}">${esc(x.evid)}</td><td style="${TD}">${esc(x.note)}</td></tr>`).join("")}</table></div>
+        ${its.filter(x => vName(x) === cur.name).sort((a, b) => String(a.usedAt).localeCompare(String(b.usedAt))).map(x => `<tr><td style="${TD};text-align:center;white-space:nowrap">${esc(x.usedAt)}</td><td style="${TD}">${esc(x.cat)}</td><td style="${TD};white-space:normal;min-width:180px">${esc(x.desc)}</td><td style="${TD};text-align:right">${esc(x.qty)}</td><td style="${TD};text-align:right">${x.price !== "" && x.price != null ? fmt(num(x.price)) : ""}</td><td style="${TD};text-align:right">${fmt(num(x.amount))}</td><td style="${TD}">${esc(x.evid)}</td><td style="${TD};white-space:normal;min-width:120px">${esc(x.note)}</td></tr>`).join("")}</table></div>
         <div class="btns"><button class="sbtn pri" type="button" data-act="vPrint">이 업체 내역 출력</button></div></div>` : ""}`;
       syncSites();
     }
