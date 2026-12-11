@@ -155,7 +155,7 @@ FL.start({
       $("v-f").innerHTML = fbar() + `<div class="card"><h2>유형·경중 확인·보정</h2>
         <label class="first" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="fUn"${F.onlyUn ? " checked" : ""}> 경중이 비었거나 유형이 「기타」인 건만 보기 (${R.length}건)</label>
         <div style="overflow-x:auto;margin-top:10px"><table class="tb"><tr><th>발생일</th><th>현장</th><th>업체</th><th>재해자</th><th>기존 유형 글자</th><th>유형 (자동→보정)</th><th>재해구분(경중)</th><th>휴업일수</th></tr>
-        ${R.map(c => `<tr><td>${esc(c.date || "")}</td><td>${esc(csite(c))}</td><td>${esc(c.co || "")}</td><td>${esc(c.victim || "")}</td><td>${esc(c.type || "")}</td>
+        ${R.map(c => `<tr><td>${esc(c.date || "")}</td><td>${esc(csite(c))}</td><td>${esc(c.co || "")}</td><td>${esc(c.victim || "")}${c.victimOrig ? `<br><span style="color:var(--ink-faint)">${esc(c.victimOrig)}</span>` : ""}</td><td>${esc(c.type || "")}</td>
           <td><select data-id="${esc(c.id)}" data-f2="typeStd" ${w ? "" : "disabled"}>${TYPES.map(o => `<option${o === typeOf(c) ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></td>
           <td><select data-id="${esc(c.id)}" data-f2="kind" ${w ? "" : "disabled"}><option value="">(미입력)</option>${KINDS.map(o => `<option${o === c.kind ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></td>
           <td><input type="number" min="0" style="width:70px" data-id="${esc(c.id)}" data-f2="lost" value="${c.lost == null ? "" : esc(c.lost)}" ${w ? "" : "disabled"}></td></tr>`).join("") || `<tr><td colspan="8" class="hint">보정할 건이 없습니다.</td></tr>`}</table></div>
