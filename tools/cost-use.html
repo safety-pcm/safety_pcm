@@ -485,6 +485,25 @@ FL.start({
     document.addEventListener("change", e => { if(e.target.id === "vFrom" || e.target.id === "vTo"){ VFROM = $("vFrom").value; VTO = $("vTo").value; renderVendor(); } });
 
     /* ============================ 분리발주 공정 (공정별 산안비 각각 집계) ============================ */
+    /* 분리발주 공정: 업체 제출 장부(도급계약)에서 해당 공정 월·항목별 금액 */
+    function repFor(proc){
+      if(!RP || !RP.vendors) return null; const map = siteDoc(SITE).reportMap || {}, rows = [];
+      Object.entries(RP.vendors).forEach(([rk, v]) => { if(v.sec !== "도급") return; const t = map[rk] !== undefined ? map[rk] : rmAuto("도급", v.name); if(t !== proc) return; Object.entries(v.cells).forEach(([m, arr]) => arr.forEach((amt, k) => { if(amt) rows.push({ m, k, amt }); })); });
+      return rows.length ? rows : null;
+    }
+    async function fillProc(proc){
+      const rows = repFor(proc); if(!rows || !ctx.canWrite()) return;
+      const tot = rows.reduce((a, x) => a + x.amt, 0);
+      if(!confirm(`${proc}: 업체 제출 내용 ${rows.length}건(월·항목별), 합계 ${fmt(tot)}원을 이 공정의 사용내역으로 기입합니다.\n다시 실행하면 같은 달·항목은 최신 업체 제출 금액으로 덮어씁니다.\n계속할까요?`)) return;
+      try{
+        const now = FL.iso(); let n = 0;
+        for(let i = 0; i < rows.length; i += 20) await Promise.all(rows.slice(i, i + 20).map(x => {
+          const [y, mo] = x.m.split("-"), last = new Date(Number(y), Number(mo), 0).getDate(), id = "rp_" + FL.key(SITE) + "_" + FL.key(proc) + "_" + x.m + "_" + x.k;
+          n++; return db.collection("sc_items").doc(id).set({ site: SITE, proc, usedAt: `${x.m}-${String(last).padStart(2, "0")}`, month: x.m, cat: CATN[x.k], catIdx: x.k, catName: CATS[x.k], desc: `${proc} ${Number(mo)}월분 ${CATS[x.k].split("·")[0]} (업체 제출 월 합계)`, unit: "", qty: "", price: "", amount: String(x.amt), vendor: proc, evid: "업체 제출 자료", note: "업체 제출 반영", photoCount: 0, source: "업체 제출 반영", updatedAt: now, updatedByName: ctx.name, createdAt: now, createdByName: ctx.name }, { merge: true });
+        }));
+        alert(`${n}건을 기입했습니다.`);
+      }catch(e){ FL.onErr(e); alert("저장하지 못했습니다."); }
+    }
     function renderProc(){
       const host = $("v-g"); if(!host) return;
       const cs = SITE ? procCos() : [];
@@ -500,7 +519,7 @@ FL.start({
             <details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px">사용내역 ${its.length}건 보기</summary><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">
             <tr style="background:var(--surface-2)">${["사용일", "항목", "세부내용", "금액", "지급처"].map(h => `<th style="${th}">${h}</th>`).join("")}</tr>
             ${its.slice().sort((a, b) => String(a.usedAt).localeCompare(String(b.usedAt))).map(x => `<tr><td style="${td}">${esc(x.usedAt)}</td><td style="${td}">${esc(x.cat)}</td><td style="${td};white-space:normal">${esc(x.desc)}</td><td style="${td};text-align:right">${fmt(num(x.amount))}</td><td style="${td}">${esc(x.vendor)}</td></tr>`).join("")}</table></div></details>` : `<div class="hint">아직 입력된 사용내역이 없습니다.</div>`}
-          <div class="btns"><button class="sbtn pri wr" type="button" data-act="gAdd" data-p="${esc(c.name)}">이 공정 사용내역 입력</button>${its.length ? `<button class="sbtn" type="button" data-act="gPrint" data-p="${esc(c.name)}">출력</button>` : ""}</div></div>`;
+          <div class="btns"><button class="sbtn pri wr" type="button" data-act="gAdd" data-p="${esc(c.name)}">이 공정 사용내역 입력</button>${repFor(c.name) ? `<button class="sbtn wr" type="button" data-act="gFill" data-p="${esc(c.name)}">업체 제출 내용으로 채우기</button>` : ""}${its.length ? `<button class="sbtn" type="button" data-act="gPrint" data-p="${esc(c.name)}">출력</button>` : ""}</div></div>`;
       };
       host.innerHTML = `${siteSel("siG")}
         <div class="card"><h2>분리발주 공정별 산업안전보건관리비</h2><div class="hint">분리발주 공정은 원청 산안비와 따로 계상·집계합니다. 원청 사용내역서와 업체별 현황에는 포함되지 않습니다. 계상액은 현장 조직도·협력업체에서 입력합니다.
@@ -518,6 +537,7 @@ FL.start({
     }
     document.addEventListener("click", e => {
       const b = e.target.closest("[data-act]"); if(!b) return;
+      if(b.dataset.act === "gFill"){ fillProc(b.dataset.p); return; }
       if(b.dataset.act === "gAdd"){ resetEntry(); F.proc = b.dataset.p; FL.show("i"); renderEntry(); }
       else if(b.dataset.act === "gPrint") FL.showDoc(procDoc(b.dataset.p), false);
     });
@@ -570,6 +590,12 @@ FL.start({
       Object.values(g).forEach(o => {
         const ms = [...new Set([...Object.keys(o.rep), ...Object.keys(o.mine)])].sort(); o.diffs = []; o.tm = 0; o.tr = 0;
         ms.forEach(m => CATS.forEach((_, k) => { if(o.ex.includes(k)) return; const a = (o.mine[m] || [])[k] || 0, b = (o.rep[m] || [])[k] || 0; o.tm += a; o.tr += b; if(a !== b) o.diffs.push({ m, k, a, b }); }));
+        o.diffs.forEach(x => {
+          const dd = x.b - x.a, mv = o.diffs.find(y => y !== x && y.k === x.k && Math.abs((y.b - y.a) + dd) < 1), cv = o.diffs.find(y => y !== x && y.m === x.m && Math.abs((y.b - y.a) + dd) < 1);
+          x.type = mv ? "월 이동 의심 (" + mv.m + ")" : cv ? "항목 이동 의심 (" + (cv.k + 1) + "." + CATK[cv.k] + ")" : x.a === 0 ? "내 장부에 없음" : x.b === 0 ? "업체 제출에 없음" : "금액 상이";
+          const its = o.target ? (o.sec === "하도급" ? siteItems(SITE).filter(i => vName(i) === o.target) : procItems(SITE, o.target)) : [];
+          x.its = its.filter(i => i.month === x.m && i.catIdx === x.k).sort((p, q) => String(p.usedAt).localeCompare(String(q.usedAt)));
+        });
       });
       return Object.values(g).sort((x, y) => (x.sec === y.sec ? 0 : x.sec === "하도급" ? -1 : 1) || Math.abs(y.tr - y.tm) - Math.abs(x.tr - x.tm));
     }
@@ -594,10 +620,11 @@ FL.start({
         <div class="hint">비교에서 제외할 항목 (예: 원청이 직접 계약한 안전시설 공사 등 업체 제출 대상이 아닌 항목)</div>
         <div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0 10px">${CATK.map((n, k) => `<label style="font-size:12.5px;display:flex;gap:4px;align-items:center"><input type="checkbox" data-rx="${esc(cur.gk)}" data-k="${k}"${cur.ex.includes(k) ? " checked" : ""}>${k + 1}. ${n}</label>`).join("")}</div>
         ${cur.diffs.length ? `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
-          <tr style="background:var(--surface-2)">${["월", "항목", "내 장부", "업체 제출", "차이", "판정", "사유·메모"].map(h => `<th style="${th}">${h}</th>`).join("")}</tr>
-          ${cur.diffs.map(x => { const rk = FL.key(cur.gk + "_" + x.m + "_" + x.k), r = rec[rk] || {}; return `<tr><td style="${td}">${x.m}</td><td style="${td}">${x.k + 1}. ${CATK[x.k]}</td><td style="${td};text-align:right">${fmt(x.a)}</td><td style="${td};text-align:right">${fmt(x.b)}</td><td style="${td};text-align:right">${d(x.b - x.a)}</td>
+          <tr style="background:var(--surface-2)">${["월", "항목", "차이 유형", "내 장부", "업체 제출", "차이", "판정", "사유·메모"].map(h => `<th style="${th}">${h}</th>`).join("")}</tr>
+          ${cur.diffs.map(x => { const rk = FL.key(cur.gk + "_" + x.m + "_" + x.k), r = rec[rk] || {}; return `<tr><td style="${td}">${x.m}</td><td style="${td}">${x.k + 1}. ${CATK[x.k]}</td><td style="${td};font-size:11.5px;color:${/없음/.test(x.type) ? "#b45309" : /이동/.test(x.type) ? "#6d28d9" : "#475569"}">${esc(x.type)}</td><td style="${td};text-align:right">${fmt(x.a)}</td><td style="${td};text-align:right">${fmt(x.b)}</td><td style="${td};text-align:right">${d(x.b - x.a)}</td>
             <td style="${td}"><select data-rd="${esc(rk)}" style="font-size:12px">${["", "내 장부가 맞음", "업체 제출이 맞음", "조정 필요"].map(o => `<option${o === (r.sel || "") ? " selected" : ""}>${o}</option>`).join("")}</select></td>
-            <td style="${td}"><input data-rn="${esc(rk)}" value="${esc(r.note || "")}" placeholder="사유" style="font-size:12px;width:200px"></td></tr>`; }).join("")}</table></div>` : `<div class="hint" style="color:#047857">비교 대상 항목은 두 장부가 모두 일치합니다.</div>`}</div>` : ""}`;
+            <td style="${td}"><input data-rn="${esc(rk)}" value="${esc(r.note || "")}" placeholder="사유" style="font-size:12px;width:200px"></td></tr>
+            <tr><td colspan="8" style="${td};white-space:normal;font-size:11.5px;color:#475569;background:#fafbfc">내 장부 ${x.m} ${CATK[x.k]}: ${x.its.length ? x.its.map(i => `${esc(String(i.usedAt).slice(5))} ${esc(i.desc)} ${fmt(num(i.amount))}`).join(" / ") : "<b>입력된 내역 없음</b>"}</td></tr>`; }).join("")}</table></div>` : `<div class="hint" style="color:#047857">비교 대상 항목은 두 장부가 모두 일치합니다.</div>`}</div>` : ""}`;
       syncSites();
     }
     document.addEventListener("click", e => {
