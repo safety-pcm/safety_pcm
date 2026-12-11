@@ -253,8 +253,9 @@ FL.start({
     async function fixPaths(btn){
       if(!FL.drive.nested){ alert("화면이 예전 버전입니다. 새로고침(Ctrl+F5)한 뒤 다시 시도해 주세요."); return; }
       const log = $("fixLog"), say = t => { log.textContent += t + "\n"; log.scrollTop = log.scrollHeight; };
-      try{ btn.disabled = true; await FL.drive.ensureToken(); }catch(e){ btn.disabled = false; alert(e.message || e); return; }
-      log.textContent = ""; let moved = 0, ok = 0, fail = 0; const bad = new Set();
+      log.textContent = ""; say("구글 로그인 창을 확인하는 중… 창이 안 보이면 작업 표시줄이나 주소창의 팝업 차단 표시를 확인해 허용해 주세요.");
+      try{ btn.disabled = true; await FL.drive.ensureToken(); log.textContent = ""; }catch(e){ btn.disabled = false; say("실패: " + (e.message || e)); alert(e.message || e); return; }
+      let moved = 0, ok = 0, fail = 0; const bad = new Set();
       try{
         for(const c of CASES){ for(const f of (c.files || [])){
           if(!f.driveId) continue;
@@ -272,8 +273,9 @@ FL.start({
       if(!FL.drive.nested){ alert("화면이 예전 버전입니다. 새로고침(Ctrl+F5)한 뒤 다시 시도해 주세요."); return; }
       const files = [...($("sDir").files || [])], log = $("impLog"), say = t => { log.textContent += t + "\n"; log.scrollTop = log.scrollHeight; };
       if(!files.length){ alert("먼저 재해보고서_정리본 폴더를 고르세요."); return; }
-      try{ btn.disabled = true; await FL.drive.ensureToken(); }catch(e){ btn.disabled = false; alert(e.message || e); return; }
-      log.textContent = ""; const KIND = { "01": 0, "02": 1, "03": 2, "04": 3, "05": 4, "06": 5, "07": 6 };
+      log.textContent = ""; say("구글 로그인 창을 확인하는 중… 창이 안 보이면 작업 표시줄이나 주소창의 팝업 차단 표시를 확인해 허용해 주세요.");
+      try{ btn.disabled = true; await FL.drive.ensureToken(); log.textContent = ""; }catch(e){ btn.disabled = false; say("실패: " + (e.message || e)); alert(e.message || e); return; }
+      const KIND = { "01": 0, "02": 1, "03": 2, "04": 3, "05": 4, "06": 5, "07": 6 };
       const byCase = new Map(), skip = [], unmatched = new Set();
       for(const f of files){
         const parts = (f.webkitRelativePath || f.name).split("/"), n = f.name;
