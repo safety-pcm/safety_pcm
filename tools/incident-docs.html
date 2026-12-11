@@ -34,6 +34,9 @@ const GRP = [["① 발생·보고", [1, 7]], ["② 조사표", [0, 11]], ["③ �
 const NATS = ["내국인", "중국", "중국(한국계)", "베트남", "태국", "캄보디아", "우즈베키스탄", "네팔", "필리핀", "몽골", "인도네시아", "미얀마", "카자흐스탄", "러시아", "스리랑카", "방글라데시", "기타 외국인"], ROUTES = ["현장 사고 보고", "병원 직접 요양 → 공단 통지로 인지"];
 const KINDS = ["사망·중대재해", "휴업 3일 이상 재해", "휴업 3일 미만 재해", "물적 피해·기타"], STAT = ["조사중", "대책 이행중", "종결"];
 const PRE = [5, 6, 8, 9];   /* 의견서 대비 사전 확보 서류 */
+const GDIR = ["1 발생·보고", "2 조사표", "3 공단 대응", "4 근거자료", "5 재발방지"], GDIR_NONE = "미분류";
+const gIdx = kinds => { for(let g = 0; g < GRP.length; g++) if((kinds || []).some(k => GRP[g][1].includes(k))) return g; return -1; };
+const dirOf = kinds => { const g = gIdx(kinds); return g < 0 ? GDIR_NONE : GDIR[g]; };
 const STEPS = [["재해발생보고", 1], ["조사표 제출", 0], ["공단 통지 접수", 3], ["의견서 회신", 4], ["재발방지", 2]];
 const CATS = ["사고·공단", "사고·자체", "질병성", "공단(유형미확인)"];
 const REQ = { "사고·공단": [0, 1, 3, 4, 5, 6], "사고·자체": [0, 1], "질병성": [3, 4, 5, 6], "공단(유형미확인)": [3, 4, 5, 6] };
@@ -149,6 +152,14 @@ FL.start({
     /* ---------------- 건 상세 ---------------- */
     const cur = () => CASES.find(c => c.id === SEL);
     async function save(c, patch){ try{ await db.collection("ir_cases").doc(c.id).set({ ...patch, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); FL.banner(""); }catch(e){ FL.onErr(e); alert("저장하지 못했습니다."); } }
+    const fileCard = (f, i, w) => `<div style="border:1px solid var(--line);padding:8px;margin-top:6px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b style="flex:1;min-width:180px;word-break:break-all">${esc(f.name)}</b>${f.link ? `<a class="sbtn" href="${esc(f.link)}" target="_blank" rel="noopener">열기</a>` : ""}${ctx.canDelete() ? `<button class="sbtn" type="button" data-rm="${i}">목록에서 빼기</button>` : ""}</div>
+          <div style="margin-top:6px">${SHORT.map((n, k) => `<label style="display:inline-flex;gap:3px;align-items:center;margin:0 10px 0 0;font-size:12.5px;color:var(--ink)"><input type="checkbox" data-fk="${i}:${k}"${(f.kinds || []).includes(k) ? " checked" : ""}${w ? "" : " disabled"}>${n}</label>`).join("")}</div></div>`;
+    function fileGroups(c, w){
+      const fl = (c.files || []).map((f, i) => ({ f, i })); if(!fl.length) return '<div class="hint">아직 올린 파일이 없습니다.</div>';
+      const names = [...GDIR, GDIR_NONE];
+      return names.map((nm, gi) => { const items = fl.filter(x => (gIdx(x.f.kinds) < 0 ? GDIR.length : gIdx(x.f.kinds)) === gi); if(!items.length) return "";
+        return `<div style="font-weight:700;margin:12px 0 2px;font-size:13px">📁 ${esc(nm)} <span class="hint" style="font-weight:400">(${items.length}개)</span></div>` + items.map(x => fileCard(x.f, x.i, w)).join(""); }).join("");
+    }
     function renderDetail(){
       const c = cur(), host = $("dBody"); if(!c){ host.innerHTML = "재해 목록에서 건을 선택해 주세요."; return; }
       const w = ctx.canWrite(), ks = kindsOf(c), rq = reqOf(c);
@@ -176,8 +187,7 @@ FL.start({
         <div class="row2"><div><label class="first">관련 위험성평가(문서명·링크)</label><input id="raRef" value="${esc((c.ra || {}).ref || "")}"${w ? "" : " disabled"}></div><div><label class="first">평가에 이 위험요인이 있었나</label><select id="raHad"${w ? "" : " disabled"}>${[["", "미확인"], ["yes", "있었음"], ["no", "누락(없었음)"]].map(([v, t]) => `<option value="${v}"${((c.ra || {}).had || "") === v ? " selected" : ""}>${t}</option>`).join("")}</select></div></div>
         <div style="margin-top:6px;font-size:12.5px"><label style="display:inline-flex;gap:4px;align-items:center;margin-right:14px"><input type="checkbox" id="raAdhoc"${(c.ra || {}).adhoc ? " checked" : ""}${w ? "" : " disabled"}> 수시 위험성평가 실시</label><label style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="raApplied"${(c.ra || {}).applied ? " checked" : ""}${w ? "" : " disabled"}> 재발방지대책을 위험성평가에 반영</label></div>
         <h3>올린 파일 ${(c.files || []).length}개</h3>
-        ${(c.files || []).length ? (c.files || []).map((f, i) => `<div style="border:1px solid var(--line);padding:8px;margin-top:6px"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b style="flex:1;min-width:180px;word-break:break-all">${esc(f.name)}</b>${f.link ? `<a class="sbtn" href="${esc(f.link)}" target="_blank" rel="noopener">열기</a>` : ""}${ctx.canDelete() ? `<button class="sbtn" type="button" data-rm="${i}">목록에서 빼기</button>` : ""}</div>
-          <div style="margin-top:6px">${SHORT.map((n, k) => `<label style="display:inline-flex;gap:3px;align-items:center;margin:0 10px 0 0;font-size:12.5px;color:var(--ink)"><input type="checkbox" data-fk="${i}:${k}"${(f.kinds || []).includes(k) ? " checked" : ""}${w ? "" : " disabled"}>${n}</label>`).join("")}</div></div>`).join("") : '<div class="hint">아직 올린 파일이 없습니다.</div>'}
+        ${fileGroups(c, w)}
         ${w ? `<h3>스캔본 올리기</h3><div class="hint" style="margin:0 0 8px">PDF·사진을 고르면 AI가 서류 종류를 읽습니다. AI가 읽은 결과에 문제가 없으면 구글 드라이브에 자동으로 저장되고 서류 현황이 바뀝니다(이름이 다르거나 읽지 못한 파일은 확인 후 [확인하고 저장]). 저장한 뒤에도 서류 종류는 고칠 수 있습니다. 묶음 PDF는 안에 든 서류를 모두 체크합니다. (${Math.round(MAXAI / 1048576)}MB 넘는 파일, hwp·엑셀 등은 AI 없이 직접 고르시면 됩니다.)</div>
           <label style="display:flex;gap:6px;align-items:center;margin:0 0 6px;font-size:12.5px;color:var(--ink)"><input type="checkbox" id="dRen" checked> 올릴 때 파일 이름을 <b>날짜_업체_재해자_서류종류</b>로 통일 (원래 이름은 기록에 남깁니다)</label><input type="file" id="dFiles" multiple accept="application/pdf,image/*,.hwp,.hwpx,.xls,.xlsx,.zip"><div id="pBox"></div>` : ""}`;
       if(w) renderPend();
@@ -278,7 +288,7 @@ FL.start({
         let nm = base + ext, n = 2; while(used.has(nm)){ nm = `${base}_${n++}${ext}`; } used.add(nm); p.orig = f.name; return new File([f], nm, { type: f.type }); };
       const folder = FL.key(`${c.date} ${c.co} ${c.victim}`).replace(/_+/g, " ").trim(), fs = FL.clone(c.files || []), fail = [];
       for(const p of PEND){
-        try{ btn.textContent = "올리는 중… " + p.file.name.slice(0, 20); const up = stdName(p), d = await FL.drive.upload(up, { site: csite(c), cab: [CAB_ROOT, subOf(p.kinds), folder] });
+        try{ btn.textContent = "올리는 중… " + p.file.name.slice(0, 20); const up = stdName(p), d = await FL.drive.upload(up, { site: csite(c), cab: [CAB_ROOT, subOf(p.kinds), folder, dirOf(p.kinds)] });
           fs.push({ name: d.name, mime: d.mime, driveId: d.id, link: d.link, kinds: p.kinds, at: FL.iso(), ...(p.orig ? { orig: p.orig } : {}) }); }
         catch(e){ fail.push(p.file.name + " — " + (e.message || e)); }
       }
@@ -310,11 +320,13 @@ FL.start({
       const w = ctx.canWrite();
       $("sBody").innerHTML = `<h3 style="margin-top:0">재해 대장 불러오기</h3><div class="hint" style="margin:0 0 8px">재해자 이름이 들어 있어서 코드에는 넣지 않았습니다. 따로 받은 시작 데이터 파일(재해서류_시작데이터.json)을 골라 처음 한 번 넣으세요. 이미 있는 건은 덮어쓰지 않고, 없는 건만 추가합니다.</div>
         <input type="file" id="sFile" accept=".json,application/json"${w && ctx.canManage() ? "" : " disabled"}><div id="sMsg" class="hint"></div>
-        <h3>기존 스캔본 한꺼번에 드라이브에 올리기</h3><div class="hint" style="margin:0 0 8px">PC에 정리해 둔 <b>재해보고서_정리본</b> 폴더(연도/현장/날짜 업체 재해자/NN_파일)를 고르면, 건을 찾아 구글 드라이브의 <b>안전관리 툴박스 › 현장명 › 현장 10-1 사건·부적합·시정조치 › 10-1-2. 재해조사 결과·재발방지 대책 보고서, 산업재해조사표 사본 › 날짜 업체 재해자</b> 폴더로 올리고 서류 종류(앞의 번호 01~07)를 자동으로 표시합니다. 이미 올린 파일은 건너뛰므로, 중간에 멈추면 다시 눌러 이어서 올릴 수 있습니다. 올리는 동안 이 창을 닫지 마세요.</div>
+        <h3>기존 스캔본 한꺼번에 드라이브에 올리기</h3><div class="hint" style="margin:0 0 8px">PC에 정리해 둔 <b>재해보고서_정리본</b> 폴더(연도/현장/날짜 업체 재해자/NN_파일)를 고르면, 건을 찾아 구글 드라이브의 <b>안전관리 툴박스 › 현장명 › 현장 10-1 사건·부적합·시정조치 › 10-1-2. 재해조사 결과·재발방지 대책 보고서, 산업재해조사표 사본 › 날짜 업체 재해자 › (1 발생·보고 … 5 재발방지)</b> 폴더로 올리고 서류 종류(앞의 번호 01~07)를 자동으로 표시합니다. 이미 올린 파일은 건너뛰므로, 중간에 멈추면 다시 눌러 이어서 올릴 수 있습니다. 올리는 동안 이 창을 닫지 마세요.</div>
         <input type="file" id="sDir" webkitdirectory multiple${w && ctx.canManage() ? "" : " disabled"}><label style="display:block;margin:8px 0;font-size:13px"><input type="checkbox" id="sRe"> 드라이브에서 폴더를 지우고 처음부터 다시 올리기 (이 앱에 기록된 파일 목록을 무시하고 새로 올립니다)</label><div class="btns"><button class="primary" type="button" data-s="imp"${w && ctx.canManage() ? "" : " disabled"}>폴더 올리기 시작</button></div><pre id="impLog" style="white-space:pre-wrap;font-size:12px;max-height:260px;overflow:auto;margin:8px 0 0"></pre>
+        <h3>기존 파일 폴더 정리</h3><div class="hint" style="margin:0 0 8px">이미 올린 파일을 사건 폴더 안의 <b>1 발생·보고 / 2 조사표 / 3 공단 대응 / 4 근거자료 / 5 재발방지 / 미분류</b> 폴더로 옮깁니다(서류 종류 표시 기준). 파일 내용은 바뀌지 않고, 폴더 위치만 바뀝니다.</div>
+        <div class="btns"><button class="sbtn" type="button" data-s="org"${w && ctx.canManage() ? "" : " disabled"}>기존 파일 폴더 정리 시작</button></div><pre id="orgLog" style="white-space:pre-wrap;font-size:12px;max-height:200px;overflow:auto;margin:8px 0 0"></pre>
         <h3>Gemini 키</h3><div class="hint" style="margin:0 0 6px">법률자문 미팅일지에 등록한 키를 자동으로 씁니다. 그 키를 읽지 못할 때만 아래에 입력하세요(이 브라우저에만 저장).</div>
         <input id="sKey" type="text" autocomplete="off" placeholder="비워 두면 저장된 키를 지웁니다" value="${esc(lsKey())}"><button class="sbtn" type="button" data-s="key" style="margin-top:6px">이 브라우저에 저장</button>
-        <h3>파일 저장 위치</h3><div class="hint">구글 드라이브 › 안전관리 툴박스 › 현장명 › 현장 10-1 사건·부적합·시정조치 › 10-1-2. 재해조사 결과·재발방지 대책 보고서, 산업재해조사표 사본 › 날짜 업체 재해자 (앱이 만든 파일만 접근합니다)</div>`;
+        <h3>파일 저장 위치</h3><div class="hint">구글 드라이브 › 안전관리 툴박스 › 현장명 › 현장 10-1 사건·부적합·시정조치 › 10-1-2. 재해조사 결과·재발방지 대책 보고서, 산업재해조사표 사본 › 날짜 업체 재해자 › 서류 분류 폴더(1 발생·보고, 2 조사표, 3 공단 대응, 4 근거자료, 5 재발방지, 미분류) (앱이 만든 파일만 접근합니다)</div>`;
     }
     async function seedFrom(file){
       let arr; try{ arr = JSON.parse(await file.text()); if(!Array.isArray(arr)) throw 0; }catch(_){ $("sMsg").textContent = "시작 데이터 파일을 읽지 못했습니다."; return; }
@@ -323,6 +335,25 @@ FL.start({
         $("sMsg").textContent = add ? `${add}건을 추가했습니다.` : "추가할 건이 없습니다(이미 모두 있습니다)."; FL.banner("");
       }catch(err){ FL.onErr(err); $("sMsg").textContent = "불러오지 못했습니다. 관리자에게 Firestore 규칙(ir_cases) 적용을 확인해 달라고 하세요."; }
     }
+    async function orgFiles(btn){
+      if(!FL.drive.nested){ alert("화면이 예전 버전입니다. 새로고침(Ctrl+F5)한 뒤 다시 시도해 주세요."); return; }
+      const log = $("orgLog"), say = t => { log.textContent += t + "\n"; log.scrollTop = log.scrollHeight; };
+      log.textContent = ""; say("시작: 구글 로그인 확인 중… (창이 뜨면 허용, 안 보이면 주소창의 팝업 차단 표시를 확인)");
+      const lab = btn.textContent; try{ btn.disabled = true; btn.textContent = "진행 중…"; await FL.drive.ensureToken(); say("구글 로그인 확인됨"); }catch(e){ btn.disabled = false; btn.textContent = lab; say("실패: " + (e.message || e)); alert(e.message || e); return; }
+      const dirs = new Set([...GDIR, GDIR_NONE]); let moved = 0, ok = 0, fail = 0, n = 0; const tot = CASES.reduce((a, c) => a + (c.files || []).filter(f => f.driveId).length, 0);
+      try{
+        for(const c of CASES){ for(const f of (c.files || [])){
+          if(!f.driveId) continue; n++;
+          try{ const p = await FL.drive.parentOf(f.driveId); if(!p) continue; const want = dirOf(f.kinds);
+            if(p.name === want){ ok++; continue; }
+            let inc = p; if(dirs.has(p.name)){ inc = await FL.drive.parentOf(p.id); if(!inc) continue; }
+            if(await FL.drive.relocate(f.driveId, { site: csite(c), cab: [CAB_ROOT, SUB2, inc.name, want] }, p.id)){ moved++; if(moved % 10 === 0) say(`  진행 ${n}/${tot} · 옮김 ${moved}개`); } else ok++;
+          }catch(e){ fail++; say("실패: " + c.date + " " + c.victim + " / " + f.name + " — " + (e.message || e)); if(/로그인/.test(e.message || "")) throw e; }
+        } }
+        say(`끝: 옮긴 파일 ${moved}개, 이미 맞는 파일 ${ok}개, 실패 ${fail}개`);
+      }catch(e){ say("중단: " + (e.message || e) + " — 버튼을 다시 눌러 이어서 하세요."); }
+      btn.disabled = false; btn.textContent = lab;
+    }
     async function importDir(btn){
       if(!FL.drive.nested){ alert("화면이 예전 버전입니다. 새로고침(Ctrl+F5)한 뒤 다시 시도해 주세요."); return; }
       const files = [...($("sDir").files || [])], log = $("impLog"), say = t => { log.textContent += t + "\n"; log.scrollTop = log.scrollHeight; };
@@ -330,7 +361,7 @@ FL.start({
       log.textContent = ""; say("시작: 선택한 파일 " + files.length + "개 · 구글 로그인 확인 중… (창이 뜨면 허용, 안 보이면 주소창의 팝업 차단 표시를 확인)"); log.scrollIntoView({block:"center"});
       const lab = btn.textContent; try{ btn.disabled = true; btn.textContent = "진행 중…"; await FL.drive.ensureToken(); say("구글 로그인 확인됨"); }catch(e){ btn.disabled = false; btn.textContent = lab; say("실패: " + (e.message || e)); alert(e.message || e); return; }
       try{
-      const KIND = { "01": 0, "02": 1, "03": 2, "04": 3, "05": 4, "06": 5, "07": 6 };
+      const KIND = { "01": 0, "02": 1, "03": 2, "04": 3, "05": 4, "06": 5, "07": 6, "08": 7 };
       const byCase = new Map(), skip = [], unmatched = new Set();
       for(const f of files){
         const parts = (f.webkitRelativePath || f.name).split("/"), n = f.name;
@@ -348,7 +379,7 @@ FL.start({
           if(have.has(f.name)){ continue; }
           const m = /^(\d\d)_/.exec(f.name), ks = m && KIND[m[1]] != null ? [KIND[m[1]]] : [];
           say("  올리는 중 (" + (done + fail + 1) + "/" + total + ") " + f.name);
-          try{ const d = await FL.drive.upload(f, { site: csite(c), cab: [CAB_ROOT, subOf(ks), folder.replace(/[\\/:*?"<>|]/g, "_")] });
+          try{ const d = await FL.drive.upload(f, { site: csite(c), cab: [CAB_ROOT, subOf(ks), folder.replace(/[\\/:*?"<>|]/g, "_"), dirOf(ks)] });
             fs.push({ name: d.name, mime: d.mime, driveId: d.id, link: d.link, kinds: ks, at: FL.iso() }); add++; done++; }
           catch(e){ fail++; say("실패: " + folder + " / " + f.name + " — " + (e.message || e)); if(/로그인/.test(e.message || "")){ stop = true; break; } }
         }
@@ -365,6 +396,7 @@ FL.start({
     $("sBody").addEventListener("click", async e => {
       const b = e.target.closest("[data-s]"); if(!b) return;
       if(b.dataset.s === "imp"){ importDir(b); return; }
+      if(b.dataset.s === "org"){ orgFiles(b); return; }
       if(b.dataset.s === "key"){ try{ const v = $("sKey").value.trim(); v ? localStorage.setItem(KEYN, v) : localStorage.removeItem(KEYN); $("sMsg").textContent = ""; alert("저장했습니다."); }catch(_){ alert("이 브라우저에는 저장할 수 없습니다."); } }
     });
 
