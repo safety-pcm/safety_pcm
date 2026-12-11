@@ -595,7 +595,23 @@ function selectItem(id){
   }
   renderSide();
 }
-$("frame").addEventListener("load", () => { $("loading").classList.add("hide"); });
+/* 도구 화면 안에서 뒤로가기·링크 이동으로 다른 도구가 열리면, 왼쪽 메뉴·제목도 그 도구에 맞춰 바꿉니다 */
+function syncFromFrame(){
+  try{
+    const p = $("frame").contentWindow.location.pathname, cur = findItem(state.itemId);
+    if(!p || (cur && cur.item.url && p.endsWith("/" + cur.item.url))) return;
+    let hit = null;
+    Object.keys(MODES).forEach(m => (MODES[m].groups || []).forEach(g => g.items.forEach(it => { if(!hit && it.url && itemVisible(it) && p.endsWith("/" + it.url)) hit = { m, it }; })));
+    if(!hit) return;
+    state.mode = hit.m; state.itemId = hit.it.id; saveUi();
+    const acc = hit.m === "hq" ? { c:"var(--hazard)", s:"var(--hazard-soft)" } : { c:"var(--accent)", s:"var(--accent-soft)" };
+    const tag = $("tbTag"); tag.textContent = MODES[hit.m].label; tag.style.setProperty("--cur-accent", acc.c); tag.style.setProperty("--cur-accent-soft", acc.s);
+    $("tbTitle").textContent = hit.it.title;
+    $("tbOpen").href = hit.it.url + (hit.m === "site" && state.site ? "?site=" + encodeURIComponent(state.site) : "");
+    renderSide();
+  }catch(e){}
+}
+$("frame").addEventListener("load", () => { $("loading").classList.add("hide"); syncFromFrame(); });
 
 function setMode(mode){
   if(mode === state.mode) return;
