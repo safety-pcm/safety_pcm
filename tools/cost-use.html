@@ -548,7 +548,7 @@ FL.start({
     function subRP(){
       if(RPSITE === SITE) return; RPSITE = SITE; RP = null;
       if(!SITE) return;
-      db.collection("sc_reports").doc(FL.key(SITE)).onSnapshot(d => { if(RPSITE !== SITE) return; RP = d.exists ? d.data() : null; const a = document.activeElement; if(!(a && /INPUT|SELECT/.test(a.tagName))) renderRecon(); }, () => {});
+      db.collection("sc_reports").doc(FL.key(SITE)).onSnapshot(d => { if(RPSITE !== SITE) return; RP = d.exists ? d.data() : null; const a = document.activeElement; if(!(a && /INPUT|SELECT/.test(a.tagName))){ renderRecon(); renderProc(); } }, () => {});
     }
     function parseRep(wb){
       const nmS = wb.SheetNames.find(n => /하도급/.test(n)); if(!nmS) throw new Error("'하도급_입력' 시트를 찾을 수 없습니다.");
@@ -667,6 +667,7 @@ FL.start({
       const a = document.activeElement;
       const typing = a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && !a.matches("select[data-site]");
       if(typing) return;
+      subRP();
       renderEntry(); renderReport(); renderVendor(); renderProc(); renderRecon(); renderBase(); renderPlan();
     }
     FL.onSites(list => {
