@@ -34,6 +34,7 @@ const GRP = [["① 발생·보고", [1, 7]], ["② 조사표", [0, 11]], ["③ �
 const NATS = ["내국인", "중국", "중국(한국계)", "베트남", "태국", "캄보디아", "우즈베키스탄", "네팔", "필리핀", "몽골", "인도네시아", "미얀마", "카자흐스탄", "러시아", "스리랑카", "방글라데시", "기타 외국인"], ROUTES = ["현장 사고 보고", "병원 직접 요양 → 공단 통지로 인지"];
 const KINDS = ["사망·중대재해", "휴업 3일 이상 재해", "휴업 3일 미만 재해", "물적 피해·기타"], STAT = ["조사중", "대책 이행중", "종결"];
 const PRE = [5, 6, 8, 9];   /* 의견서 대비 사전 확보 서류 */
+const GDIR_ORIG = "원본";
 const GDIR = ["1 발생·보고", "2 조사표", "3 공단 대응", "4 근거자료", "5 재발방지"], GDIR_NONE = "미분류";
 const gIdx = kinds => { for(let g = 0; g < GRP.length; g++) if((kinds || []).some(k => GRP[g][1].includes(k))) return g; return -1; };
 const dirOf = kinds => { const g = gIdx(kinds); return g < 0 ? GDIR_NONE : GDIR[g]; };
@@ -156,8 +157,8 @@ FL.start({
           <div style="margin-top:6px">${SHORT.map((n, k) => `<label style="display:inline-flex;gap:3px;align-items:center;margin:0 10px 0 0;font-size:12.5px;color:var(--ink)"><input type="checkbox" data-fk="${i}:${k}"${(f.kinds || []).includes(k) ? " checked" : ""}${w ? "" : " disabled"}>${n}</label>`).join("")}</div></div>`;
     function fileGroups(c, w){
       const fl = (c.files || []).map((f, i) => ({ f, i })); if(!fl.length) return '<div class="hint">아직 올린 파일이 없습니다.</div>';
-      const names = [...GDIR, GDIR_NONE];
-      return names.map((nm, gi) => { const items = fl.filter(x => (gIdx(x.f.kinds) < 0 ? GDIR.length : gIdx(x.f.kinds)) === gi); if(!items.length) return "";
+      const names = [...GDIR, GDIR_NONE, GDIR_ORIG];
+      return names.map((nm, gi) => { const items = fl.filter(x => (x.f.isOrig ? GDIR.length + 1 : gIdx(x.f.kinds) < 0 ? GDIR.length : gIdx(x.f.kinds)) === gi); if(!items.length) return "";
         return `<div style="font-weight:700;margin:12px 0 2px;font-size:13px">📁 ${esc(nm)} <span class="hint" style="font-weight:400">(${items.length}개)</span></div>` + items.map(x => fileCard(x.f, x.i, w)).join(""); }).join("");
     }
     function renderDetail(){
@@ -188,7 +189,7 @@ FL.start({
         <div style="margin-top:6px;font-size:12.5px"><label style="display:inline-flex;gap:4px;align-items:center;margin-right:14px"><input type="checkbox" id="raAdhoc"${(c.ra || {}).adhoc ? " checked" : ""}${w ? "" : " disabled"}> 수시 위험성평가 실시</label><label style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="raApplied"${(c.ra || {}).applied ? " checked" : ""}${w ? "" : " disabled"}> 재발방지대책을 위험성평가에 반영</label></div>
         <h3>올린 파일 ${(c.files || []).length}개</h3>
         ${fileGroups(c, w)}
-        ${w ? `<h3>스캔본 올리기</h3><div class="hint" style="margin:0 0 8px">PDF·사진을 고르면 AI가 서류 종류를 읽습니다. AI가 읽은 결과에 문제가 없으면 구글 드라이브에 자동으로 저장되고 서류 현황이 바뀝니다(이름이 다르거나 읽지 못한 파일은 확인 후 [확인하고 저장]). 저장한 뒤에도 서류 종류는 고칠 수 있습니다. 묶음 PDF는 안에 든 서류를 모두 체크합니다. (${Math.round(MAXAI / 1048576)}MB 넘는 파일, hwp·엑셀 등은 AI 없이 직접 고르시면 됩니다.)</div>
+        ${w ? `<h3>스캔본 올리기</h3><div class="hint" style="margin:0 0 8px">PDF·사진을 고르면 AI가 서류 종류를 읽습니다. AI가 읽은 결과에 문제가 없으면 구글 드라이브에 자동으로 저장되고 서류 현황이 바뀝니다(이름이 다르거나 읽지 못한 파일은 확인 후 [확인하고 저장]). 저장한 뒤에도 서류 종류는 고칠 수 있습니다. 묶음 PDF는 쪽별로 서류를 나눠 읽고, 확인 화면에서 서류별 파일로 쪼개 저장할 수 있습니다. (${Math.round(MAXAI / 1048576)}MB 넘는 파일, hwp·엑셀 등은 AI 없이 직접 고르시면 됩니다.)</div>
           <label style="display:flex;gap:6px;align-items:center;margin:0 0 6px;font-size:12.5px;color:var(--ink)"><input type="checkbox" id="dRen" checked> 올릴 때 파일 이름을 <b>날짜_업체_재해자_서류종류</b>로 통일 (원래 이름은 기록에 남깁니다)</label><input type="file" id="dFiles" multiple accept="application/pdf,image/*,.hwp,.hwpx,.xls,.xlsx,.zip"><div id="pBox"></div>` : ""}`;
       if(w) renderPend();
     }
@@ -212,6 +213,8 @@ FL.start({
       if(b.dataset.rm != null){ if(!confirm("이 파일을 목록에서 뺄까요? (드라이브의 파일은 지워지지 않습니다)")) return; const fs = FL.clone(c.files || []); fs.splice(+b.dataset.rm, 1); await save(c, { files: fs }); }
       else if(b.dataset.act === "commit"){ commit(b); }
       else if(b.dataset.act === "cancel"){ PEND = []; renderPend(); }
+      else if(b.dataset.act === "delSec"){ PEND[+b.dataset.i].sections.splice(+b.dataset.j, 1); renderPend(); }
+      else if(b.dataset.act === "addSec"){ const p = PEND[+b.dataset.i], last = p.sections[p.sections.length - 1]; p.sections.push({ kinds: [], from: last ? Math.min(p.pages, last.to + 1) : 1, to: p.pages }); renderPend(); }
       else if(b.dataset.act === "addM"){ await save(c, { measures: [...(c.measures || []), { item: "", owner: "", due: "", done: false }] }); }
       else if(b.dataset.act === "rmM"){ const ms = FL.clone(c.measures || []); ms.splice(+b.dataset.i, 1); await save(c, { measures: ms }); }
     });
@@ -228,13 +231,15 @@ FL.start({
     const lsKey = () => { try{ return localStorage.getItem(KEYN) || ""; }catch(_){ return ""; } };
     const lgCfg = async () => { if(LG) return LG; try{ const s = await db.collection("lg_config").doc("main").get(); LG = s.exists ? s.data() : {}; }catch(_){ LG = {}; } return LG; };
     const b64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = () => rej(new Error("파일을 읽지 못했습니다.")); r.readAsDataURL(f); });
-    async function readDoc(file, c){
+    const loadPdfLib = () => window.PDFLib ? Promise.resolve(window.PDFLib) : new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"; sc.onload = () => res(window.PDFLib); sc.onerror = () => rej(new Error("PDF 분리 도구를 불러오지 못했습니다.")); document.head.appendChild(sc); });
+    const pageCount = async f => { try{ const L = await loadPdfLib(); return (await L.PDFDocument.load(await f.arrayBuffer(), { ignoreEncryption: true })).getPageCount(); }catch(_){ return 0; } };
+    async function readDoc(file, c, pages){
       const cfg = await lgCfg(), key = cfg.geminiKey || lsKey(); if(!key) throw new Error("Gemini 키를 찾지 못했습니다. 설정 탭에서 키를 입력해 주세요.");
       const mime = file.type || (/\.pdf$/i.test(file.name) ? "application/pdf" : "image/jpeg");
       const prompt = `이 파일은 건설현장 산업재해 처리 서류를 스캔한 것입니다(여러 서류가 한 파일에 묶여 있을 수 있음). 파일에 포함된 서류 종류를 아래 목록에서 모두 골라 JSON 한 개만 출력하세요.
 종류: "조사표"(산업재해조사표), "재해보고서"(재해발생보고서·재해사고보고서), "동종대책"(동종사고 발생방지 대책보고서), "공단통지"(근로복지공단 요양급여 신청 사실 통지서·자료제출 요청 공문), "의견서"(보험가입자 의견서·사업주 확인서), "근로계약서"(근로계약서), "노무비"(노무비명세서·임금대장·급여명세서·급여이체확인증), "사진확인서"(사고 현장 사진·현장 확인서·진술서), "교육TBM"(안전교육일지·TBM일지), "작업계획평가"(작업계획서·위험성평가서), "이행확인"(재발방지대책 이행 확인 자료), "접수증"(산업재해조사표 제출 접수증·접수 확인), "결정통지"(요양급여 결정통지서·불승인 통지), "기타"(위에 없는 서류).
-{"docs":["종류",...],"person":"재해자 성명(서류에서 읽은 것, 없으면 빈 문자열)","nation":"재해자 국적(서류에 적힌 경우만, 없으면 빈 문자열)","date":"재해 발생일 YYYY-MM-DD(없으면 빈 문자열)","note":"한 줄 요약(없으면 빈 문자열)"}
-확실히 읽히지 않는 서류는 포함하지 마세요. 참고: 이 건의 재해자는 "${c.victim.replace(/\(.*?\)/g, "")}", 발생일은 ${c.date} 입니다.`;
+{"docs":["종류",...],"person":"재해자 성명(서류에서 읽은 것, 없으면 빈 문자열)","nation":"재해자 국적(서류에 적힌 경우만, 없으면 빈 문자열)","date":"재해 발생일 YYYY-MM-DD(없으면 빈 문자열)","note":"한 줄 요약(없으면 빈 문자열)"${pages > 1 ? `,"sections":[{"kind":"종류","from":시작쪽,"to":끝쪽}]` : ""}}
+확실히 읽히지 않는 서류는 포함하지 마세요. ${pages > 1 ? `이 PDF는 총 ${pages}쪽입니다. sections 에는 서류별 쪽 범위를 순서대로 넣으세요(쪽 번호는 1부터, 서로 겹치지 않게, 모든 쪽을 빠짐없이 포함. 서류 종류를 알 수 없는 쪽은 kind 를 "기타"로). 한 서류가 여러 쪽이면 한 구간으로 묶으세요.\n` : ""}참고: 이 건의 재해자는 "${c.victim.replace(/\(.*?\)/g, "")}", 발생일은 ${c.date} 입니다.`;
       const body = JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: await b64(file) } }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } });
       const models = cfg.model ? [cfg.model] : ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"];
       let r = null, err = "";
@@ -250,7 +255,7 @@ FL.start({
       const j = await r.json(), txt = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(x => x.text || "").join(""), m = /\{[\s\S]*\}/.exec(txt);
       if(!m) throw new Error("읽은 결과를 해석하지 못했습니다."); const o = JSON.parse(m[0]);
       const map = { "조사표": 0, "재해보고서": 1, "동종대책": 2, "공단통지": 3, "의견서": 4, "근로계약서": 5, "노무비": 6, "사진확인서": 7, "교육TBM": 8, "작업계획평가": 9, "이행확인": 10, "접수증": 11, "결정통지": 12 };
-      return { kinds: [...new Set((o.docs || []).map(x => map[x]).filter(x => x != null))].sort(), person: o.person || "", nation: o.nation || "", date: o.date || "", note: o.note || "" };
+      return { kinds: [...new Set((o.docs || []).map(x => map[x]).filter(x => x != null))].sort(), person: o.person || "", nation: o.nation || "", date: o.date || "", note: o.note || "", sections: pages > 1 ? (o.sections || []).map(z => ({ kinds: map[z.kind] != null ? [map[z.kind]] : [], from: Math.max(1, Math.round(+z.from) || 1), to: Math.min(pages, Math.round(+z.to) || pages) })).filter(z => z.from <= z.to) : [] };
     }
     async function analyze(files, auto){
       const c = cur(); if(!c) return; PEND = files.map(f => ({ file: f, kinds: [], st: "wait", msg: "" })); renderPend();
@@ -260,14 +265,14 @@ FL.start({
         if(!ai){ p.st = "man"; p.msg = f.size > MAXAI ? "파일이 커서 AI로 읽지 않았습니다. 서류 종류를 직접 골라 주세요." : "AI가 읽을 수 없는 형식입니다. 서류 종류를 직접 골라 주세요."; renderPend(); continue; }
         p.st = "run"; renderPend();
         try{
-          const x = await readDoc(f, c); p.kinds = x.kinds.length ? x.kinds : p.kinds; p.st = "ok"; p.msg = x.note || ""; p.nation = x.nation || "";
+          const pg = /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name) ? await pageCount(f) : 0; p.pages = pg; const x = await readDoc(f, c, pg); if(x.sections.length > 1){ p.sections = x.sections; p.split = true; } p.kinds = x.kinds.length ? x.kinds : p.kinds; p.st = "ok"; p.msg = x.note || ""; p.nation = x.nation || "";
           const pn = c.victim.replace(/\(.*?\)/g, "").replace(/\s/g, "");
           if(x.person && pn && !x.person.replace(/\s/g, "").includes(pn.slice(0, 2)) ) p.warn = `서류에서 읽은 재해자 이름이 '${x.person}'입니다. 다른 건의 서류인지 확인해 주세요.`;
           else if(x.date && x.date !== c.date) p.warn = `서류에서 읽은 재해 발생일이 ${x.date}입니다(이 건은 ${c.date}). 확인해 주세요.`;
         }catch(e){ p.st = "err"; p.msg = "AI 읽기 실패: " + (e.message || e) + " — 파일명으로 추측한 결과입니다. 직접 확인해 주세요."; }
         renderPend();
       }
-      if(auto && PEND.length && PEND.every(p => p.st !== "err" && !p.warn && p.kinds.length)){ const b = $("pBox") && $("pBox").querySelector('[data-act="commit"]'); if(b) commit(b, true); }
+      if(auto && PEND.length && PEND.every(p => p.st !== "err" && !p.warn && p.kinds.length && !p.sections)){ const b = $("pBox") && $("pBox").querySelector('[data-act="commit"]'); if(b) commit(b, true); }
     }
     function renderPend(){
       const box = $("pBox"); if(!box) return; if(!PEND.length){ box.innerHTML = ""; return; }
@@ -275,8 +280,10 @@ FL.start({
       box.innerHTML = `<div style="margin-top:10px">${PEND.map((p, i) => `<div style="border:1px solid var(--line);padding:8px;margin-top:6px"><div style="font-weight:700;word-break:break-all">${esc(p.file.name)} <span class="hint">(${(p.file.size / 1048576).toFixed(1)}MB)</span></div>
         <div class="hint" style="margin:2px 0 4px">${p.st === "wait" ? "대기 중…" : p.st === "run" ? "AI가 읽는 중… (수십 초 걸릴 수 있습니다)" : p.st === "ok" ? "AI가 읽은 결과입니다. 맞는지 확인해 주세요." : esc(p.msg)}${p.st === "ok" && p.msg ? " · " + esc(p.msg) : ""}</div>
         ${p.warn ? `<div style="color:#c0392b;font-size:12.5px">⚠ ${esc(p.warn)}</div>` : ""}
-        <div>${SHORT.map((n, k) => `<label style="display:inline-flex;gap:3px;align-items:center;margin:0 10px 0 0;font-size:12.5px;color:var(--ink)"><input type="checkbox" data-pk="${i}:${k}"${p.kinds.includes(k) ? " checked" : ""}>${n}</label>`).join("")}</div></div>`).join("")}
+        <div>${SHORT.map((n, k) => `<label style="display:inline-flex;gap:3px;align-items:center;margin:0 10px 0 0;font-size:12.5px;color:var(--ink)"><input type="checkbox" data-pk="${i}:${k}"${p.kinds.includes(k) ? " checked" : ""}>${n}</label>`).join("")}</div>${p.sections ? `<div style="margin-top:8px;padding:8px;background:var(--surface-2)"><label style="display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--ink);margin:0 0 6px"><input type="checkbox" data-split="${i}"${p.split ? " checked" : ""}> <b>서류별로 쪼개서 저장</b> (원본은 「원본」 폴더에 그대로 보관) · 총 ${p.pages}쪽</label>${p.sections.map((z, j) => `<div style="display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap"><select data-sk="${i}:${j}:k">${SHORT.map((n, k) => `<option value="${k}"${z.kinds[0] === k ? " selected" : ""}>${n}</option>`).join("")}<option value="-1"${z.kinds.length ? "" : " selected"}>기타(미분류)</option></select><input type="number" min="1" max="${p.pages}" value="${z.from}" data-sk="${i}:${j}:f" style="width:64px"> ~ <input type="number" min="1" max="${p.pages}" value="${z.to}" data-sk="${i}:${j}:t" style="width:64px"> 쪽<button class="sbtn" type="button" data-act="delSec" data-i="${i}" data-j="${j}">삭제</button></div>`).join("")}<div class="btns" style="margin-top:6px"><button class="sbtn" type="button" data-act="addSec" data-i="${i}">구간 추가</button></div></div>` : ""}</div>`).join("")}
         <div class="btns"><button class="primary" type="button" data-act="commit"${busy ? " disabled" : ""}>확인하고 저장</button><button class="sbtn" type="button" data-act="cancel">취소</button></div></div>`;
+      box.querySelectorAll("[data-split]").forEach(x => x.onchange = () => { PEND[+x.dataset.split].split = x.checked; });
+      box.querySelectorAll("[data-sk]").forEach(x => x.onchange = () => { const [i, j, w] = x.dataset.sk.split(":"), z = PEND[+i].sections[+j]; if(w === "k") z.kinds = +x.value < 0 ? [] : [+x.value]; else if(w === "f") z.from = Math.max(1, +x.value || 1); else z.to = Math.min(PEND[+i].pages, +x.value || PEND[+i].pages); });
       box.querySelectorAll("[data-pk]").forEach(x => x.onchange = () => { const [i, k] = x.dataset.pk.split(":").map(Number), s = new Set(PEND[i].kinds); x.checked ? s.add(k) : s.delete(k); PEND[i].kinds = [...s].sort(); });
     }
     async function commit(btn, auto){
@@ -284,10 +291,25 @@ FL.start({
       const c = cur(); if(!c || !PEND.length) return;
       try{ btn.disabled = true; btn.textContent = "구글 로그인 확인 중…"; if(!auto) await FL.drive.ensureToken(); else await FL.drive.ensureToken().catch(() => { throw new Error("구글 로그인이 필요합니다. [확인하고 저장]을 다시 눌러 주세요."); }); }catch(e){ btn.disabled = false; btn.textContent = "확인하고 저장"; alert(e.message || e); return; }
       const ren = !$("dRen") || $("dRen").checked, used = new Set((c.files || []).map(f => f.name));
-      const stdName = (p, i) => { const f = p.file, ext = (/\.[A-Za-z0-9]{1,5}$/.exec(f.name) || [""])[0]; if(!ren || !p.kinds.length) return f; const base = [c.date, (c.co || "").split(/[\s(·,]/)[0], c.victim.replace(/\(.*?\)/g, "").trim(), p.kinds.map(k => SHORT[k]).join("+")].filter(Boolean).join("_").replace(/[\\/:*?"<>|\s]+/g, "");
-        let nm = base + ext, n = 2; while(used.has(nm)){ nm = `${base}_${n++}${ext}`; } used.add(nm); p.orig = f.name; return new File([f], nm, { type: f.type }); };
+      const mkName = (kinds, ext) => { const base = [c.date, (c.co || "").split(/[\s(·,]/)[0], c.victim.replace(/\(.*?\)/g, "").trim(), kinds.length ? kinds.map(k => SHORT[k]).join("+") : "기타"].filter(Boolean).join("_").replace(/[\\/:*?"<>|\s]+/g, "");
+        let nm = base + ext, n = 2; while(used.has(nm)){ nm = `${base}_${n++}${ext}`; } used.add(nm); return nm; };
+      const stdName = p => { const f = p.file, ext = (/\.[A-Za-z0-9]{1,5}$/.exec(f.name) || [""])[0]; if(!ren || !p.kinds.length) return f; p.orig = f.name; return new File([f], mkName(p.kinds, ext), { type: f.type }); };
       const folder = FL.key(`${c.date} ${c.co} ${c.victim}`).replace(/_+/g, " ").trim(), fs = FL.clone(c.files || []), fail = [];
       for(const p of PEND){
+        if(p.split && p.sections && p.sections.length > 1){
+          try{
+            const bad = p.sections.find(z => !(z.from >= 1 && z.to <= p.pages && z.from <= z.to)); if(bad) throw new Error("쪽 범위가 올바르지 않습니다(" + bad.from + "~" + bad.to + ")");
+            btn.textContent = "문서를 쪼개는 중… " + p.file.name.slice(0, 20); const L = await loadPdfLib(), src = await L.PDFDocument.load(await p.file.arrayBuffer(), { ignoreEncryption: true });
+            for(const z of p.sections){ const dst = await L.PDFDocument.create(), idx = []; for(let q = z.from - 1; q < z.to; q++) idx.push(q);
+              (await dst.copyPages(src, idx)).forEach(pg => dst.addPage(pg));
+              const piece = new File([await dst.save()], mkName(z.kinds, ".pdf"), { type: "application/pdf" });
+              btn.textContent = "올리는 중… " + piece.name.slice(0, 20); const d = await FL.drive.upload(piece, { site: csite(c), cab: [CAB_ROOT, subOf(z.kinds), folder, dirOf(z.kinds)] });
+              fs.push({ name: d.name, mime: d.mime, driveId: d.id, link: d.link, kinds: z.kinds, at: FL.iso(), orig: p.file.name, pages: z.from + "-" + z.to }); }
+            const d0 = await FL.drive.upload(p.file, { site: csite(c), cab: [CAB_ROOT, subOf([]), folder, GDIR_ORIG] });
+            fs.push({ name: d0.name, mime: d0.mime, driveId: d0.id, link: d0.link, kinds: [], isOrig: true, at: FL.iso() });
+          }catch(e){ fail.push(p.file.name + " (쪼개기) — " + (e.message || e)); }
+          continue;
+        }
         try{ btn.textContent = "올리는 중… " + p.file.name.slice(0, 20); const up = stdName(p), d = await FL.drive.upload(up, { site: csite(c), cab: [CAB_ROOT, subOf(p.kinds), folder, dirOf(p.kinds)] });
           fs.push({ name: d.name, mime: d.mime, driveId: d.id, link: d.link, kinds: p.kinds, at: FL.iso(), ...(p.orig ? { orig: p.orig } : {}) }); }
         catch(e){ fail.push(p.file.name + " — " + (e.message || e)); }
@@ -340,11 +362,11 @@ FL.start({
       const log = $("orgLog"), say = t => { log.textContent += t + "\n"; log.scrollTop = log.scrollHeight; };
       log.textContent = ""; say("시작: 구글 로그인 확인 중… (창이 뜨면 허용, 안 보이면 주소창의 팝업 차단 표시를 확인)");
       const lab = btn.textContent; try{ btn.disabled = true; btn.textContent = "진행 중…"; await FL.drive.ensureToken(); say("구글 로그인 확인됨"); }catch(e){ btn.disabled = false; btn.textContent = lab; say("실패: " + (e.message || e)); alert(e.message || e); return; }
-      const dirs = new Set([...GDIR, GDIR_NONE]); let moved = 0, ok = 0, fail = 0, n = 0; const tot = CASES.reduce((a, c) => a + (c.files || []).filter(f => f.driveId).length, 0);
+      const dirs = new Set([...GDIR, GDIR_NONE, GDIR_ORIG]); let moved = 0, ok = 0, fail = 0, n = 0; const tot = CASES.reduce((a, c) => a + (c.files || []).filter(f => f.driveId).length, 0);
       try{
         for(const c of CASES){ for(const f of (c.files || [])){
           if(!f.driveId) continue; n++;
-          try{ const p = await FL.drive.parentOf(f.driveId); if(!p) continue; const want = dirOf(f.kinds);
+          try{ const p = await FL.drive.parentOf(f.driveId); if(!p) continue; const want = f.isOrig ? GDIR_ORIG : dirOf(f.kinds);
             if(p.name === want){ ok++; continue; }
             let inc = p; if(dirs.has(p.name)){ inc = await FL.drive.parentOf(p.id); if(!inc) continue; }
             if(await FL.drive.relocate(f.driveId, { site: csite(c), cab: [CAB_ROOT, SUB2, inc.name, want] }, p.id)){ moved++; if(moved % 10 === 0) say(`  진행 ${n}/${tot} · 옮김 ${moved}개`); } else ok++;
