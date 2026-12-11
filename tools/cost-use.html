@@ -73,6 +73,7 @@ FL.start({
       const ro = !ctx.canWrite();
       const host = $("v-i");
       host.innerHTML = `${siteSel("siI")}
+      <div class="btns" style="margin:0 0 8px"><button class="sbtn pri wr" type="button" data-act="impX">엑셀 양식에서 가져오기 (기본정보·계상액·사용내역)</button></div>
       <div class="card"><h2>${editId ? "사용내역 수정" : "사용내역 입력"}</h2>
         <div class="row3"><div><label>사용일</label>${FL.inp("usedAt", F.usedAt, {type:"date", ro})}</div>
           <div><label>보고월 <span style="color:var(--ink-faint)">(이 달 사용내역서에 집계)</span></label>${FL.inp("month", F.month, {type:"month", ro})}</div>
@@ -300,6 +301,7 @@ FL.start({
     function renderBase(){
       const ro = !ctx.canWrite(), bs = budgetSum(SI), bt = num(SI.budgetTotal);
       $("v-b").innerHTML = `${siteSel("siB")}
+      <div class="btns" style="margin:0 0 8px"><button class="sbtn pri wr" type="button" data-act="impX">엑셀 양식에서 가져오기 (기본정보·계상액·사용내역)</button></div>
       <div class="card"><h2>현장 기본정보</h2>
         <div class="row2"><div><label>건설업체명</label>${FL.inp("company", SI.company, {ro})}</div><div><label>공사명</label>${FL.inp("project", SI.project, {ro})}</div></div>
         <div class="row2"><div><label>소재지</label>${FL.inp("address", SI.address, {ro})}</div><div><label>대표자</label>${FL.inp("ceo", SI.ceo, {ro})}</div></div>
@@ -408,6 +410,74 @@ FL.start({
     }, FL.onErr);
     db.collection("pc_meetings").doc("_config").onSnapshot(s => { OC = s.exists ? (s.data().orgchart || {}) : {}; const a = document.activeElement; if(!(a && a.closest && a.closest("#v-b,#v-p"))) renderBase(); }, () => {});
     renderAll();
+
+    /* ============================ 엑셀 양식 가져오기 ============================
+       '산업안전보건관리비 사용내역서' 엑셀(기본정보 / 사용내역 입력 시트)을 읽어 현장의 기본정보·항목별 계상액·사용내역으로 옮깁니다.
+       같은 날짜·항목·내용·금액·지급처의 사용내역은 중복으로 보고 건너뜁니다. */
+    let IMP = null;
+    const loadXlsx = () => window.XLSX ? Promise.resolve(window.XLSX) : new Promise((res, rej) => { const el = document.createElement("script"); el.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; el.onload = () => res(window.XLSX); el.onerror = () => rej(new Error("엑셀 읽기 도구를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.")); document.head.appendChild(el); });
+    const xDate = v => { if(v == null || v === "") return ""; if(typeof v === "number") return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10); const m = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(String(v)); return m ? `${m[1]}-${String(m[2]).padStart(2, "0")}-${String(m[3]).padStart(2, "0")}` : ""; };
+    const xNum = v => { if(v == null || v === "") return ""; const n = typeof v === "number" ? v : parseFloat(String(v).replace(/[,\s원]/g, "")); return isFinite(n) ? n : ""; };
+    const xStr = v => v == null ? "" : String(v).trim();
+    const catIdxOf = t => { t = xStr(t); const m = /^(\d)\s*\./.exec(t); if(m && +m[1] >= 1 && +m[1] <= 9) return +m[1] - 1; return CATS.findIndex(c => t.indexOf(c.slice(0, 6)) >= 0); };
+    function parseXlsx(wb){
+      const X = window.XLSX, get = (ws, a) => { const c = ws && ws[a]; return c ? c.v : undefined; };
+      const bi = wb.Sheets["기본정보"], inp = wb.Sheets["사용내역 입력"];
+      if(!bi || !inp) throw new Error("'기본정보'와 '사용내역 입력' 시트가 있는 사용내역서 양식이 아닙니다.");
+      const info = { company: xStr(get(bi, "B3")), project: xStr(get(bi, "B4")), address: xStr(get(bi, "B5")), ceo: xStr(get(bi, "B6")), client: xStr(get(bi, "B7")), amount: xNum(get(bi, "B8")), start: xDate(get(bi, "B9")), end: xDate(get(bi, "B10")), budgetTotal: xNum(get(bi, "B11")), budget: CATS.map((_, i) => xNum(get(bi, "C" + (15 + i)))) };
+      const rows = [], bad = [], rng = X.utils.decode_range(inp["!ref"]);
+      for(let r = 3; r <= rng.e.r; r++){
+        const g = col => get(inp, col + (r + 1)), desc = xStr(g("E")), cat = xStr(g("D")), ud = xDate(g("B"));
+        if(!ud && !desc && !cat) continue;
+        const ci = catIdxOf(cat), qty = xNum(g("G")), price = xNum(g("H")); let amount = xNum(g("I")); if(amount === "" && qty !== "" && price !== "") amount = qty * price;
+        const rm = xDate(g("C")); const month = rm ? rm.slice(0, 7) : ud.slice(0, 7);
+        if(!ud || ci < 0 || !desc || !amount){ bad.push(`${r + 1}행: ${!ud ? "사용일 없음" : ci < 0 ? "항목 인식 불가(" + cat + ")" : !desc ? "세부내용 없음" : "금액 없음"}`); continue; }
+        rows.push({ usedAt: ud, month, cat: CATN[ci], catIdx: ci, catName: CATS[ci], desc, unit: xStr(g("F")), qty: qty === "" ? "" : String(qty), price: price === "" ? "" : String(price), amount: String(Math.round(amount)), vendor: xStr(g("J")), evid: xStr(g("K")), note: xStr(g("L")) });
+      }
+      return { info, rows, bad };
+    }
+    const dupKey = x => [x.usedAt, x.catIdx, x.desc, Math.round(num(x.amount)), x.vendor || ""].join("|");
+    function impPanel(){
+      const m = IMP; if(!m) return; let host = $("impHost"); if(!host){ host = document.createElement("div"); host.id = "impHost"; host.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 12px"; document.body.appendChild(host); }
+      const have = new Set(siteItems(m.site).map(dupKey)), fresh = m.rows.filter(x => !have.has(dupKey(x))), dup = m.rows.length - fresh.length;
+      const tot = rs => rs.reduce((a, x) => a + num(x.amount), 0), months = [...new Set(fresh.map(x => x.month))].sort();
+      const hasInfo = !!(sites[m.site] && (sites[m.site].budgetTotal || (sites[m.site].budget || []).some(Boolean)));
+      const per = CATS.map((c, i) => { const v = fresh.filter(x => x.catIdx === i).reduce((a, x) => a + num(x.amount), 0), b = num(m.info.budget[i]); return v || b ? `<tr><td>${esc(CATN[i])}</td><td style="text-align:right">${fmt(b)}</td><td style="text-align:right">${fmt(v)}</td></tr>` : ""; }).join("");
+      host.innerHTML = `<div style="background:#fff;color:#111;max-width:640px;width:100%;border-radius:10px;padding:16px 18px;font-size:14px;line-height:1.6">
+        <h2 style="margin:0 0 6px">엑셀 양식 가져오기 — 미리보기</h2>
+        <div><b>가져올 현장</b> <select id="impSite">${FL.siteList.map(n => `<option${n === m.site ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></div>
+        <div style="margin:6px 0"><b>${esc(m.info.project || "(공사명 없음)")}</b><br><span style="color:#555">${esc(m.info.company)} · 발주 ${esc(m.info.client)} · 공사금액 ${fmt(m.info.amount)}원 · ${esc(m.info.start)} ~ ${esc(m.info.end)}<br>계상된 산업안전보건관리비 ${fmt(m.info.budgetTotal)}원</span></div>
+        <label style="display:block;margin:6px 0"><input type="checkbox" id="impInfo"${hasInfo ? "" : " checked"}> 기본정보·항목별 계상액 가져오기${hasInfo ? ' <span style="color:#b45309">(이 현장에 이미 입력된 값이 있어 기본은 체크 해제 — 체크하면 덮어씁니다)</span>' : ""}</label>
+        <div style="margin:6px 0"><b>사용내역 ${m.rows.length}건</b> 중 새로 넣을 것 <b>${fresh.length}건 · ${fmt(tot(fresh))}원</b>${months.length ? ` (${months[0]} ~ ${months[months.length - 1]})` : ""}${dup ? `<br><span style="color:#555">이미 같은 내용이 있어 건너뜀 ${dup}건</span>` : ""}${m.bad.length ? `<br><span style="color:#b91c1c">읽지 못한 ${m.bad.length}건: ${esc(m.bad.slice(0, 5).join(" / "))}${m.bad.length > 5 ? " …" : ""}</span>` : ""}</div>
+        <table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr style="background:#f3f4f6"><th style="text-align:left">항목</th><th>계상액</th><th>가져올 사용액</th></tr>${per}</table>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button type="button" class="sbtn" id="impCancel">취소</button><button type="button" class="sbtn pri" id="impGo"${fresh.length || $("impInfo") ? "" : ""}>가져오기 실행</button></div></div>`;
+      $("impSite").onchange = e => { m.site = e.target.value; impPanel(); };
+      $("impCancel").onclick = () => { IMP = null; host.remove(); };
+      $("impGo").onclick = async () => {
+        const b = $("impGo"), withInfo = $("impInfo").checked; if(!fresh.length && !withInfo){ alert("가져올 내용이 없습니다."); return; }
+        b.disabled = true; b.textContent = "가져오는 중…";
+        try{
+          const now = FL.iso();
+          if(withInfo){ const i = m.info, o = { site: m.site, company: i.company, project: i.project, address: i.address, ceo: i.ceo, client: i.client, amount: String(i.amount === "" ? "" : i.amount), start: i.start, end: i.end, budgetTotal: String(i.budgetTotal === "" ? "" : i.budgetTotal), budget: i.budget.map(v => v === "" ? "" : String(v)), updatedAt: now, updatedByName: ctx.name }; await siteRef(m.site).set(o, { merge: true }); }
+          let n = 0;
+          for(let k = 0; k < fresh.length; k += 20){
+            await Promise.all(fresh.slice(k, k + 20).map(x => db.collection("sc_items").doc().set({ ...x, site: m.site, photoCount: 0, source: "엑셀 가져오기", createdAt: now, createdByName: ctx.name, updatedAt: now, updatedByName: ctx.name })));
+            n += Math.min(20, fresh.length - k); b.textContent = `가져오는 중… ${n}/${fresh.length}`;
+          }
+          SITE = m.site; loadSI(); host.remove(); IMP = null; FL.banner(""); renderAll(); syncSites();
+          alert(`가져왔습니다. 사용내역 ${fresh.length}건${withInfo ? " + 기본정보·계상액" : ""}. '월별 사용내역서'에서 월을 골라 확인하세요.`);
+        }catch(err){ FL.onErr(err); alert("가져오던 중 멈췄습니다. 이미 들어간 건은 다시 가져와도 중복되지 않습니다. 다시 시도해 주세요."); b.disabled = false; b.textContent = "가져오기 실행"; }
+      };
+    }
+    document.addEventListener("click", e => { if(e.target.closest("[data-act=impX]")){ if(!ctx.canWrite()) return; let f = $("impF"); if(!f){ f = document.createElement("input"); f.type = "file"; f.id = "impF"; f.accept = ".xlsx,.xlsm"; f.hidden = true; document.body.appendChild(f); f.addEventListener("change", onImpFile); } f.click(); } });
+    async function onImpFile(e){
+      const f = e.target.files[0]; e.target.value = ""; if(!f) return;
+      try{
+        FL.banner("엑셀 파일을 읽는 중입니다…"); const X = await loadXlsx(), wb = X.read(await f.arrayBuffer(), { type: "array" }), r = parseXlsx(wb); FL.banner("");
+        const hint = [r.info.address, r.info.project].join(" "), guess = FL.siteList.find(n => n && hint.indexOf(n.replace(/\s*현장\s*$/, "").replace(/\s+/g, "")) >= 0) || FL.siteList.find(n => n && SITE && n === SITE) || FL.siteList.find(n => /동두천/.test(n) && /동두천/.test(hint)) || SITE || FL.siteList[0] || "";
+        IMP = { ...r, site: guess }; impPanel();
+      }catch(err){ FL.banner(""); alert("엑셀을 읽지 못했습니다: " + (err.message || err)); }
+    }
   }
 });
 </script>
