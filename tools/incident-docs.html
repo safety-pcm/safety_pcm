@@ -30,6 +30,9 @@ const SHORT = ["조사표", "재해보고서", "동종대책", "공단통지", "
 const CATS = ["사고·공단", "사고·자체", "질병성", "공단(유형미확인)"];
 const REQ = { "사고·공단": [0, 1, 3, 4, 5, 6], "사고·자체": [0, 1], "질병성": [3, 4, 5, 6], "공단(유형미확인)": [3, 4, 5, 6] };
 const SITE_MAP = { "동두천": "동두천 현장", "인천 영종도": "영종도A50BL", "삼례": "완주 삼례현장", "전주 금암동": "전주 금암 현장" };
+const CAB_ROOT = "10-1", SUB2 = "10-1-2 재해조사 결과·재발방지 대책 보고서", SUB3 = "10-1-3 산업재해조사표 사본";
+/* 드라이브 경로: 안전관리 툴박스 / 현장 / 10-1 / (10-1-2 또는 10-1-3) / 날짜 업체 재해자 / 파일 */
+const subOf = kinds => (kinds.includes(1) || kinds.includes(2)) ? SUB2 : kinds.includes(0) ? SUB3 : SUB2;
 const GEM = "https://generativelanguage.googleapis.com/v1beta", KEYN = "toolbox_gemini_key", MAXAI = 14 * 1024 * 1024;
 FL.start({
   key: "ac", title: "재해 서류 관리",
@@ -200,7 +203,7 @@ FL.start({
       try{ btn.disabled = true; btn.textContent = "구글 로그인 확인 중…"; if(!auto) await FL.drive.ensureToken(); else await FL.drive.ensureToken().catch(() => { throw new Error("구글 로그인이 필요합니다. [확인하고 저장]을 다시 눌러 주세요."); }); }catch(e){ btn.disabled = false; btn.textContent = "확인하고 저장"; alert(e.message || e); return; }
       const folder = FL.key(`${c.date} ${c.co} ${c.victim}`).replace(/_+/g, " ").trim(), fs = FL.clone(c.files || []), fail = [];
       for(const p of PEND){
-        try{ btn.textContent = "올리는 중… " + p.file.name.slice(0, 20); const d = await FL.drive.upload(p.file, { site: csite(c), cab: "재해서류 " + folder });
+        try{ btn.textContent = "올리는 중… " + p.file.name.slice(0, 20); const d = await FL.drive.upload(p.file, { site: csite(c), cab: [CAB_ROOT, subOf(p.kinds), folder] });
           fs.push({ name: d.name, mime: d.mime, driveId: d.id, link: d.link, kinds: p.kinds, at: FL.iso() }); }
         catch(e){ fail.push(p.file.name + " — " + (e.message || e)); }
       }
@@ -231,11 +234,11 @@ FL.start({
       const w = ctx.canWrite();
       $("sBody").innerHTML = `<h3 style="margin-top:0">재해 대장 불러오기</h3><div class="hint" style="margin:0 0 8px">재해자 이름이 들어 있어서 코드에는 넣지 않았습니다. 따로 받은 시작 데이터 파일(재해서류_시작데이터.json)을 골라 처음 한 번 넣으세요. 이미 있는 건은 덮어쓰지 않고, 없는 건만 추가합니다.</div>
         <input type="file" id="sFile" accept=".json,application/json"${w && ctx.canManage() ? "" : " disabled"}><div id="sMsg" class="hint"></div>
-        <h3>기존 스캔본 한꺼번에 드라이브에 올리기</h3><div class="hint" style="margin:0 0 8px">PC에 정리해 둔 <b>재해보고서_정리본</b> 폴더(연도/현장/날짜 업체 재해자/NN_파일)를 고르면, 건을 찾아 구글 드라이브의 <b>안전관리 툴박스 › 현장명 › 재해서류 …</b> 폴더로 올리고 서류 종류(앞의 번호 01~07)를 자동으로 표시합니다. 이미 올린 파일은 건너뛰므로, 중간에 멈추면 다시 눌러 이어서 올릴 수 있습니다. 올리는 동안 이 창을 닫지 마세요.</div>
+        <h3>기존 스캔본 한꺼번에 드라이브에 올리기</h3><div class="hint" style="margin:0 0 8px">PC에 정리해 둔 <b>재해보고서_정리본</b> 폴더(연도/현장/날짜 업체 재해자/NN_파일)를 고르면, 건을 찾아 구글 드라이브의 <b>안전관리 툴박스 › 현장명 › 10-1 › 10-1-2 또는 10-1-3 › 날짜 업체 재해자</b> 폴더로 올리고 서류 종류(앞의 번호 01~07)를 자동으로 표시합니다. 이미 올린 파일은 건너뛰므로, 중간에 멈추면 다시 눌러 이어서 올릴 수 있습니다. 올리는 동안 이 창을 닫지 마세요.</div>
         <input type="file" id="sDir" webkitdirectory multiple${w && ctx.canManage() ? "" : " disabled"}><div class="btns"><button class="primary" type="button" data-s="imp"${w && ctx.canManage() ? "" : " disabled"}>폴더 올리기 시작</button></div><pre id="impLog" style="white-space:pre-wrap;font-size:12px;max-height:260px;overflow:auto;margin:8px 0 0"></pre>
         <h3>Gemini 키</h3><div class="hint" style="margin:0 0 6px">법률자문 미팅일지에 등록한 키를 자동으로 씁니다. 그 키를 읽지 못할 때만 아래에 입력하세요(이 브라우저에만 저장).</div>
         <input id="sKey" type="text" autocomplete="off" placeholder="비워 두면 저장된 키를 지웁니다" value="${esc(lsKey())}"><button class="sbtn" type="button" data-s="key" style="margin-top:6px">이 브라우저에 저장</button>
-        <h3>파일 저장 위치</h3><div class="hint">구글 드라이브 › 안전관리 툴박스 › 현장명 › 재해서류 날짜 업체 재해자 (앱이 만든 파일만 접근합니다)</div>`;
+        <h3>파일 저장 위치</h3><div class="hint">구글 드라이브 › 안전관리 툴박스 › 현장명 › 10-1 › (10-1-2 재해조사 결과·재발방지 대책 보고서 / 10-1-3 산업재해조사표 사본) › 날짜 업체 재해자 (앱이 만든 파일만 접근합니다)</div>`;
     }
     async function seedFrom(file){
       let arr; try{ arr = JSON.parse(await file.text()); if(!Array.isArray(arr)) throw 0; }catch(_){ $("sMsg").textContent = "시작 데이터 파일을 읽지 못했습니다."; return; }
@@ -264,8 +267,9 @@ FL.start({
         const fs = FL.clone((CASES.find(x => x.id === c.id) || c).files || []), have = new Set(fs.map(x => x.name)); let add = 0;
         for(const f of list.sort((a, b) => a.name.localeCompare(b.name))){
           if(have.has(f.name)){ continue; }
-          try{ const d = await FL.drive.upload(f, { site: csite(c), cab: "재해서류 " + folder.replace(/[\\/:*?"<>|]/g, "_") }); const m = /^(\d\d)_/.exec(f.name);
-            fs.push({ name: d.name, mime: d.mime, driveId: d.id, link: d.link, kinds: m && KIND[m[1]] != null ? [KIND[m[1]]] : [], at: FL.iso() }); add++; done++; }
+          const m = /^(\d\d)_/.exec(f.name), ks = m && KIND[m[1]] != null ? [KIND[m[1]]] : [];
+          try{ const d = await FL.drive.upload(f, { site: csite(c), cab: [CAB_ROOT, subOf(ks), folder.replace(/[\\/:*?"<>|]/g, "_")] });
+            fs.push({ name: d.name, mime: d.mime, driveId: d.id, link: d.link, kinds: ks, at: FL.iso() }); add++; done++; }
           catch(e){ fail++; say("실패: " + folder + " / " + f.name + " — " + (e.message || e)); if(/로그인/.test(e.message || "")){ stop = true; break; } }
         }
         if(add){ try{ await db.collection("ir_cases").doc(c.id).set({ files: fs, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); }catch(e){ FL.onErr(e); say("저장 실패: " + folder); } say(`${csite(c)} · ${folder}: ${add}개 올림`); }

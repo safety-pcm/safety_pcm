@@ -61,11 +61,11 @@
     return (fcache[key] = id);
   }
   const FIELDS = "id,name,mimeType,size,webViewLink";
-  /* file: File 객체. opts: { site, cab, name } → { id, name, mime, bytes, link } */
+  /* file: File 객체. opts: { site, cab(문자열 또는 하위 폴더 배열), name } → { id, name, mime, bytes, link } */
   async function upload(file, opts){
     opts = opts || {};
     if(!tok || Date.now() >= exp - 30000) throw new Error("구글 로그인이 필요합니다. 다시 시도해 주세요.");
-    const root = await folder(ROOT), s = await folder(clean(opts.site), root), c = opts.cab ? await folder(clean(opts.cab), s) : s;
+    const root = await folder(ROOT), s = await folder(clean(opts.site), root); let c = s; for(const n of (Array.isArray(opts.cab) ? opts.cab : (opts.cab ? [opts.cab] : []))) c = await folder(clean(n), c);
     const meta = { name: opts.name || file.name, parents: [c] };
     let r;
     if(file.size <= 5 * 1024 * 1024){
