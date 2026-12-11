@@ -22,8 +22,8 @@
    ========================================================================= */
 FL.start({
   key: "sc", title: "산업안전보건관리비",
-  tabs: [["i", "사용내역 입력"], ["s", "월별 사용내역서"], ["v", "업체별 현황"], ["g", "분리발주 공정"], ["r", "업체 제출 대조"], ["b", "기본정보·계상액"], ["p", "사용계획"]],
-  hashMap: { cost: "i", report: "s", plan: "p", vendor: "v", proc: "g", recon: "r" },
+  tabs: [["i", "사용내역 입력"], ["s", "월별 사용내역서"], ["v", "업체별 현황"], ["g", "분리발주 공정"], ["r", "업체 제출 대조"], ["c", "기성청구"], ["b", "기본정보·계상액"], ["p", "사용계획"]],
+  hashMap: { cost: "i", report: "s", plan: "p", vendor: "v", proc: "g", recon: "r", claim: "c" },
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc, num = FL.num;
     document.head.insertAdjacentHTML("beforeend", "<style>main{max-width:1280px!important}</style>");
@@ -663,12 +663,206 @@ FL.start({
     });
 
     /* ============================ 시작 ============================ */
+    /* ============================ 기성청구 (안전 및 용역비 청구내역서 · 시행/시공) ============================
+       sc_sites.claim = { contracts:[{id,side,name,vendor,amt,supply,itax,open:{s,i,v},cat}],
+                          months:{ "YYYY-MM": { rows:{ [cid]:{s,i,v,m} }, memo:{시행,시공}, confirmed:{at,by,sum} } } }
+       전회누계 = 도입 전 기지급(open) + 이전 달 금회분 / 시공분 중 산안비 항목은 '반영'을 눌러야 사용내역에 들어갑니다(공급가액만). */
+    const CLG = { "안전시설": 1, "안전용품": 2, "컨설팅": 3, "이행점검": 3, "작업환경": 5, "자율감시": 1 };
+    let CLM = "", CLIMP = null;
+    const claimData = () => { const c = (sites[SITE] || {}).claim || {}; return { contracts: c.contracts || [], months: c.months || {} }; };
+    const clDefaultMonth = () => { const ms = Object.keys(claimData().months).sort(); if(ms.length) return ms[ms.length - 1]; const d = new Date(); d.setMonth(d.getMonth() - 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+    const clPrevYm = ym => { const [y, m] = ym.split("-").map(Number); const d = new Date(y, m - 2, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+    const clGuess = (side, name) => { if(side !== "시공") return ""; for(const k in CLG) if(String(name).includes(k)) return String(CLG[k]); return ""; };
+    function claimCalc(side, ym){
+      const C = claimData(), ms = Object.keys(C.months).sort();
+      return C.contracts.filter(c => c.side === side).map(c => {
+        const o = c.open || {}; let ps = num(o.s), pi = num(o.i), pv = num(o.v);
+        ms.forEach(m => { if(m < ym){ const r = ((C.months[m] || {}).rows || {})[c.id]; if(r){ ps += num(r.s); pi += num(r.i); pv += num(r.v); } } });
+        const r = (((C.months[ym] || {}).rows || {})[c.id]) || {};
+        const cs = num(r.s), ci = num(r.i), cv = num(r.v), amt = num(c.amt), sup = num(c.supply), itx = num(c.itax);
+        return { c, amt, sup, itx, vat: amt - sup - itx, ps, pi, pv, cs, ci, cv, memo: r.m || "", prevT: ps + pi + pv, curT: cs + ci + cv, cumS: ps + cs, cumI: pi + ci, cumV: pv + cv, cumT: ps + pi + pv + cs + ci + cv };
+      });
+    }
+    const clSum = (rows, k) => rows.reduce((a, x) => a + x[k], 0);
+    function claimPatch(obj){ const sd = sites[SITE] = sites[SITE] || { site: SITE }; return siteRef(SITE).set({ site: SITE, claim: obj, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); }
+    function claimSetRow(cid, f, val){
+      const sd = sites[SITE] = sites[SITE] || { site: SITE }; sd.claim = sd.claim || {}; sd.claim.months = sd.claim.months || {};
+      const mo = sd.claim.months[CLM] = sd.claim.months[CLM] || {}; mo.rows = mo.rows || {}; const r = mo.rows[cid] = mo.rows[cid] || {};
+      r[f] = f === "m" ? val : String(num(val) || "");
+      if(f === "s"){ const c = (sd.claim.contracts || []).find(x => x.id === cid); if(c && !num(c.itax) && !num(r.i) && !num(r.v)) r.v = String(Math.round(num(val) * 0.1) || ""); }
+      claimPatch({ months: { [CLM]: { rows: { [cid]: r } } } }).catch(FL.onErr);
+    }
+    function claimSaveContracts(){ const sd = sites[SITE] = sites[SITE] || { site: SITE }; sd.claim = sd.claim || {}; claimPatch({ contracts: sd.claim.contracts || [] }).catch(FL.onErr); }
+    const clTh = "border:1px solid var(--line);padding:5px 6px;white-space:nowrap;background:#f3f5f7;font-weight:600", clTd = "border:1px solid var(--line);padding:3px 5px;white-space:nowrap";
+    const clIn = (attrs, v, w, ph) => `<input ${attrs} value="${esc(v === "" || v == null || !num(v) ? "" : fmt(num(v)))}" ${ph ? `placeholder="${ph}"` : ""} style="width:${w}px;text-align:right;padding:3px 4px;border:1px solid var(--line);border-radius:4px;font:inherit">`;
+    function renderClaim(){
+      const host = $("v-c"); if(!host) return;
+      if(!SITE){ host.innerHTML = `<div class="card"><p class="sub">현장을 먼저 선택하세요.</p></div>`; return; }
+      if(!CLM) CLM = clDefaultMonth();
+      const C = claimData(), mo = C.months[CLM] || {}, [y, m] = CLM.split("-");
+      const side = sd => {
+        const rows = claimCalc(sd, CLM);
+        const tot = k => clSum(rows, k), cnt = rows.length;
+        const body = rows.map(x => `<tr>
+          <td style="${clTd}">${esc(x.c.name)}</td><td style="${clTd}">${esc(x.c.vendor)}</td>
+          <td style="${clTd};text-align:right">${x.amt ? fmt(x.amt) : "-"}</td><td style="${clTd};text-align:right">${fmt(x.prevT)}</td>
+          <td style="${clTd}">${clIn(`data-cm="s" data-cid="${esc(x.c.id)}"`, x.cs || "", 96)}</td>
+          <td style="${clTd}">${clIn(`data-cm="i" data-cid="${esc(x.c.id)}"`, x.ci || "", 80)}</td>
+          <td style="${clTd}">${clIn(`data-cm="v" data-cid="${esc(x.c.id)}"`, x.cv || "", 84)}</td>
+          <td style="${clTd};text-align:right;font-weight:600">${x.curT ? fmt(x.curT) : ""}</td>
+          <td style="${clTd};text-align:right">${fmt(x.cumT)}</td>
+          <td style="${clTd};text-align:right;${x.amt && x.amt - x.cumT < 0 ? "color:#c0392b;font-weight:600" : ""}">${x.amt ? fmt(x.amt - x.cumT) : "-"}</td>
+          <td style="${clTd}"><input data-cm="m" data-cid="${esc(x.c.id)}" value="${esc(x.memo)}" style="width:130px;padding:3px 4px;border:1px solid var(--line);border-radius:4px;font:inherit"></td></tr>`).join("");
+        return `<div class="card" style="margin-top:10px"><h3 style="margin:0 0 8px">${sd}분 ${sd === "시행" ? `<span class="sub" style="font-weight:400">(시행사 부담 용역 — 산안비 제외)</span>` : `<span class="sub" style="font-weight:400">(산안비 항목으로 지정한 업체만 사용내역에 반영)</span>`}</h3>
+          ${cnt ? `<div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:13px"><tr>${["항목", "업체", "계약금액", "전회누계", "금회 공급가", "매입세", "부가세", "금회 합계", "누계", "잔액", "비고(품의서)"].map(h => `<th style="${clTh}">${h}</th>`).join("")}</tr>${body}
+          <tr style="background:#fafbfc;font-weight:700"><td style="${clTd}" colspan="2">${sd} 소계</td><td style="${clTd};text-align:right">${fmt(tot("amt"))}</td><td style="${clTd};text-align:right">${fmt(tot("prevT"))}</td><td style="${clTd};text-align:right">${fmt(tot("cs"))}</td><td style="${clTd};text-align:right">${fmt(tot("ci"))}</td><td style="${clTd};text-align:right">${fmt(tot("cv"))}</td><td style="${clTd};text-align:right">${fmt(tot("curT"))}</td><td style="${clTd};text-align:right">${fmt(tot("cumT"))}</td><td style="${clTd};text-align:right">${fmt(tot("amt") - tot("cumT"))}</td><td style="${clTd}"></td></tr></table></div>
+          <div style="margin-top:6px"><span class="sub">${sd}분 메모(청구서 하단 비고)</span> <input data-cmemo="${sd}" value="${esc(((mo.memo || {})[sd]) || "")}" style="width:min(640px,90%);padding:4px 6px;border:1px solid var(--line);border-radius:4px;font:inherit"></div>`
+          : `<p class="sub">등록된 ${sd} 계약이 없습니다. 아래 "계약 등록·수정"에서 추가하거나 청구내역서 엑셀을 가져오세요.</p>`}</div>`;
+      };
+      /* 시공분 산안비 반영 상태 */
+      const sg = claimCalc("시공", CLM).filter(x => x.c.cat !== "" && x.c.cat != null), sgSum = sg.reduce((a, x) => a + x.cs, 0), cf = mo.confirmed;
+      const st = !sgSum && !cf ? "" : !cf ? `<span style="color:#b9770e">미반영</span>` : cf.sum === sgSum ? `<span style="color:#1e8449">산안비 반영 완료 (${esc(String(cf.at || "").slice(0, 10))})</span>` : `<span style="color:#c0392b">반영 후 금액이 바뀌었습니다 — 다시 반영하세요</span>`;
+      const ct = C.contracts.map(c => `<tr data-cr="${esc(c.id)}">
+        <td style="${clTd}"><select data-cf="side" data-cid="${esc(c.id)}"><option${c.side === "시행" ? " selected" : ""}>시행</option><option${c.side === "시공" ? " selected" : ""}>시공</option></select></td>
+        <td style="${clTd}"><input data-cf="name" data-cid="${esc(c.id)}" value="${esc(c.name)}" style="width:170px;padding:3px 4px;border:1px solid var(--line);border-radius:4px;font:inherit"></td>
+        <td style="${clTd}"><input data-cf="vendor" data-cid="${esc(c.id)}" value="${esc(c.vendor)}" style="width:150px;padding:3px 4px;border:1px solid var(--line);border-radius:4px;font:inherit"></td>
+        <td style="${clTd}">${clIn(`data-cf="amt" data-cid="${esc(c.id)}"`, c.amt || "", 104)}</td><td style="${clTd}">${clIn(`data-cf="supply" data-cid="${esc(c.id)}"`, c.supply || "", 104)}</td><td style="${clTd}">${clIn(`data-cf="itax" data-cid="${esc(c.id)}"`, c.itax || "", 84)}</td>
+        <td style="${clTd}">${clIn(`data-cf="os" data-cid="${esc(c.id)}"`, (c.open || {}).s || "", 100)}</td><td style="${clTd}">${clIn(`data-cf="oi" data-cid="${esc(c.id)}"`, (c.open || {}).i || "", 80)}</td><td style="${clTd}">${clIn(`data-cf="ov" data-cid="${esc(c.id)}"`, (c.open || {}).v || "", 84)}</td>
+        <td style="${clTd}"><select data-cf="cat" data-cid="${esc(c.id)}"${c.side === "시행" ? " disabled" : ""}><option value="">산안비 아님</option>${CATS.map((n, i) => `<option value="${i}"${String(c.cat) === String(i) ? " selected" : ""}>${i + 1}. ${esc(n.split(" ")[0].slice(0, 12))}</option>`).join("")}</select></td>
+        <td style="${clTd}"><button class="btn sm ghost" data-act="clDel" data-cid="${esc(c.id)}">삭제</button></td></tr>`).join("");
+      host.innerHTML = `
+        <div class="card"><h3 style="margin:0 0 4px">기성청구 — 안전 및 용역비 청구내역서</h3>
+          <p class="sub" style="margin:0 0 8px">계약을 한 번만 등록해 두고, 매월 <b>금회 청구액</b>만 입력하세요. 전회누계·누계·잔액은 자동 계산되고 A4 양식(시행/시공)으로 출력됩니다.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button class="btn sm ghost" data-act="clPrev">◀</button><input type="month" id="clM" value="${esc(CLM)}" style="width:150px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;font:inherit"><button class="btn sm ghost" data-act="clNext">▶</button>
+            <b>${y}년 ${+m}월 청구</b>
+            <span style="flex:1"></span>
+            <button class="btn sm ghost" data-act="clImp">청구내역서 엑셀에서 가져오기</button>
+            <button class="btn sm" data-act="clPrint">시행·시공 청구서 출력</button>
+          </div>
+          <div id="clImpHost"></div>
+          <div style="margin-top:8px;padding:8px 10px;background:#f6f8fa;border-radius:8px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <span>시공분 산안비 반영 대상 <b>${sg.length}</b>건 · 공급가액 합계 <b>${fmt(sgSum)}원</b> ${st ? "· " + st : ""}</span><span style="flex:1"></span>
+            <button class="btn sm" data-act="clConfirm"${sg.length ? "" : " disabled"}>시공분 산안비 사용내역에 반영</button></div></div>
+        ${side("시행")}${side("시공")}
+        <details class="card" style="margin-top:10px"><summary style="cursor:pointer;font-weight:600">계약 등록·수정 (${C.contracts.length}건)</summary>
+          <p class="sub" style="margin:8px 0">계약금액은 VAT 포함 금액, 부가세는 (계약금액 − 공급가 − 매입세)로 자동 계산됩니다. "도입 전 기지급"은 이 사이트에 청구를 입력하기 전까지 이미 지급한 누계(전회누계 시작값)입니다. 산안비 항목은 시공분만 지정합니다.</p>
+          <div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:13px"><tr>${["구분", "항목(공종)", "업체", "계약금액(VAT포함)", "계약 공급가", "계약 매입세", "기지급 공급가", "기지급 매입세", "기지급 부가세", "산안비 항목", ""].map(h => `<th style="${clTh}">${h}</th>`).join("")}</tr>${ct}</table></div>
+          <button class="btn sm ghost" style="margin-top:8px" data-act="clAdd">+ 계약 추가</button></details>`;
+    }
+    function claimDoc(sd, ym){
+      const [y, m] = ym.split("-"), rows = claimCalc(sd, ym), mo = (claimData().months[ym] || {}), memo = (mo.memo || {})[sd] || "", tt = k => clSum(rows, k);
+      const act = rows.filter(x => x.curT || x.cumT || x.amt), names = act.map(x => x.c.name)[0] || "", vend = act.map(x => x.c.vendor)[0] || "";
+      const R = v => `<td style="text-align:right">${v ? fmt(v) : ""}</td>`, Z = v => `<td style="text-align:right">${fmt(v)}</td>`;
+      const s3 = [["공급가", "amt_s", "ps", "cs", "cumS"], ["매입세", "amt_i", "pi", "ci", "cumI"], ["부가세", "amt_v", "pv", "cv", "cumV"]];
+      const cs = rows.reduce((a, x) => { a.amt_s += x.sup; a.amt_i += x.itx; a.amt_v += x.vat; return a; }, { amt_s: 0, amt_i: 0, amt_v: 0 });
+      const t4 = rows.reduce((a, x) => { a.amt += x.amt; return a; }, { amt: 0 });
+            const prevT = tt("prevT"), curT = tt("curT"), cumT = tt("cumT");
+      return `<div class="fm${sd === "시공" ? " pb" : ""}" style="font-size:8.5pt">
+      <table style="width:46%;margin:0 0 6pt auto;font-size:8pt"><tr><th rowspan="2" style="width:9%">현<br>장</th><th>안 전</th><th>소 장</th><th rowspan="2" style="width:9%">본<br>사</th><th>담 당</th><th>검 토</th><th>승 인</th></tr><tr><td style="height:26pt"></td><td></td><td></td><td></td><td></td></tr></table>
+      <h1 style="font-size:14pt;letter-spacing:2pt">${+m}월 안 전 및 용 역 비 청 구 내 역 서(${sd})</h1>
+      <table><tr><th style="width:11%">공종명</th><td style="width:34%">${esc(names)}${act.length > 1 ? " 외" : ""}</td><th style="width:11%">업체명</th><td style="width:30%">${esc(vend)}${act.length > 1 ? " 외" : ""}</td><th style="width:7%">현금</th><td>100 %</td></tr></table>
+      <div class="sec" style="margin:4pt 0">1. 업체별 기성현황 (단위 : 원)</div>
+      <table><tr><th colspan="2" style="width:15%">구 분</th><th>계약금액</th><th>전회누계기성</th><th>금회기성</th><th>누계기성</th><th>기성잔액</th><th style="width:10%">본사확정액</th></tr>
+        ${s3.map(([lb, ck, pk, ik, ck2], i) => { const c = cs[ck], p = tt(pk), cu = tt(ik), cm = tt(ck2); return `<tr>${i === 0 ? `<th rowspan="4" style="width:7%">${sd}</th>` : ""}<th>${lb}</th>${Z(c)}${Z(p)}${Z(cu)}${Z(cm)}${Z(c - cm)}<td></td></tr>`; }).join("")}
+        <tr><th>소 계</th>${Z(t4.amt)}${Z(prevT)}${Z(curT)}${Z(cumT)}${Z(t4.amt - cumT)}<td></td></tr></table>
+      <div class="sec" style="margin:4pt 0">2. 금회청구 내역 (${+m}월)</div>
+      <table><tr><th style="width:17%">구 분</th><th style="width:15%">업체명</th><th style="width:11%">품의금액</th><th style="width:11%">공급가액</th><th style="width:8%">매입세</th><th style="width:9%">부가세</th><th style="width:11%">합 계</th><th>비 고</th></tr>
+        ${rows.map(x => `<tr><td>${esc(x.c.name)}</td><td>${esc(x.c.vendor)}</td>${R(x.amt)}${R(x.cs)}${R(x.ci)}${R(x.cv)}${R(x.curT)}<td>${esc(x.memo)}</td></tr>`).join("")}
+        <tr><th colspan="2">${sd} 소계</th>${Z(t4.amt)}${Z(tt("cs"))}${Z(tt("ci"))}${Z(tt("cv"))}${Z(curT)}<td></td></tr></table>
+      ${memo ? `<p style="margin:3pt 0;font-size:8.5pt;white-space:pre-wrap">※ ${esc(String(memo).replace(/^\s*※\s*/, ""))}</p>` : ""}
+      <p style="margin:6pt 0 0">첨부 : 1. 세금계산서 및 기성내역서</p><p style="margin:2pt 0 0;font-size:7.5pt;display:flex;justify-content:space-between"><span>GMF-F-0219</span><span>A4(210mm×297mm)</span></p></div>`;
+    }
+    function parseClaim(wb, fileName){
+      const out = { fileName, month: 0, rows: [], notes: {} };
+      wb.SheetNames.forEach(nm => {
+        const sd = /시행/.test(nm) ? "시행" : /시공/.test(nm) ? "시공" : ""; if(!sd) return;
+        const ws = wb.Sheets[nm], R = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: true }); if(!R.length) return;
+        const t = String((R[0] || [])[0] || ""); if(!/청구내역서/.test(t.replace(/\s/g, ""))) return;
+        const mm = t.match(/(\d{1,2})\s*월/); if(mm && !out.month) out.month = +mm[1];
+        const h = R.findIndex(r => /금회청구\s*내역/.test(String(r[0] || ""))); if(h < 0) return;
+        const cn = v => typeof v === "number" ? v : num(String(v).replace(/,/g, "")), str = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim();
+        for(let i = h + 2; i < R.length; i++){
+          const r = R[i], a = str(r[0]); if(/소\s*계|^합\s*계/.test(a)) break;
+          const vendor = str(r[4]); if(!vendor || !a) continue;
+          const row = { side: sd, name: a, vendor, amt: cn(r[31]) || cn(r[8]), sup: cn(r[32]), itx: cn(r[33]), open: { s: cn(r[36]), i: cn(r[37]), v: cn(r[38]) }, cur: { s: cn(r[41]) || cn(r[12]), i: cn(r[42]) || cn(r[15]), v: cn(r[43]) || cn(r[18]) }, memo: str(r[45]) || str(r[24]) };
+          out.rows.push(row);
+        }
+        for(let i = 0; i < Math.min(R.length, 12); i++){ const v = str(R[i][31]); if(/※/.test(v)) out.notes[sd] = v.replace(/\s*\n\s*/g, "\n"); }
+      });
+      return out;
+    }
+    const clKey = (sd, v, n) => sd + "|" + nmz(v) + "|" + String(n).replace(/\s/g, "");
+    function renderClaimImp(){
+      const host = $("clImpHost"); if(!host) return; const I = CLIMP; if(!I){ host.innerHTML = ""; return; }
+      const C = claimData(), ex = {}; C.contracts.forEach(c => ex[clKey(c.side, c.vendor, c.name)] = c);
+      const ym0 = I.ym || `${new Date().getFullYear()}-${String(I.month || 1).padStart(2, "0")}`;
+      host.innerHTML = `<div style="margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fcfcfd">
+        <b>가져오기 미리보기</b> <span class="sub">${esc(I.fileName)} · 시행/시공 ${I.rows.length}건</span>
+        <div style="margin:6px 0">청구 월 <input type="month" id="clImpM" value="${esc(ym0)}" style="width:150px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;font:inherit"> <span class="sub">(양식 제목에서 읽은 월: ${I.month ? I.month + "월" : "없음"})</span></div>
+        <div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:12.5px"><tr>${["구분", "항목", "업체", "계약금액", "도입 전 기지급(공급가)", "시스템 전회누계(공급가)", "금회 공급가", "금회 합계", "처리"].map(h => `<th style="${clTh}">${h}</th>`).join("")}</tr>
+        ${I.rows.map(r => { const c = ex[clKey(r.side, r.vendor, r.name)]; const calc = c ? claimCalc(r.side, ym0).find(x => x.c.id === c.id) : null; const mis = calc && Math.abs(calc.ps - r.open.s) > 0; return `<tr><td style="${clTd}">${r.side}</td><td style="${clTd}">${esc(r.name)}</td><td style="${clTd}">${esc(r.vendor)}</td><td style="${clTd};text-align:right">${fmt(r.amt)}</td><td style="${clTd};text-align:right">${fmt(r.open.s)}</td><td style="${clTd};text-align:right;${mis ? "color:#c0392b;font-weight:600" : ""}">${calc ? fmt(calc.ps) : "-"}</td><td style="${clTd};text-align:right">${fmt(r.cur.s)}</td><td style="${clTd};text-align:right">${fmt(r.cur.s + r.cur.i + r.cur.v)}</td><td style="${clTd}">${c ? "기존 계약 · 금회만 갱신" + (mis ? " · 전회누계 불일치" : "") : "새 계약 등록 + 도입 전 기지급 설정"}</td></tr>`; }).join("")}</table></div>
+        <div style="margin-top:8px;display:flex;gap:8px"><button class="btn sm" data-act="clImpGo">가져오기 실행</button><button class="btn sm ghost" data-act="clImpX">취소</button></div></div>`;
+    }
+    async function claimImpGo(){
+      const I = CLIMP; if(!I) return; const ym = $("clImpM").value; if(!/^\d{4}-\d{2}$/.test(ym)){ alert("청구 월을 선택하세요."); return; }
+      const sd = sites[SITE] = sites[SITE] || { site: SITE }; sd.claim = sd.claim || {}; const contracts = (sd.claim.contracts || []).slice(), exist = {}; contracts.forEach(c => exist[clKey(c.side, c.vendor, c.name)] = c);
+      const rowsOut = {}, now = Date.now().toString(36);
+      I.rows.forEach((r, k) => {
+        let c = exist[clKey(r.side, r.vendor, r.name)];
+        if(!c){ c = { id: "c" + now + k, side: r.side, name: r.name, vendor: r.vendor, amt: String(r.amt || ""), supply: String(r.sup || ""), itax: String(r.itx || ""), open: { s: String(r.open.s || ""), i: String(r.open.i || ""), v: String(r.open.v || "") }, cat: clGuess(r.side, r.name) }; contracts.push(c); exist[clKey(r.side, r.vendor, r.name)] = c; }
+        rowsOut[c.id] = { s: String(r.cur.s || ""), i: String(r.cur.i || ""), v: String(r.cur.v || ""), m: r.memo || "" };
+      });
+      const mo = { rows: rowsOut }; if(Object.keys(I.notes).length) mo.memo = I.notes;
+      try{ sd.claim.contracts = contracts; sd.claim.months = sd.claim.months || {}; sd.claim.months[ym] = Object.assign(sd.claim.months[ym] || {}, mo);
+        await claimPatch({ contracts, months: { [ym]: mo } }); CLM = ym; CLIMP = null; renderClaim(); alert(`가져왔습니다. 계약 ${contracts.length}건, ${ym} 청구 ${I.rows.length}건`); }catch(e){ FL.onErr(e); alert("저장하지 못했습니다."); }
+    }
+    async function claimConfirm(){
+      const sg = claimCalc("시공", CLM).filter(x => x.c.cat !== "" && x.c.cat != null), mo = claimData().months[CLM] || {}, [y, m] = CLM.split("-");
+      const pidFor = x => `cl_${FL.key(SITE)}_${CLM}_${x.c.id}`, last = new Date(+y, +m, 0).getDate();
+      const dup = []; sg.forEach(x => { if(x.cs) items.forEach(it => { if(it.site === SITE && !it.proc && it.source !== "기성청구 반영" && it.month === CLM && String(it.catIdx) === String(x.c.cat) && nmz(it.vendor) === nmz(x.c.vendor)) dup.push(`${it.usedAt} ${it.vendor} ${fmt(num(it.amount))}원`); }); });
+      const tot = sg.reduce((a, x) => a + x.cs, 0);
+      if(!confirm(`${y}년 ${+m}월 시공 청구 중 산안비 항목 ${sg.filter(x => x.cs).length}건, 공급가액 합계 ${fmt(tot)}원을 사용내역에 반영합니다.\n(다시 눌러도 같은 건은 중복되지 않고 금액만 갱신됩니다.)` + (dup.length ? `\n\n⚠ 같은 달·같은 항목·같은 업체로 직접 입력한 사용내역이 이미 있습니다. 중복될 수 있습니다:\n${dup.slice(0, 5).join("\n")}` : "") + "\n\n진행할까요?")) return;
+      try{
+        const now = FL.iso();
+        await Promise.all(sg.map(x => { const id = pidFor(x), ref = db.collection("sc_items").doc(id); if(!x.cs) return ref.delete().catch(() => {});
+          return ref.set({ site: SITE, usedAt: `${CLM}-${String(last).padStart(2, "0")}`, month: CLM, cat: CATN[+x.c.cat], catIdx: +x.c.cat, catName: CATS[+x.c.cat], desc: `${x.c.name} (${+m}월 기성청구)`, unit: "", qty: "", price: "", amount: String(x.cs), vendor: x.c.vendor, evid: "세금계산서·기성내역서", note: "기성청구 반영 (공급가액)", photoCount: 0, source: "기성청구 반영", updatedAt: now, updatedByName: ctx.name, createdAt: now, createdByName: ctx.name }, { merge: true }); }));
+        const cfm = { at: now, by: ctx.name, sum: tot }; const sd = sites[SITE]; sd.claim.months[CLM] = sd.claim.months[CLM] || {}; sd.claim.months[CLM].confirmed = cfm;
+        await claimPatch({ months: { [CLM]: { confirmed: cfm } } }); renderClaim(); alert("사용내역에 반영했습니다.");
+      }catch(e){ FL.onErr(e); alert("반영하지 못했습니다."); }
+    }
+    document.addEventListener("click", async e => {
+      const b = e.target.closest("[data-act]"); if(!b || !/^cl/.test(b.dataset.act)) return; const a = b.dataset.act, sd = sites[SITE] = sites[SITE] || { site: SITE }; sd.claim = sd.claim || {};
+      if(a === "clPrev"){ CLM = clPrevYm(CLM); renderClaim(); }
+      else if(a === "clNext"){ const [y, m] = CLM.split("-").map(Number), d = new Date(y, m, 1); CLM = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); renderClaim(); }
+      else if(a === "clPrint") FL.showDoc(claimDoc("시행", CLM) + claimDoc("시공", CLM), false);
+      else if(a === "clConfirm") claimConfirm();
+      else if(a === "clAdd"){ sd.claim.contracts = (sd.claim.contracts || []).concat([{ id: "c" + Date.now().toString(36), side: "시공", name: "", vendor: "", amt: "", supply: "", itax: "", open: { s: "", i: "", v: "" }, cat: "" }]); claimSaveContracts(); renderClaim(); const dd = document.querySelector("#v-c details"); if(dd) dd.open = true; }
+      else if(a === "clDel"){ const c = (sd.claim.contracts || []).find(x => x.id === b.dataset.cid); if(c && confirm(`"${c.name} / ${c.vendor}" 계약을 삭제할까요?\n(이미 입력한 월별 청구액은 남지만 화면에서는 보이지 않습니다.)`)){ sd.claim.contracts = sd.claim.contracts.filter(x => x.id !== c.id); claimSaveContracts(); renderClaim(); const dd = document.querySelector("#v-c details"); if(dd) dd.open = true; } }
+      else if(a === "clImp"){ const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm";
+        inp.onchange = async () => { const f = inp.files[0]; if(!f) return; try{ FL.banner("엑셀 파일을 읽는 중입니다…"); const X = await loadXlsx(); window.XLSX = X; const v = parseClaim(X.read(await f.arrayBuffer(), { type: "array" }), f.name); FL.banner("");
+          if(!v.rows.length){ alert("'시행'·'시공' 청구내역서 시트를 찾지 못했습니다."); return; } CLIMP = v; renderClaimImp(); }catch(err){ FL.banner(""); alert(err.message || "읽지 못했습니다."); } };
+        inp.click(); }
+      else if(a === "clImpGo") claimImpGo();
+      else if(a === "clImpX"){ CLIMP = null; renderClaimImp(); }
+    });
+    document.addEventListener("change", e => {
+      const t = e.target; if(!t.closest || !t.closest("#v-c")) return;
+      if(t.id === "clM"){ if(t.value){ CLM = t.value; renderClaim(); } return; }
+      if(t.dataset.cm){ claimSetRow(t.dataset.cid, t.dataset.cm, t.value); const k = t.dataset.cid + "|" + t.dataset.cm; renderClaim(); const n = [...document.querySelectorAll("#v-c [data-cm]")].find(el => el.dataset.cid + "|" + el.dataset.cm === k); return; }
+      if(t.dataset.cmemo){ const sd = sites[SITE] = sites[SITE] || { site: SITE }; sd.claim = sd.claim || {}; sd.claim.months = sd.claim.months || {}; const mo = sd.claim.months[CLM] = sd.claim.months[CLM] || {}; mo.memo = Object.assign(mo.memo || {}, { [t.dataset.cmemo]: t.value }); claimPatch({ months: { [CLM]: { memo: mo.memo } } }).catch(FL.onErr); return; }
+      if(t.dataset.cf){ const sd = sites[SITE]; const c = (sd.claim.contracts || []).find(x => x.id === t.dataset.cid); if(!c) return; const f = t.dataset.cf;
+        if(f === "os" || f === "oi" || f === "ov"){ c.open = c.open || {}; c.open[f[1]] = String(num(t.value) || ""); }
+        else if(f === "amt" || f === "supply" || f === "itax") c[f] = String(num(t.value) || ""); else c[f] = t.value;
+        if(f === "side" && t.value === "시행") c.cat = ""; claimSaveContracts(); renderClaim(); const dd = document.querySelector("#v-c details"); if(dd) dd.open = true; }
+    });
+
     function renderAll(){
       const a = document.activeElement;
       const typing = a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && !a.matches("select[data-site]");
       if(typing) return;
       subRP();
-      renderEntry(); renderReport(); renderVendor(); renderProc(); renderRecon(); renderBase(); renderPlan();
+      renderEntry(); renderReport(); renderVendor(); renderProc(); renderRecon(); renderClaim(); renderBase(); renderPlan();
     }
     FL.onSites(list => {
       if(!SITE || !list.includes(SITE)) SITE = list[0] || "";
