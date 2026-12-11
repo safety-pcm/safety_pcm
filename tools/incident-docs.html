@@ -252,8 +252,9 @@ FL.start({
       if(!FL.drive.nested){ alert("화면이 예전 버전입니다. 새로고침(Ctrl+F5)한 뒤 다시 시도해 주세요."); return; }
       const files = [...($("sDir").files || [])], log = $("impLog"), say = t => { log.textContent += t + "\n"; log.scrollTop = log.scrollHeight; };
       if(!files.length){ alert("먼저 재해보고서_정리본 폴더를 고르세요."); return; }
-      log.textContent = ""; say("구글 로그인 창을 확인하는 중… 창이 안 보이면 작업 표시줄이나 주소창의 팝업 차단 표시를 확인해 허용해 주세요.");
-      try{ btn.disabled = true; await FL.drive.ensureToken(); log.textContent = ""; }catch(e){ btn.disabled = false; say("실패: " + (e.message || e)); alert(e.message || e); return; }
+      log.textContent = ""; say("시작: 선택한 파일 " + files.length + "개 · 구글 로그인 확인 중… (창이 뜨면 허용, 안 보이면 주소창의 팝업 차단 표시를 확인)"); log.scrollIntoView({block:"center"});
+      const lab = btn.textContent; try{ btn.disabled = true; btn.textContent = "진행 중…"; await FL.drive.ensureToken(); say("구글 로그인 확인됨"); }catch(e){ btn.disabled = false; btn.textContent = lab; say("실패: " + (e.message || e)); alert(e.message || e); return; }
+      try{
       const KIND = { "01": 0, "02": 1, "03": 2, "04": 3, "05": 4, "06": 5, "07": 6 };
       const byCase = new Map(), skip = [], unmatched = new Set();
       for(const f of files){
@@ -265,12 +266,13 @@ FL.start({
         if(!byCase.has(c.id)) byCase.set(c.id, { c, folder, list: [] }); byCase.get(c.id).list.push(f);
       }
       say(`건 ${byCase.size}개에서 파일 ${[...byCase.values()].reduce((a, x) => a + x.list.length, 0)}개를 올립니다.`);
-      let done = 0, fail = 0, stop = false; const redo = !!($("sRe") && $("sRe").checked);
+      const total = [...byCase.values()].reduce((a, x) => a + x.list.length, 0); let done = 0, fail = 0, stop = false; const redo = !!($("sRe") && $("sRe").checked);
       for(const { c, folder, list } of byCase.values()){
         const fs = redo ? [] : FL.clone((CASES.find(x => x.id === c.id) || c).files || []), have = new Set(fs.map(x => x.name)); let add = 0;
         for(const f of list.sort((a, b) => a.name.localeCompare(b.name))){
           if(have.has(f.name)){ continue; }
           const m = /^(\d\d)_/.exec(f.name), ks = m && KIND[m[1]] != null ? [KIND[m[1]]] : [];
+          say("  올리는 중 (" + (done + fail + 1) + "/" + total + ") " + f.name);
           try{ const d = await FL.drive.upload(f, { site: csite(c), cab: [CAB_ROOT, subOf(ks), folder.replace(/[\\/:*?"<>|]/g, "_")] });
             fs.push({ name: d.name, mime: d.mime, driveId: d.id, link: d.link, kinds: ks, at: FL.iso() }); add++; done++; }
           catch(e){ fail++; say("실패: " + folder + " / " + f.name + " — " + (e.message || e)); if(/로그인/.test(e.message || "")){ stop = true; break; } }
@@ -281,7 +283,8 @@ FL.start({
       say(`\n끝: 올린 파일 ${done}개, 실패 ${fail}개` + (stop ? " — 구글 로그인이 만료되었습니다. 버튼을 다시 눌러 이어서 올리세요." : ""));
       if(unmatched.size) say(`건을 찾지 못한 폴더 ${unmatched.size}개:\n  ` + [...unmatched].join("\n  "));
       if(skip.length) say(`건 폴더 밖이라 건너뛴 파일 ${skip.length}개 (예: ${skip[0]})`);
-      btn.disabled = false;
+      }catch(e){ say("오류로 중단: " + (e && e.message || e)); }
+      btn.disabled = false; btn.textContent = lab;
     }
     $("sBody").addEventListener("change", e => { if(e.target.id === "sFile" && e.target.files[0]){ const f = e.target.files[0]; e.target.value = ""; seedFrom(f); } });
     $("sBody").addEventListener("click", async e => {
