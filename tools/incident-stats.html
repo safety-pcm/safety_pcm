@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>산업재해 통계</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "ac";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   본사 산업재해 통계 (도구 키: ac — 「재해 발생 보고·조사」와 같은 권한, 컬렉션 ir_cases 를 읽어 집계)
+   - 용도: 협력업체 입찰 검토(업체별 사고 이력·유형·경중), 내년도 안전보건계획 반영(유형·현장·시기별 현황)
+   - 유형·경중이 비어 있는 과거 건은 「분류 확인·보정」 탭에서 채우면 모든 통계에 반영됩니다.
+     (유형은 기존 「유형」 글자에서 자동 분류, 경중은 재해구분·휴업일수로 판단. 입력값이 항상 우선)
+   - 재해율(근로자 수 대비)은 근로자 수 자료가 없어 계산하지 않고 건수 기준으로만 집계합니다.
+   ========================================================================= */
+FL.start({
+  key: "ac", title: "산업재해 통계",
+  tabs: [["s", "통계 요약"], ["c", "협력업체 이력"], ["p", "내년 계획 반영"], ["f", "분류 확인·보정"]],
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc;
+    const SITE_MAP = { "동두천": "동두천 현장", "인천 영종도": "영종도A50BL", "삼례": "완주 삼례현장", "전주 금암동": "전주 금암 현장" };
+    const TYPES = ["떨어짐", "넘어짐", "맞음(낙하·비래)", "끼임", "부딪힘", "베임·찔림·절단", "화상", "무리한 동작", "직업성 질병", "기타"];
+    const KINDS = ["사망·중대재해", "휴업 3일 이상 재해", "휴업 3일 미만 재해", "물적 피해·기타"];
+    const SEV_UN = "경중 미분류";
+    const MILD = k => k === KINDS[2] || k === KINDS[3];
+    let CASES = [], F = { from: "", to: "", scope: "사고", site: "", onlyUn: true }, CSEL = "", CQ = "";
+
+    const csite = c => c.siteFix || SITE_MAP[c.site] || c.site || "미상";
+    const yr = c => +(c.year || String(c.date || "").slice(0, 4)) || 0;
+    const nco = c => { const s = String(c.co || "").replace(/\(.*?\)|（.*?）/g, "").replace(/\s+/g, "").trim(); return !s || s === "미기재" ? "업체 미상" : s; };
+    const isDis = c => c.cat === "질병성";
+    const isAcc = c => String(c.cat || "").startsWith("사고");
+    function autoType(c){
+      if(isDis(c)) return TYPES[8];
+      const t = String(c.type || "") + " " + String(c.summary || "");
+      if(/난청|질병|힘줄|염\b/.test(t)) return TYPES[8];
+      if(/추락|떨어/.test(t)) return TYPES[0];
+      if(/맞음|낙하|비래/.test(t)) return TYPES[2];
+      if(/넘어|전도|미끄|접질|걸려/.test(t)) return TYPES[1];
+      if(/끼임|끼이|협착/.test(t)) return TYPES[3];
+      if(/충돌|부딪/.test(t)) return TYPES[4];
+      if(/베임|절단|찔림|찢|열상/.test(t)) return TYPES[5];
+      if(/화상|화약/.test(t)) return TYPES[6];
+      if(/무리한|허리|동작/.test(t)) return TYPES[7];
+      return TYPES[9];
+    }
+    const typeOf = c => c.typeStd || autoType(c);
+    const sevOf = c => { if(c.kind) return c.kind; if(c.lost !== undefined && c.lost !== "" && c.lost !== null){ return +c.lost >= 3 ? KINDS[1] : KINDS[2]; } return SEV_UN; };
+    const sevGroup = c => { const s = sevOf(c); return s === KINDS[0] ? "중대" : s === KINDS[1] ? "중등" : MILD(s) ? "경미" : "미분류"; };
+
+    /* ---- 필터 ---- */
+    const years = () => { const ys = CASES.map(yr).filter(Boolean); if(!ys.length) return []; const a = Math.min(...ys), b = Math.max(...ys), o = []; for(let y = a; y <= b; y++) o.push(y); return o; };
+    const inScope = c => {
+      const y = yr(c); if(F.from && y < +F.from) return false; if(F.to && y > +F.to) return false;
+      if(F.site && csite(c) !== F.site) return false;
+      if(F.scope === "사고") return isAcc(c);
+      return true;
+    };
+    const rows = () => CASES.filter(inScope);
+    const sites = () => [...new Set(CASES.map(csite))].sort((a, b) => a.localeCompare(b, "ko"));
+    function fbar(){
+      const ys = years(), opt = (list, v, blank) => (blank ? `<option value="">${blank}</option>` : "") + list.map(x => `<option value="${esc(x)}"${String(x) === String(v) ? " selected" : ""}>${esc(x)}</option>`).join("");
+      return `<div class="card" style="padding:12px"><div class="row4">
+        <div><label class="first">시작 연도</label><select data-f="from">${opt(ys, F.from, "전체")}</select></div>
+        <div><label class="first">종료 연도</label><select data-f="to">${opt(ys, F.to, "전체")}</select></div>
+        <div><label class="first">현장</label><select data-f="site">${opt(sites(), F.site, "전체 현장")}</select></div>
+        <div><label class="first">범위</label><select data-f="scope">${opt(["사고", "질병성 포함 전체"], F.scope)}</select></div></div>
+        <div class="hint">기본은 「사고」만 집계합니다(질병성·공단 유형미확인 제외). 대상 ${rows().length}건 / 전체 ${CASES.length}건</div></div>`;
+    }
+    const tally = (list, fn) => { const m = new Map(); list.forEach(c => { const k = fn(c); m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]), "ko")); };
+    const pct = (n, t) => t ? Math.round(n / t * 100) + "%" : "-";
+    function bars(arr, total, color){
+      if(!arr.length) return `<div class="hint">자료가 없습니다.</div>`;
+      const mx = Math.max(...arr.map(a => a[1]));
+      return arr.map(([k, n]) => `<div style="display:grid;grid-template-columns:130px 1fr 78px;gap:8px;align-items:center;margin:4px 0;font-size:13px"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(k)}">${esc(k)}</div><div style="background:var(--surface-2);height:16px"><div style="height:16px;width:${Math.max(2, n / mx * 100)}%;background:${color || "var(--accent)"}"></div></div><div style="text-align:right;color:var(--ink-soft)">${n}건 · ${pct(n, total)}</div></div>`).join("");
+    }
+    const kpi = (t, v, s) => `<div style="border:1px solid var(--line);padding:10px 12px;background:var(--surface)"><div style="font-size:12px;color:var(--ink-soft)">${t}</div><div style="font-size:22px;font-weight:800">${v}</div>${s ? `<div style="font-size:11.5px;color:var(--ink-faint)">${s}</div>` : ""}</div>`;
+    const grid = (n, html) => `<div style="display:grid;grid-template-columns:repeat(${n},1fr);gap:10px;margin-bottom:16px">${html}</div>`;
+
+    /* ---- 통계 요약 ---- */
+    function renderS(){
+      const R = rows(), n = R.length, g = k => R.filter(c => sevGroup(c) === k).length;
+      const foreign = R.filter(c => c.nation && c.nation !== "내국인").length, natKnown = R.filter(c => c.nation).length;
+      const bySite = tally(R, csite), byMonth = tally(R.filter(c => c.date), c => +String(c.date).slice(5, 7)).sort((a, b) => a[0] - b[0]);
+      const monthArr = Array.from({ length: 12 }, (_, i) => [(i + 1) + "월", (byMonth.find(m => m[0] === i + 1) || [0, 0])[1]]);
+      const byYear = tally(R, c => yr(c) + "년").sort((a, b) => a[0].localeCompare(b[0]));
+      $("v-s").innerHTML = fbar() + grid(5, kpi("대상 건수", n + "건") + kpi("중대재해", g("중대") + "건") + kpi("휴업 3일 이상", g("중등") + "건") + kpi("경미(3일 미만·물적)", g("경미") + "건") + kpi("경중 미분류", g("미분류") + "건", g("미분류") ? "분류 확인·보정 탭에서 입력" : "")) +
+        `<div class="card"><h2>연도별</h2>${bars(byYear, n)}</div>
+         <div class="card"><h2>재해 유형별</h2>${bars(tally(R, typeOf), n)}<div class="hint">유형은 기존 「유형」 글자에서 자동 분류한 값입니다. 틀린 건은 분류 확인·보정 탭에서 고치세요.</div></div>
+         <div class="card"><h2>경중별</h2>${bars(tally(R, sevOf), n, "#c97f16")}</div>
+         <div class="card"><h2>현장별</h2>${bars(bySite, n)}</div>
+         <div class="card"><h2>월별 발생 (전체 연도 합산)</h2>${bars(monthArr, n)}</div>
+         <div class="card"><h2>협력업체별 (상위 10)</h2>${bars(tally(R, nco).slice(0, 10), n)}</div>
+         <div class="card"><h2>재해자 국적</h2>${natKnown ? bars(tally(R.filter(c => c.nation), c => c.nation), natKnown) + `<div class="hint">국적 입력 ${natKnown}건 중 외국인 ${foreign}건(${pct(foreign, natKnown)}). 미입력 ${n - natKnown}건은 제외했습니다.</div>` : `<div class="hint">국적을 입력한 건이 아직 없습니다.</div>`}</div>`;
+    }
+
+    /* ---- 협력업체 이력 ---- */
+    const cohort = () => { const R = rows(), m = new Map(); R.forEach(c => { const k = nco(c); if(!m.has(k)) m.set(k, []); m.get(k).push(c); }); return [...m.entries()].map(([k, l]) => ({ k, l: l.sort((a, b) => String(b.date).localeCompare(String(a.date))) })).sort((a, b) => b.l.length - a.l.length || a.k.localeCompare(b.k, "ko")); };
+    const cnt = (l, grp) => l.filter(c => sevGroup(c) === grp).length;
+    function histTable(l, withSite){
+      return `<table class="tb"><tr><th>발생일</th>${withSite ? "<th>현장</th>" : ""}<th>유형</th><th>경중</th></tr>${l.map(c => `<tr><td>${esc(c.date || "")}</td>${withSite ? `<td>${esc(csite(c))}</td>` : ""}<td>${esc(typeOf(c))}</td><td>${esc(sevOf(c))}</td></tr>`).join("")}</table>`;
+    }
+    function renderC(){
+      let C = cohort(); const q = CQ.trim(); if(q) C = C.filter(x => x.k.includes(q));
+      const sel = C.find(x => x.k === CSEL);
+      $("v-c").innerHTML = fbar() + `<div class="card"><h2>협력업체별 사고 이력 <span style="font-weight:400;font-size:12px;color:var(--ink-soft)">(입찰 검토용)</span></h2>
+        <input id="cQ" placeholder="업체명 검색 (예: 건하)" value="${esc(CQ)}" style="margin-bottom:10px">
+        <div style="overflow-x:auto"><table class="tb"><tr><th>업체</th><th>총 건수</th><th>중대</th><th>휴업 3일↑</th><th>경미</th><th>미분류</th><th>최근 발생일</th></tr>
+        ${C.map(x => `<tr data-co="${esc(x.k)}" style="cursor:pointer${x.k === CSEL ? ";background:var(--hazard-soft)" : ""}"><td><b>${esc(x.k)}</b></td><td>${x.l.length}</td><td>${cnt(x.l, "중대") || "-"}</td><td>${cnt(x.l, "중등") || "-"}</td><td>${cnt(x.l, "경미") || "-"}</td><td>${cnt(x.l, "미분류") || "-"}</td><td>${esc(x.l[0].date || "")}</td></tr>`).join("") || `<tr><td colspan="7" class="hint">해당하는 업체가 없습니다. (사고 이력이 없는 업체는 이 목록에 나오지 않습니다)</td></tr>`}</table></div>
+        <div class="hint">업체명은 괄호 내용을 뺀 이름으로 합칩니다(예: 건하기초건설(가시설) → 건하기초건설). 업체를 누르면 아래에 이력이 나옵니다. 목록에 없다는 것은 이 시스템에 기록된 사고가 없다는 뜻이며, 기록 누락 가능성은 별도 확인이 필요합니다.</div>
+        <div class="btns"><button class="sbtn" type="button" data-a="printAll">전체 업체 이력 출력</button></div></div>` +
+        (sel ? `<div class="card"><h2>${esc(sel.k)} — ${sel.l.length}건</h2>${histTable(sel.l, true)}<div class="btns"><button class="sbtn" type="button" data-a="printOne">이 업체 이력 출력</button></div></div>` : "");
+    }
+    const periodTxt = () => `${F.from || "전체"} ~ ${F.to || "전체"}${F.from || F.to ? "년" : ""} · ${F.scope === "사고" ? "사고만" : "질병성 포함"}${F.site ? " · " + F.site : ""}`;
+    function printHtml(title, body){ return `<h2 style="margin:0 0 6px">${esc(title)}</h2><div style="font-size:12px;margin-bottom:10px">대라수건설(주) 안전보건경영실 · 집계 기준: ${esc(periodTxt())} · 출력일 ${FL.today()}</div>${body}`; }
+
+    /* ---- 내년 계획 반영 ---- */
+    function planText(){
+      const R = rows(), n = R.length; if(!n) return "";
+      const T = tally(R, typeOf), S = tally(R, csite), Cx = tally(R, nco).filter(x => x[0] !== "업체 미상"), Y = tally(R, c => yr(c) + "년").sort((a, b) => a[0].localeCompare(b[0]));
+      const M = tally(R.filter(c => c.date), c => +String(c.date).slice(5, 7)), un = R.filter(c => sevGroup(c) === "미분류").length;
+      const top = (a, k) => a.slice(0, k).map(([x, v]) => `${x} ${v}건(${pct(v, n)})`).join(", ");
+      const rep = Cx.filter(x => x[1] >= 2);
+      const L = [];
+      L.push(`집계 기준: ${periodTxt()}, 총 ${n}건`);
+      L.push(`연도별 발생: ${Y.map(([k, v]) => `${k} ${v}건`).join(", ")}`);
+      L.push(`재해 유형별 상위: ${top(T, 3)}`);
+      L.push(`경중: 중대재해 ${R.filter(c => sevGroup(c) === "중대").length}건, 휴업 3일 이상 ${R.filter(c => sevGroup(c) === "중등").length}건, 경미 ${R.filter(c => sevGroup(c) === "경미").length}건, 미분류 ${un}건${un ? " (미분류는 경중 입력 후 재집계 필요)" : ""}`);
+      L.push(`현장별 상위: ${top(S, 3)}`);
+      L.push(`발생 시기: ${M.length ? "월별 최다 " + M.slice(0, 3).map(([m, v]) => `${m}월 ${v}건`).join(", ") : "-"}`);
+      L.push(`협력업체: ${rep.length ? "2건 이상 발생 업체 — " + rep.map(([k, v]) => `${k} ${v}건`).join(", ") : "2건 이상 발생한 업체 없음"}`);
+      L.push(`계획 반영 검토(초안): 상위 유형(${T.slice(0, 2).map(x => x[0]).join(", ")})을 위험성평가·TBM 중점 항목으로 검토하고, 상위 현장(${S.slice(0, 2).map(x => x[0]).join(", ")}) 및 반복 발생 업체에 대한 관리 강화 여부를 검토한다.`);
+      return L.map((s, i) => `${i + 1}. ${s}`).join("\n");
+    }
+    function renderP(){
+      const t = planText();
+      $("v-p").innerHTML = fbar() + `<div class="card"><h2>내년도 안전보건계획 반영용 현황 요약</h2>${t ? `<pre id="planTxt" style="white-space:pre-wrap;font:13.5px/1.7 var(--font);margin:0">${esc(t)}</pre><div class="btns"><button class="sbtn" type="button" data-a="copyPlan">복사</button> <button class="sbtn" type="button" data-a="printPlan">출력</button></div>` : `<div class="hint">집계 대상이 없습니다.</div>`}
+        <div class="hint">통계에서 자동으로 만든 현황 문장입니다. 마지막 항목(계획 반영 검토)은 초안이니 내용에 맞게 고쳐 쓰세요. 근로자 수 자료가 없어 재해율은 계산하지 않았습니다.</div></div>`;
+    }
+
+    /* ---- 분류 확인·보정 ---- */
+    function renderF(){
+      const w = ctx.canWrite(); let R = rows(); if(F.onlyUn) R = R.filter(c => sevGroup(c) === "미분류" || !c.typeStd && autoType(c) === TYPES[9]);
+      const sel = (id, v, list, blank) => `<select data-id="${esc(id)}" ${w ? "" : "disabled"}>${blank ? `<option value="">${blank}</option>` : ""}${list.map(o => `<option${o === v ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+      $("v-f").innerHTML = fbar() + `<div class="card"><h2>유형·경중 확인·보정</h2>
+        <label class="first" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="fUn"${F.onlyUn ? " checked" : ""}> 경중이 비었거나 유형이 「기타」인 건만 보기 (${R.length}건)</label>
+        <div style="overflow-x:auto;margin-top:10px"><table class="tb"><tr><th>발생일</th><th>현장</th><th>업체</th><th>재해자</th><th>기존 유형 글자</th><th>유형 (자동→보정)</th><th>재해구분(경중)</th><th>휴업일수</th></tr>
+        ${R.map(c => `<tr><td>${esc(c.date || "")}</td><td>${esc(csite(c))}</td><td>${esc(c.co || "")}</td><td>${esc(c.victim || "")}</td><td>${esc(c.type || "")}</td>
+          <td><select data-id="${esc(c.id)}" data-f2="typeStd" ${w ? "" : "disabled"}>${TYPES.map(o => `<option${o === typeOf(c) ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></td>
+          <td><select data-id="${esc(c.id)}" data-f2="kind" ${w ? "" : "disabled"}><option value="">(미입력)</option>${KINDS.map(o => `<option${o === c.kind ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></td>
+          <td><input type="number" min="0" style="width:70px" data-id="${esc(c.id)}" data-f2="lost" value="${c.lost == null ? "" : esc(c.lost)}" ${w ? "" : "disabled"}></td></tr>`).join("") || `<tr><td colspan="8" class="hint">보정할 건이 없습니다.</td></tr>`}</table></div>
+        <div class="hint">고치면 바로 저장됩니다. 재해구분이나 휴업일수 중 하나만 입력해도 경중이 분류됩니다(재해구분 우선). 재해자 이름은 이 탭에서만 보이며, 출력·요약에는 나오지 않습니다.</div></div>`;
+    }
+
+    function renderAll(){ renderS(); renderC(); renderP(); renderF(); }
+
+    /* ---- 이벤트 ---- */
+    document.addEventListener("change", async e => {
+      const t = e.target;
+      if(t.dataset.f){ F[t.dataset.f] = t.value; renderAll(); return; }
+      if(t.id === "fUn"){ F.onlyUn = t.checked; renderF(); return; }
+      if(t.dataset.f2 && t.dataset.id){
+        const k = t.dataset.f2; let v = t.value;
+        const patch = k === "lost" ? { lost: v === "" ? firebase.firestore.FieldValue.delete() : +v } : k === "kind" ? { kind: v || firebase.firestore.FieldValue.delete() } : { typeStd: v };
+        try{ await db.collection("ir_cases").doc(t.dataset.id).set({ ...patch, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); FL.banner(""); }catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
+      }
+    });
+    document.addEventListener("input", e => { if(e.target.id === "cQ"){ CQ = e.target.value; const pos = e.target.selectionStart; renderC(); const i = $("cQ"); i.focus(); i.setSelectionRange(pos, pos); } });
+    document.addEventListener("click", async e => {
+      const tr = e.target.closest("tr[data-co]"); if(tr){ CSEL = CSEL === tr.dataset.co ? "" : tr.dataset.co; renderC(); return; }
+      const b = e.target.closest("[data-a]"); if(!b) return; const a = b.dataset.a;
+      if(a === "copyPlan"){ try{ await navigator.clipboard.writeText(planText()); b.textContent = "복사됨 ✓"; }catch(err){ alert("복사하지 못했습니다. 글을 직접 선택해 복사하세요."); } }
+      else if(a === "printPlan") FL.showDoc(printHtml("산업재해 발생 현황 요약", `<pre style="white-space:pre-wrap;font:13px/1.8 sans-serif">${esc(planText())}</pre>`));
+      else if(a === "printOne"){ const x = cohort().find(y => y.k === CSEL); if(x) FL.showDoc(printHtml(x.k + " 산업재해 이력", histTable(x.l, true))); }
+      else if(a === "printAll"){ const C = cohort(); FL.showDoc(printHtml("협력업체별 산업재해 이력", `<table class="tb"><tr><th>업체</th><th>총 건수</th><th>중대</th><th>휴업 3일↑</th><th>경미</th><th>미분류</th><th>최근 발생일</th></tr>${C.map(x => `<tr><td>${esc(x.k)}</td><td>${x.l.length}</td><td>${cnt(x.l, "중대") || "-"}</td><td>${cnt(x.l, "중등") || "-"}</td><td>${cnt(x.l, "경미") || "-"}</td><td>${cnt(x.l, "미분류") || "-"}</td><td>${esc(x.l[0].date || "")}</td></tr>`).join("")}</table>`)); }
+    });
+
+    const st = document.createElement("style"); st.textContent = ".tb{border-collapse:collapse;width:100%;font-size:12.5px}.tb th,.tb td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}.tb th{background:var(--surface-2);white-space:nowrap}.btns{margin-top:12px}"; document.head.appendChild(st);
+    db.collection("ir_cases").orderBy("date", "desc").limit(1000).onSnapshot(s => { CASES = s.docs.map(d => ({ ...d.data(), id: d.id })); FL.banner(""); renderAll(); }, FL.onErr);
+  }
+});
+</script>
+</body>
+</html>
