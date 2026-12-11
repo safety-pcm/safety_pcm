@@ -26,6 +26,7 @@ FL.start({
   hashMap: { cost: "i", report: "s", plan: "p", vendor: "v" },
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc, num = FL.num;
+    document.head.insertAdjacentHTML("beforeend", "<style>main{max-width:1280px!important}</style>");
     const CATS = ["안전관리자·보건관리자의 임금 등", "안전시설비 등", "보호구 등", "안전보건진단비 등", "안전보건교육비 등", "근로자 건강장해예방비 등", "건설재해예방전문지도기관 기술지도비", "본사 전담조직 근로자 임금 등", "위험성평가 등에 따른 소요비용"];
     const CATN = CATS.map((c, i) => `${i + 1}. ${c}`);
     const fmt = n => Math.round(n || 0).toLocaleString("ko-KR");
@@ -389,26 +390,47 @@ FL.start({
     }
 
     /* ============================ 업체별 현황 (지급처 기준 분류) ============================ */
-    let VSEL = "", VFROM = "", VTO = "";
+    let VSEL = "", VFROM = "", VTO = "", VKIND = "";
     const vName = x => (x.vendor || "").trim() || "(지급처 미기재)";
+    const KINDS = ["하도급", "용역", "자재·납품", "자사", "미분류"], SUBS = ["교육", "반기 이행점검", "작업환경측정", "기술지도", "안전진단", "건강진단", "컨설팅", "보호구·자재", "시설물"];
+    const vKey = n => FL.key(n);
+    const nmz = x => String(x || "").replace(/\(주\)|㈜|주식회사|\s/g, "");
+    const ocCos = () => { const o = (OC || {})[FL.key(SITE)]; return (o && o.cos || []).filter(c => c.name); };
+    const ocFind = name => ocCos().find(c => nmz(c.name) === nmz(name));
+    function vGuess(name){
+      const o = (OC || {})[FL.key(SITE)], cos = (o && o.cos) || [], nm = x => String(x || "").replace(/\(주\)|㈜|주식회사|\s/g, "");
+      if(cos.some(c => c.name && nm(c.name) === nm(name))) return "하도급";
+      const co = siteDoc(SITE).company; if(co && nm(co) === nm(name)) return "자사";
+      return "미분류";
+    }
+    const vMeta = name => { const m = (siteDoc(SITE).vendorMeta || {})[vKey(name)] || {}; return { kind: m.kind || vGuess(name), sub: m.sub || "", saved: !!m.kind }; };
     function vendorList(){
       const its = siteItems(SITE).filter(x => (!VFROM || x.usedAt >= VFROM) && (!VTO || x.usedAt <= VTO)), m = {};
       its.forEach(x => { const k = vName(x), o = m[k] || (m[k] = { name: k, n: 0, sum: 0, cat: CATS.map(() => 0), last: "" }); o.n++; o.sum += num(x.amount); if(x.catIdx >= 0) o.cat[x.catIdx] += num(x.amount); if(x.usedAt > o.last) o.last = x.usedAt; });
-      return { its, list: Object.values(m).sort((a, b) => b.sum - a.sum) };
+      ocCos().forEach(c => { if(!Object.values(m).some(o => nmz(o.name) === nmz(c.name))) m[c.name] = { name: c.name, kind: "", n: 0, sum: 0, cat: CATS.map(() => 0), last: "" }; });
+      const list = Object.values(m).sort((a, b) => b.sum - a.sum); list.forEach(o => { const mm = vMeta(o.name); o.kind = mm.kind; o.sub = mm.sub; });
+      return { its, list: (VKIND ? list.filter(o => o.kind === VKIND) : list) , all: list };
     }
     const TH = "border:1px solid var(--line);padding:6px 8px;white-space:nowrap", TD = "border:1px solid var(--line);padding:6px 8px;white-space:nowrap", VS = ["관리자 임금", "안전시설비", "보호구", "진단비", "교육비", "건강장해", "기술지도비", "본사전담조직", "위험성평가"];
+    /* 업체별 계상액: 현장 조직도의 분리발주 업체 산안비. 하도급은 원청 계상액에 포함 */
+    const isSep = c => c && (c.kind || "").startsWith("분리");
+    const bgVal = o => { const c = ocFind(o.name); return isSep(c) ? num(c.safety) : 0; };
+    const bgCell = o => { const c = ocFind(o.name); return !c ? "" : isSep(c) ? (num(c.safety) ? fmt(num(c.safety)) : "<span style='color:#c00;font-size:11px'>미입력</span>") : "<span style='color:#888;font-size:11px'>원청 포함</span>"; };
+    const bgPct = o => { const b = bgVal(o); return b ? `<b style="color:${o.sum > b ? "#c00" : "inherit"}">${pct(o.sum, b)}</b>` : ""; };
     function renderVendor(){
       const host = $("v-v"); if(!host) return;
-      const { its, list } = SITE ? vendorList() : { its: [], list: [] };
+      const { its, list, all } = SITE ? vendorList() : { its: [], list: [], all: [] };
+      const kSum = KINDS.map(k => { const a = (all || []).filter(o => o.kind === k); return { k, n: a.length, sum: a.reduce((t, o) => t + o.sum, 0) }; }).filter(x => x.n);
       const tot = list.reduce((a, o) => a + o.sum, 0), usedCats = CATS.map((_, i) => list.some(o => o.cat[i])), cur = list.find(o => o.name === VSEL);
       host.innerHTML = `${siteSel("siV")}
       <div class="card"><h2>업체(지급처)별 사용 현황</h2>
+        ${kSum.length ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px"><button class="sbtn${VKIND ? "" : " pri"}" type="button" data-act="vKind" data-k="">전체</button>${kSum.map(x => `<button class="sbtn${VKIND === x.k ? " pri" : ""}" type="button" data-act="vKind" data-k="${x.k}">${x.k} · ${x.n}곳 · ${fmt(x.sum)}원</button>`).join("")}</div>` : ""}
         <div class="row3"><div><label>사용일 시작</label><input type="date" id="vFrom" value="${esc(VFROM)}"></div><div><label>사용일 끝</label><input type="date" id="vTo" value="${esc(VTO)}"></div><div><label>&nbsp;</label><button class="sbtn" type="button" data-act="vAll" style="padding:9px 10px;width:100%">전체 기간</button></div></div>
         ${list.length ? `<div style="overflow-x:auto;margin-top:12px"><table style="width:100%;border-collapse:collapse;font-size:12px">
-          <tr style="background:var(--surface-2)"><th style="${TH}">지급처(업체)</th><th style="${TH}">건수</th><th style="${TH}">사용금액</th><th style="${TH}">비율</th>${CATS.map((c, i) => usedCats[i] ? `<th style="${TH};font-size:11.5px"><span style="color:var(--muted,#888)">${i + 1}.</span> ${VS[i]}</th>` : "").join("")}<th style="${TH}">최근 사용일</th></tr>
-          ${list.map(o => `<tr data-act="vPick" data-v="${esc(o.name)}" style="cursor:pointer${o.name === VSEL ? ";background:#eef5ff" : ""}"><td style="${TD};font-weight:600;white-space:normal;min-width:150px">${esc(o.name)}</td><td style="${TD};text-align:center">${o.n}</td><td style="${TD};text-align:right">${fmt(o.sum)}</td><td style="${TD};text-align:center">${pct(o.sum, tot)}</td>${CATS.map((c, i) => usedCats[i] ? `<td style="${TD};text-align:right">${o.cat[i] ? fmt(o.cat[i]) : ""}</td>` : "").join("")}<td style="${TD};text-align:center">${esc(o.last)}</td></tr>`).join("")}
-          <tr style="background:var(--surface-2);font-weight:700"><td style="${TD}">계 (${list.length}개 업체)</td><td style="${TD};text-align:center">${its.length}</td><td style="${TD};text-align:right">${fmt(tot)}</td><td style="${TD}"></td>${CATS.map((c, i) => usedCats[i] ? `<td style="${TD};text-align:right">${fmt(list.reduce((a, o) => a + o.cat[i], 0))}</td>` : "").join("")}<td style="${TD}"></td></tr></table></div>
-          <div class="hint">업체 행을 누르면 아래에 그 업체의 사용내역이 나옵니다.</div>
+          <tr style="background:var(--surface-2)"><th style="${TH}">지급처(업체)</th><th style="${TH}">구분</th><th style="${TH}">내용(용역 종류 등)</th><th style="${TH}">계상액</th><th style="${TH}">건수</th><th style="${TH}">사용금액</th><th style="${TH}">계상 대비</th><th style="${TH}">비율</th>${CATS.map((c, i) => usedCats[i] ? `<th style="${TH};font-size:11.5px"><span style="color:var(--muted,#888)">${i + 1}.</span> ${VS[i]}</th>` : "").join("")}<th style="${TH}">최근 사용일</th></tr>
+          ${list.map(o => `<tr data-act="vPick" data-v="${esc(o.name)}" style="cursor:pointer${o.name === VSEL ? ";background:#eef5ff" : ""}"><td style="${TD};font-weight:600;white-space:normal;min-width:150px">${esc(o.name)}</td><td style="${TD}" data-stop><select data-vk="${esc(o.name)}" style="font-size:12px;padding:3px;min-width:84px;${(vMeta(o.name).saved ? "" : "color:#888;")}">${KINDS.map(k => `<option${k === o.kind ? " selected" : ""}>${k}</option>`).join("")}</select></td><td style="${TD}" data-stop><input data-vs="${esc(o.name)}" list="vsubs" value="${esc(o.sub)}" placeholder="예: 교육" style="font-size:12px;padding:3px 5px;width:110px"></td><td style="${TD};text-align:right">${bgCell(o)}</td><td style="${TD};text-align:center">${o.n}</td><td style="${TD};text-align:right">${fmt(o.sum)}</td><td style="${TD};text-align:center">${bgPct(o)}</td><td style="${TD};text-align:center">${pct(o.sum, tot)}</td>${CATS.map((c, i) => usedCats[i] ? `<td style="${TD};text-align:right">${o.cat[i] ? fmt(o.cat[i]) : ""}</td>` : "").join("")}<td style="${TD};text-align:center">${esc(o.last)}</td></tr>`).join("")}
+          <tr style="background:var(--surface-2);font-weight:700"><td style="${TD}">계 (${list.length}개 업체)</td><td style="${TD}"></td><td style="${TD}"></td><td style="${TD};text-align:right">${fmt(list.reduce((a, o) => a + bgVal(o), 0))}</td><td style="${TD};text-align:center">${its.length}</td><td style="${TD};text-align:right">${fmt(tot)}</td><td style="${TD}"></td><td style="${TD}"></td>${CATS.map((c, i) => usedCats[i] ? `<td style="${TD};text-align:right">${fmt(list.reduce((a, o) => a + o.cat[i], 0))}</td>` : "").join("")}<td style="${TD}"></td></tr></table></div>
+          <datalist id="vsubs">${SUBS.map(x => `<option value="${x}">`).join("")}</datalist><div class="hint">업체 행을 누르면 아래에 사용내역이 나옵니다. 구분·내용은 직접 고르거나 적으면 저장됩니다(회색 글씨는 자동 추정). 현장 조직도에 등록된 협력업체는 자동으로 하도급으로 잡힙니다.</div>
           <div class="btns"><button class="sbtn" type="button" data-act="vPrintAll">업체별 집계표 출력</button></div>` : `<div class="hint" style="margin-top:10px">${SITE ? "사용내역이 없습니다." : "현장을 선택하세요."}</div>`}
       </div>
       ${cur ? `<div class="card"><h2>${esc(cur.name)} — ${cur.n}건 · ${fmt(cur.sum)}원</h2><div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
@@ -428,17 +450,29 @@ FL.start({
       const s = siteDoc(SITE), { list } = vendorList(), tot = list.reduce((a, o) => a + o.sum, 0);
       return `<div class="fm"><h1 style="font-size:15pt">산업안전보건관리비 업체별 집계표</h1>
       <table><tr><th style="width:18%">공 사 명</th><td>${esc(s.project)}</td><th style="width:14%">기 간</th><td>${esc(VFROM || "처음")} ~ ${esc(VTO || "현재")}</td></tr></table>
-      <table style="margin-top:8pt"><tr><th style="width:6%">번호</th><th>지급처(업체)</th><th style="width:9%">건수</th><th style="width:20%">사용금액</th><th style="width:10%">비율</th></tr>
-      ${list.map((o, k) => `<tr><td class="c">${k + 1}</td><td>${esc(o.name)}</td><td class="c">${o.n}</td><td style="text-align:right">${fmt(o.sum)}</td><td class="c">${pct(o.sum, tot)}</td></tr>`).join("")}
-      <tr><th colspan="2">계</th><td class="c">${list.reduce((a, o) => a + o.n, 0)}</td><td style="text-align:right"><b>${fmt(tot)}</b></td><td></td></tr></table></div>`;
+      <table style="margin-top:8pt"><tr><th style="width:6%">번호</th><th>지급처(업체)</th><th style="width:10%">구분</th><th style="width:16%">내용</th><th style="width:7%">건수</th><th style="width:20%">사용금액</th><th style="width:10%">비율</th></tr>
+      ${list.map((o, k) => `<tr><td class="c">${k + 1}</td><td>${esc(o.name)}</td><td class="c">${esc(o.kind)}</td><td>${esc(o.sub)}</td><td class="c">${o.n}</td><td style="text-align:right">${fmt(o.sum)}</td><td class="c">${pct(o.sum, tot)}</td></tr>`).join("")}
+      <tr><th colspan="4">계</th><td class="c">${list.reduce((a, o) => a + o.n, 0)}</td><td style="text-align:right"><b>${fmt(tot)}</b></td><td></td></tr></table></div>`;
     }
     document.addEventListener("click", e => {
       const b = e.target.closest("[data-act]"); if(!b || !b.dataset.act.startsWith("v")) return;
       const a = b.dataset.act;
-      if(a === "vPick"){ VSEL = VSEL === b.dataset.v ? "" : b.dataset.v; renderVendor(); }
+      if(e.target.closest("[data-stop]")) return;
+      if(a === "vKind"){ VKIND = b.dataset.k; renderVendor(); }
+      else if(a === "vPick"){ VSEL = VSEL === b.dataset.v ? "" : b.dataset.v; renderVendor(); }
       else if(a === "vAll"){ VFROM = VTO = ""; renderVendor(); }
       else if(a === "vPrint" && VSEL) FL.showDoc(vendorDoc(VSEL), false);
       else if(a === "vPrintAll") FL.showDoc(vendorSumDoc(), false);
+    });
+    function saveVM(name, patch){
+      if(!ctx.canWrite()) return;
+      const cur = vMeta(name), o = Object.assign({ name, kind: cur.kind, sub: cur.sub }, patch);
+      siteRef(SITE).set({ site: SITE, vendorMeta: { [vKey(name)]: o } }, { merge: true }).catch(FL.onErr);
+    }
+    document.addEventListener("change", e => {
+      const t = e.target;
+      if(t.matches && t.matches("select[data-vk]")){ saveVM(t.dataset.vk, { kind: t.value }); }
+      else if(t.matches && t.matches("input[data-vs]")){ saveVM(t.dataset.vs, { sub: t.value.trim() }); }
     });
     document.addEventListener("change", e => { if(e.target.id === "vFrom" || e.target.id === "vTo"){ VFROM = $("vFrom").value; VTO = $("vTo").value; renderVendor(); } });
 
