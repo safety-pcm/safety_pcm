@@ -22,8 +22,8 @@
    ========================================================================= */
 FL.start({
   key: "sc", title: "산업안전보건관리비",
-  tabs: [["i", "사용내역 입력"], ["s", "월별 사용내역서"], ["v", "업체별 현황"], ["g", "분리발주 공정"], ["b", "기본정보·계상액"], ["p", "사용계획"]],
-  hashMap: { cost: "i", report: "s", plan: "p", vendor: "v", proc: "g" },
+  tabs: [["i", "사용내역 입력"], ["s", "월별 사용내역서"], ["v", "업체별 현황"], ["g", "분리발주 공정"], ["r", "업체 제출 대조"], ["b", "기본정보·계상액"], ["p", "사용계획"]],
+  hashMap: { cost: "i", report: "s", plan: "p", vendor: "v", proc: "g", recon: "r" },
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc, num = FL.num;
     document.head.insertAdjacentHTML("beforeend", "<style>main{max-width:1280px!important}</style>");
@@ -522,12 +522,125 @@ FL.start({
       else if(b.dataset.act === "gPrint") FL.showDoc(procDoc(b.dataset.p), false);
     });
 
+    /* ============================ 업체 제출 대조 (이중장부: 내 장부 vs 현장 업체 제출) ============================ */
+    let RP = null, RPSITE = null, RSEL = "";
+    const CATK = ["관리자 임금", "안전시설비", "보호구", "진단비", "교육비", "건강장해", "기술지도", "본사", "위험성평가"];
+    function subRP(){
+      if(RPSITE === SITE) return; RPSITE = SITE; RP = null;
+      if(!SITE) return;
+      db.collection("sc_reports").doc(FL.key(SITE)).onSnapshot(d => { if(RPSITE !== SITE) return; RP = d.exists ? d.data() : null; const a = document.activeElement; if(!(a && /INPUT|SELECT/.test(a.tagName))) renderRecon(); }, () => {});
+    }
+    function parseRep(wb){
+      const nmS = wb.SheetNames.find(n => /하도급/.test(n)); if(!nmS) throw new Error("'하도급_입력' 시트를 찾을 수 없습니다.");
+      const a = XLSXU.sheet_to_json(wb.Sheets[nmS], { header: 1, raw: true, defval: null }), hdr = a[4] || [], months = {};
+      for(let c = 4; c < hdr.length; c++){ const d = xDate(hdr[c]); if(d) months[c] = d.slice(0, 7); }
+      const vendors = {}; let sec = "하도급";
+      for(let r = 5; r < a.length; r++){
+        const A = String(a[r][0] || ""); if(/도급계약/.test(A)) sec = /^하도급/.test(A) ? "하도급" : "도급";
+        const nm = String(a[r][1] || "").trim(), lab = String(a[r][2] || "");
+        if(!nm || nm === "업체명" || !/소계\s*\(9항목/.test(lab) || r < 9) continue;
+        const cells = {}; let any = 0;
+        for(let k = 0; k < 9; k++){ const row = a[r - 9 + k] || []; Object.keys(months).forEach(c => { const v = Number(row[c]) || 0; if(v){ (cells[months[c]] = cells[months[c]] || [0, 0, 0, 0, 0, 0, 0, 0, 0])[k] += v; any += v; } }); }
+        if(!any) continue;
+        const key = FL.key(sec + "_" + nm), o = vendors[key] || (vendors[key] = { name: nm, sec, cells: {} });
+        Object.keys(cells).forEach(m => { const t = o.cells[m] = o.cells[m] || [0, 0, 0, 0, 0, 0, 0, 0, 0]; cells[m].forEach((v, k) => t[k] += v); });
+      }
+      return vendors;
+    }
+    const XLSXU = { sheet_to_json: (...a) => window.XLSX.utils.sheet_to_json(...a) };
+    const rmAuto = (sec, name) => {
+      const cl = x => nmz(x).replace(/\(.*?\)/g, ""), n = cl(name);
+      const cands = sec === "하도급" ? [...new Set(siteItems(SITE).map(vName))] : procCos().map(c => c.name);
+      return cands.find(c => cl(c) === n) || cands.find(c => cl(c).length >= 3 && n.length >= 3 && (cl(c).startsWith(n) || n.startsWith(cl(c)))) || "";
+    };
+    function reconGroups(){
+      if(!RP || !RP.vendors) return [];
+      const map = siteDoc(SITE).reportMap || {}, ex = siteDoc(SITE).reconEx || {}, g = {};
+      Object.entries(RP.vendors).forEach(([rk, v]) => {
+        const tgt = map[rk] !== undefined ? map[rk] : rmAuto(v.sec, v.name), gk = FL.key(v.sec + "_" + (tgt || "~" + v.name));
+        const o = g[gk] || (g[gk] = { gk, sec: v.sec, target: tgt, names: [], rks: [], rep: {}, mine: {}, ex: ex[gk] || [] });
+        o.names.push(v.name); o.rks.push(rk);
+        Object.entries(v.cells).forEach(([m, arr]) => { const t = o.rep[m] = o.rep[m] || Array(9).fill(0); arr.forEach((x, k) => t[k] += x); });
+      });
+      Object.values(g).forEach(o => {
+        if(!o.target) return;
+        const its = o.sec === "하도급" ? siteItems(SITE).filter(x => vName(x) === o.target) : procItems(SITE, o.target);
+        its.forEach(x => { if(x.catIdx >= 0 && x.month){ const t = o.mine[x.month] = o.mine[x.month] || Array(9).fill(0); t[x.catIdx] += num(x.amount); } });
+      });
+      Object.values(g).forEach(o => {
+        const ms = [...new Set([...Object.keys(o.rep), ...Object.keys(o.mine)])].sort(); o.diffs = []; o.tm = 0; o.tr = 0;
+        ms.forEach(m => CATS.forEach((_, k) => { if(o.ex.includes(k)) return; const a = (o.mine[m] || [])[k] || 0, b = (o.rep[m] || [])[k] || 0; o.tm += a; o.tr += b; if(a !== b) o.diffs.push({ m, k, a, b }); }));
+      });
+      return Object.values(g).sort((x, y) => (x.sec === y.sec ? 0 : x.sec === "하도급" ? -1 : 1) || Math.abs(y.tr - y.tm) - Math.abs(x.tr - x.tm));
+    }
+    function renderRecon(){
+      const host = $("v-r"); if(!host) return; subRP();
+      const groups = reconGroups(), rec = siteDoc(SITE).recon || {}, th = "border:1px solid var(--line);padding:6px 8px;white-space:nowrap", td = th;
+      const cur = groups.find(g => g.gk === RSEL), cands = g => g.sec === "하도급" ? [...new Set(siteItems(SITE).map(vName))].sort() : procCos().map(c => c.name);
+      const d = n => n === 0 ? "0" : `<b style="color:${n > 0 ? "#c00" : "#1d4ed8"}">${n > 0 ? "+" : ""}${fmt(n)}</b>`;
+      host.innerHTML = `${siteSel("siR")}
+      <div class="card"><h2>업체 제출 장부 대조 (이중장부)</h2>
+        <div class="hint">현장 하도급·분리발주 업체가 올린 월별 항목별 사용액(업체 제출 장부)을 가져와, 내 장부(입력한 사용내역)와 비교합니다. <b>기준은 내 장부</b>이며 업체 제출분은 별도 보관되어 사용내역서 금액에는 반영되지 않습니다.</div>
+        <div class="btns"><button class="sbtn pri wr" type="button" data-act="rImp">업체 제출 엑셀 가져오기 (하도급_입력 시트)</button></div>
+        ${RP ? `<div class="hint">가져온 파일: ${esc(RP.fileName || "")} · ${esc(String(RP.importedAt || "").slice(0, 16).replace("T", " "))} · ${esc(RP.importedByName || "")}</div>` : `<div class="hint">아직 가져온 파일이 없습니다.</div>`}
+        ${groups.length ? `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
+          <tr style="background:var(--surface-2)">${["구분", "업체 제출 명", "내 장부 업체(연결)", "내 장부", "업체 제출", "차이(제출−내)", "차이 건수"].map(h => `<th style="${th}">${h}</th>`).join("")}</tr>
+          ${groups.map(g => `<tr data-act="rPick" data-g="${esc(g.gk)}" style="cursor:pointer${g.gk === RSEL ? ";background:#eef5ff" : ""}"><td style="${td}">${g.sec === "하도급" ? "하도급" : "분리발주"}</td><td style="${td};white-space:normal">${esc(g.names.join(" + "))}</td>
+            <td style="${td}" data-stop><select data-rm="${esc(g.rks[0])}" style="font-size:12px;max-width:170px"><option value="">(연결 안 됨)</option>${cands(g).map(c => `<option${c === g.target ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></td>
+            <td style="${td};text-align:right">${fmt(g.tm)}</td><td style="${td};text-align:right">${fmt(g.tr)}</td><td style="${td};text-align:right">${d(g.tr - g.tm)}</td><td style="${td};text-align:center">${g.diffs.length ? `<b>${g.diffs.length}</b>` : "✓"}</td></tr>`).join("")}</table></div>
+          <div class="hint">업체 행을 누르면 월·항목별 차이가 아래에 나옵니다. "내 장부 업체"는 이름이 비슷하면 자동 연결되며, 틀리면 직접 바꿔 주세요.</div>` : ""}
+      </div>
+      ${cur ? `<div class="card"><h2>${esc(cur.names.join(" + "))} ${cur.target ? "↔ " + esc(cur.target) : "(내 장부 연결 안 됨)"}</h2>
+        <div class="hint">비교에서 제외할 항목 (예: 원청이 직접 계약한 안전시설 공사 등 업체 제출 대상이 아닌 항목)</div>
+        <div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0 10px">${CATK.map((n, k) => `<label style="font-size:12.5px;display:flex;gap:4px;align-items:center"><input type="checkbox" data-rx="${esc(cur.gk)}" data-k="${k}"${cur.ex.includes(k) ? " checked" : ""}>${k + 1}. ${n}</label>`).join("")}</div>
+        ${cur.diffs.length ? `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
+          <tr style="background:var(--surface-2)">${["월", "항목", "내 장부", "업체 제출", "차이", "판정", "사유·메모"].map(h => `<th style="${th}">${h}</th>`).join("")}</tr>
+          ${cur.diffs.map(x => { const rk = FL.key(cur.gk + "_" + x.m + "_" + x.k), r = rec[rk] || {}; return `<tr><td style="${td}">${x.m}</td><td style="${td}">${x.k + 1}. ${CATK[x.k]}</td><td style="${td};text-align:right">${fmt(x.a)}</td><td style="${td};text-align:right">${fmt(x.b)}</td><td style="${td};text-align:right">${d(x.b - x.a)}</td>
+            <td style="${td}"><select data-rd="${esc(rk)}" style="font-size:12px">${["", "내 장부가 맞음", "업체 제출이 맞음", "조정 필요"].map(o => `<option${o === (r.sel || "") ? " selected" : ""}>${o}</option>`).join("")}</select></td>
+            <td style="${td}"><input data-rn="${esc(rk)}" value="${esc(r.note || "")}" placeholder="사유" style="font-size:12px;width:200px"></td></tr>`; }).join("")}</table></div>` : `<div class="hint" style="color:#047857">비교 대상 항목은 두 장부가 모두 일치합니다.</div>`}</div>` : ""}`;
+      syncSites();
+    }
+    document.addEventListener("click", e => {
+      const b = e.target.closest("[data-act]"); if(!b) return;
+      if(b.dataset.act === "rPick"){ if(e.target.closest("[data-stop]")) return; RSEL = RSEL === b.dataset.g ? "" : b.dataset.g; renderRecon(); }
+      else if(b.dataset.act === "rImp"){
+        if(!ctx.canWrite()) return; let f = $("rpF");
+        if(!f){ f = document.createElement("input"); f.type = "file"; f.id = "rpF"; f.accept = ".xlsx,.xlsm"; f.hidden = true; document.body.appendChild(f); f.addEventListener("change", onRepFile); }
+        f.click();
+      }
+    });
+    async function onRepFile(e){
+      const f = e.target.files[0]; e.target.value = ""; if(!f) return;
+      try{
+        FL.banner("엑셀 파일을 읽는 중입니다…"); const X = await loadXlsx(); window.XLSX = X; const v = parseRep(X.read(await f.arrayBuffer(), { type: "array" })); FL.banner("");
+        const n = Object.keys(v).length; if(!n){ alert("가져올 업체 데이터를 찾지 못했습니다."); return; }
+        if(RP && !confirm("이미 가져온 업체 제출 장부가 있습니다. 새 파일로 교체할까요?\n(판정·메모와 업체 연결은 유지됩니다)")) return;
+        await db.collection("sc_reports").doc(FL.key(SITE)).set({ site: SITE, fileName: f.name, importedAt: FL.iso(), importedByName: ctx.name, vendors: v });
+        alert(`업체 ${n}곳(${Object.values(v).map(x => x.name).join(", ")})을 가져왔습니다.`);
+      }catch(err){ FL.banner(""); alert("엑셀을 읽지 못했습니다: " + (err.message || err)); }
+    }
+    document.addEventListener("change", e => {
+      const t = e.target; if(!t.matches || !ctx.canWrite()) return;
+      const ref = () => siteRef(SITE), after = () => setTimeout(() => { if(document.activeElement) document.activeElement.blur(); renderRecon(); }, 200);
+      if(t.matches("select[data-rm]")){
+        const g = reconGroups().find(x => x.rks.includes(t.dataset.rm)); const upd = {}; (g ? g.rks : [t.dataset.rm]).forEach(k => upd[k] = t.value);
+        ref().set({ site: SITE, reportMap: upd }, { merge: true }).then(after).catch(FL.onErr);
+      } else if(t.matches("input[data-rx]")){
+        const g = reconGroups().find(x => x.gk === t.dataset.rx); if(!g) return; const cur = new Set(g.ex), k = Number(t.dataset.k); t.checked ? cur.add(k) : cur.delete(k);
+        ref().set({ site: SITE, reconEx: { [g.gk]: [...cur].sort() } }, { merge: true }).then(after).catch(FL.onErr);
+      } else if(t.matches("select[data-rd]")){
+        ref().set({ site: SITE, recon: { [t.dataset.rd]: { sel: t.value, by: ctx.name, at: FL.iso() } } }, { merge: true }).catch(FL.onErr);
+      } else if(t.matches("input[data-rn]")){
+        ref().set({ site: SITE, recon: { [t.dataset.rn]: { note: t.value.trim(), by: ctx.name, at: FL.iso() } } }, { merge: true }).catch(FL.onErr);
+      }
+    });
+
     /* ============================ 시작 ============================ */
     function renderAll(){
       const a = document.activeElement;
       const typing = a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && !a.matches("select[data-site]");
       if(typing) return;
-      renderEntry(); renderReport(); renderVendor(); renderProc(); renderBase(); renderPlan();
+      renderEntry(); renderReport(); renderVendor(); renderProc(); renderRecon(); renderBase(); renderPlan();
     }
     FL.onSites(list => {
       if(!SITE || !list.includes(SITE)) SITE = list[0] || "";
