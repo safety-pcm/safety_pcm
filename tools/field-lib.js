@@ -308,6 +308,8 @@ FL.fillSite = (sel, includeAll) => {
   sel.innerHTML = (includeAll ? `<option value="">전체 현장</option>` : "") + (names.length || includeAll ? "" : `<option value="">(등록된 현장 없음 — 본사 메뉴의 현장 등록에서 먼저 등록하세요)</option>`) + names.map(n => `<option>${esc(n)}</option>`).join("");
   const pref = new URLSearchParams(location.search).get("site") || "";
   if(names.includes(prev)) sel.value = prev; else if(pref && names.includes(pref) && !sel.dataset.pref){ sel.value = pref; sel.dataset.pref = "1"; }
+  /* 툴박스 안(iframe)에서 열렸고 왼쪽 '현장 선택'이 넘겨준 현장이 있으면 화면 안의 현장 선택칸은 숨긴다(중복 방지) */
+  if(!includeAll && pref && window.top !== window && names.includes(pref)){ const w = sel.parentElement; if(w && w.children.length === 1) w.style.display = "none"; }
 };
 FL.start = async opts => {
   const go = async () => {

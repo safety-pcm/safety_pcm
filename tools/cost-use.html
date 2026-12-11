@@ -26,13 +26,13 @@ FL.start({
   hashMap: { cost: "i", report: "s", plan: "p", vendor: "v", proc: "g", recon: "r", claim: "c" },
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc, num = FL.num;
-    document.head.insertAdjacentHTML("beforeend", "<style>main{max-width:1280px!important}</style>");
+    document.head.insertAdjacentHTML("beforeend", "<style>main{max-width:1280px!important;margin-left:0!important}</style>");
     const CATS = ["안전관리자·보건관리자의 임금 등", "안전시설비 등", "보호구 등", "안전보건진단비 등", "안전보건교육비 등", "근로자 건강장해예방비 등", "건설재해예방전문지도기관 기술지도비", "본사 전담조직 근로자 임금 등", "위험성평가 등에 따른 소요비용"];
     const CATN = CATS.map((c, i) => `${i + 1}. ${c}`);
     const fmt = n => Math.round(n || 0).toLocaleString("ko-KR");
     const pct = (a, b) => b > 0 ? (a / b * 100).toFixed(1) + "%" : "-";
     const ymOf = d => String(d || "").slice(0, 7);
-    let SITE = new URLSearchParams(location.search).get("site") || "";
+    let SITE = new URLSearchParams(location.search).get("site") || ""; const EMB = window.top !== window && !!SITE;
     let sites = {}, items = [];
     const blankSite = name => ({
       site: name, company: "대라수건설(주)", project: name, address: "", ceo: "", client: "", amount: "", start: "", end: "",
@@ -59,6 +59,8 @@ FL.start({
       document.querySelectorAll("select[data-site]").forEach(sel => {
         sel.innerHTML = (FL.siteList.length ? "" : `<option value="">(등록된 현장 없음 — 본사 메뉴의 현장 등록에서 먼저 등록하세요)</option>`) + FL.siteList.map(n => `<option${n === SITE ? " selected" : ""}>${esc(n)}</option>`).join("");
         if(SITE && FL.siteList.includes(SITE)) sel.value = SITE;
+        /* 툴박스 안에서 열렸고 왼쪽 '현장 선택'이 정해 준 현장이면 이 화면의 현장 선택칸은 숨김 */
+        if(EMB && SITE && FL.siteList.includes(SITE) && sel.parentElement && sel.parentElement.children.length === 1) sel.parentElement.style.display = "none";
       });
     }
     document.addEventListener("change", e => {
@@ -865,7 +867,7 @@ FL.start({
       renderEntry(); renderReport(); renderVendor(); renderProc(); renderRecon(); renderClaim(); renderBase(); renderPlan();
     }
     FL.onSites(list => {
-      if(!SITE || !list.includes(SITE)) SITE = list[0] || "";
+      if(list.length && (!SITE || !list.includes(SITE))) SITE = list[0] || "";
       loadSI(); renderAll(); syncSites();
     });
     db.collection("sc_sites").onSnapshot(s => {
