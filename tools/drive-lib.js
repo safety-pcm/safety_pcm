@@ -61,11 +61,33 @@
     return (fcache[key] = id);
   }
   const FIELDS = "id,name,mimeType,size,webViewLink";
+  /* 저장할 폴더 id 를 만듭니다. cab 은 문자열 또는 하위 폴더 배열(위에서 아래 순서). */
+  async function dest(opts){
+    const root = await folder(ROOT), s = await folder(clean(opts.site), root); let c = s;
+    for(const n of (Array.isArray(opts.cab) ? opts.cab : (opts.cab ? [opts.cab] : []))) c = await folder(clean(n), c);
+    return c;
+  }
+  /* 이미 올린 파일의 부모 폴더 {id,name} */
+  async function parentOf(fileId){
+    const g = await (await api("/drive/v3/files/" + fileId + "?fields=parents")).json(), pid = (g.parents || [])[0]; if(!pid) return null;
+    const p = await (await api("/drive/v3/files/" + pid + "?fields=id,name")).json(); return { id: p.id, name: p.name };
+  }
+  /* 파일을 opts 가 가리키는 폴더로 옮깁니다. fromId: 지금 부모 폴더 id */
+  async function relocate(fileId, opts, fromId){
+    const c = await dest(opts); if(c === fromId) return false;
+    await api("/drive/v3/files/" + fileId + "?addParents=" + c + "&removeParents=" + fromId + "&fields=id", { method: "PATCH" }); return true;
+  }
+  /* 비어 있으면 휴지통으로 */
+  async function trashIfEmpty(id){
+    const r = await (await api("/drive/v3/files?q=" + encodeURIComponent("'" + id + "' in parents and trashed=false") + "&fields=files(id)&pageSize=1")).json();
+    if(r.files && r.files.length) return false;
+    await api("/drive/v3/files/" + id + "?fields=id", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trashed: true }) }); return true;
+  }
   /* file: File 객체. opts: { site, cab(문자열 또는 하위 폴더 배열), name } → { id, name, mime, bytes, link } */
   async function upload(file, opts){
     opts = opts || {};
     if(!tok || Date.now() >= exp - 30000) throw new Error("구글 로그인이 필요합니다. 다시 시도해 주세요.");
-    const root = await folder(ROOT), s = await folder(clean(opts.site), root); let c = s; for(const n of (Array.isArray(opts.cab) ? opts.cab : (opts.cab ? [opts.cab] : []))) c = await folder(clean(n), c);
+    const c = await dest(opts);
     const meta = { name: opts.name || file.name, parents: [c] };
     let r;
     if(file.size <= 5 * 1024 * 1024){
@@ -81,6 +103,6 @@
     return { id: d.id, name: d.name, mime: d.mimeType || file.type, bytes: +d.size || file.size, link: d.webViewLink || ("https://drive.google.com/file/d/" + d.id + "/view") };
   }
   window.FL = window.FL || {};
-  window.FL.drive = { ensureToken, upload, preload, CLIENT_ID };
+  window.FL.drive = { ensureToken, upload, preload, parentOf, relocate, trashIfEmpty, nested: true, CLIENT_ID };
   preload().catch(() => {});
 })();
