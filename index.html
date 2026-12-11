@@ -611,7 +611,19 @@ function syncFromFrame(){
     renderSide();
   }catch(e){}
 }
-$("frame").addEventListener("load", () => { $("loading").classList.add("hide"); syncFromFrame(); });
+/* 현장 선택 동기화: 도구 화면 안의 현장 선택·뒤로가기로 현장이 바뀌면 왼쪽 「현장 선택」도 같이 바꿉니다 */
+function setSiteFromFrame(v){
+  if(state.mode !== "site" || !v || v === state.site || !(state.sites || []).includes(v)) return;
+  state.site = v; saveUi(); renderSide();
+}
+function watchFrameSite(){
+  try{
+    const w = $("frame").contentWindow, d = w.document;
+    setSiteFromFrame(new URLSearchParams(w.location.search).get("site") || "");
+    d.addEventListener("change", e => { const t = e.target; if(t && t.tagName === "SELECT") setSiteFromFrame(t.value); }, true);
+  }catch(e){}
+}
+$("frame").addEventListener("load", () => { $("loading").classList.add("hide"); syncFromFrame(); watchFrameSite(); });
 
 function setMode(mode){
   if(mode === state.mode) return;
