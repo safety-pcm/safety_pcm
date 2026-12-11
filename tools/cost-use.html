@@ -612,7 +612,7 @@ FL.start({
         ${groups.length ? `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
           <tr style="background:var(--surface-2)">${["구분", "업체 제출 명", "내 장부 업체(연결)", "내 장부", "업체 제출", "차이(제출−내)", "차이 건수"].map(h => `<th style="${th}">${h}</th>`).join("")}</tr>
           ${groups.map(g => `<tr data-act="rPick" data-g="${esc(g.gk)}" style="cursor:pointer${g.gk === RSEL ? ";background:#eef5ff" : ""}"><td style="${td}">${g.sec === "하도급" ? "하도급" : "분리발주"}</td><td style="${td};white-space:normal">${esc(g.names.join(" + "))}</td>
-            <td style="${td}" data-stop><select data-rm="${esc(g.rks[0])}" style="font-size:12px;max-width:170px"><option value="">(연결 안 됨)</option>${cands(g).map(c => `<option${c === g.target ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></td>
+            <td style="${td}" data-stop><select data-rm="${esc(g.rks[0])}" style="font-size:12px;max-width:170px"><option value="">(연결 안 됨)</option>${cands(g).map(c => { const pc = g.sec === "하도급" ? null : procCos().find(x => x.name === c); return `<option value="${esc(c)}"${c === g.target ? " selected" : ""}>${esc(c)}${pc && pc.trade ? " · " + esc(pc.trade) : ""}</option>`; }).join("")}</select></td>
             <td style="${td};text-align:right">${fmt(g.tm)}</td><td style="${td};text-align:right">${fmt(g.tr)}</td><td style="${td};text-align:right">${d(g.tr - g.tm)}</td><td style="${td};text-align:center">${g.diffs.length ? `<b>${g.diffs.length}</b>` : "✓"}</td></tr>`).join("")}</table></div>
           <div class="hint">업체 행을 누르면 월·항목별 차이가 아래에 나옵니다. "내 장부 업체"는 이름이 비슷하면 자동 연결되며, 틀리면 직접 바꿔 주세요.</div>` : ""}
       </div>
