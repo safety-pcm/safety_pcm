@@ -236,9 +236,7 @@ FL.start({
       $("sBody").innerHTML = `<h3 style="margin-top:0">재해 대장 불러오기</h3><div class="hint" style="margin:0 0 8px">재해자 이름이 들어 있어서 코드에는 넣지 않았습니다. 따로 받은 시작 데이터 파일(재해서류_시작데이터.json)을 골라 처음 한 번 넣으세요. 이미 있는 건은 덮어쓰지 않고, 없는 건만 추가합니다.</div>
         <input type="file" id="sFile" accept=".json,application/json"${w && ctx.canManage() ? "" : " disabled"}><div id="sMsg" class="hint"></div>
         <h3>기존 스캔본 한꺼번에 드라이브에 올리기</h3><div class="hint" style="margin:0 0 8px">PC에 정리해 둔 <b>재해보고서_정리본</b> 폴더(연도/현장/날짜 업체 재해자/NN_파일)를 고르면, 건을 찾아 구글 드라이브의 <b>안전관리 툴박스 › 현장명 › 10-1 › 10-1-2 또는 10-1-3 › 날짜 업체 재해자</b> 폴더로 올리고 서류 종류(앞의 번호 01~07)를 자동으로 표시합니다. 이미 올린 파일은 건너뛰므로, 중간에 멈추면 다시 눌러 이어서 올릴 수 있습니다. 올리는 동안 이 창을 닫지 마세요.</div>
-        <input type="file" id="sDir" webkitdirectory multiple${w && ctx.canManage() ? "" : " disabled"}><div class="btns"><button class="primary" type="button" data-s="imp"${w && ctx.canManage() ? "" : " disabled"}>폴더 올리기 시작</button></div><pre id="impLog" style="white-space:pre-wrap;font-size:12px;max-height:260px;overflow:auto;margin:8px 0 0"></pre>
-        <h3>드라이브 경로 바로잡기</h3><div class="hint" style="margin:0 0 8px">폴더 이름이 한 덩어리(10-1,10-1-2 …)로 잘못 만들어진 파일을 <b>10-1 › 10-1-2(또는 10-1-3) › 날짜 업체 재해자</b> 구조로 옮기고, 비게 된 잘못된 폴더는 휴지통으로 보냅니다.</div>
-        <div class="btns"><button class="sbtn" type="button" data-s="fix"${w && ctx.canManage() ? "" : " disabled"}>잘못 만든 폴더 바로잡기</button></div><pre id="fixLog" style="white-space:pre-wrap;font-size:12px;max-height:200px;overflow:auto;margin:8px 0 0"></pre>
+        <input type="file" id="sDir" webkitdirectory multiple${w && ctx.canManage() ? "" : " disabled"}><label style="display:block;margin:8px 0;font-size:13px"><input type="checkbox" id="sRe"> 드라이브에서 폴더를 지우고 처음부터 다시 올리기 (이 앱에 기록된 파일 목록을 무시하고 새로 올립니다)</label><div class="btns"><button class="primary" type="button" data-s="imp"${w && ctx.canManage() ? "" : " disabled"}>폴더 올리기 시작</button></div><pre id="impLog" style="white-space:pre-wrap;font-size:12px;max-height:260px;overflow:auto;margin:8px 0 0"></pre>
         <h3>Gemini 키</h3><div class="hint" style="margin:0 0 6px">법률자문 미팅일지에 등록한 키를 자동으로 씁니다. 그 키를 읽지 못할 때만 아래에 입력하세요(이 브라우저에만 저장).</div>
         <input id="sKey" type="text" autocomplete="off" placeholder="비워 두면 저장된 키를 지웁니다" value="${esc(lsKey())}"><button class="sbtn" type="button" data-s="key" style="margin-top:6px">이 브라우저에 저장</button>
         <h3>파일 저장 위치</h3><div class="hint">구글 드라이브 › 안전관리 툴박스 › 현장명 › 10-1 › (10-1-2 재해조사 결과·재발방지 대책 보고서 / 10-1-3 산업재해조사표 사본) › 날짜 업체 재해자 (앱이 만든 파일만 접근합니다)</div>`;
@@ -249,25 +247,6 @@ FL.start({
       try{ for(const s of arr){ if(!s.date || !s.victim) continue; const id = FL.key(s.date + "_" + s.victim); if(have.has(id)) continue; await db.collection("ir_cases").doc(id).set({ ...s, files: [], createdAt: FL.iso(), createdByName: ctx.name }); add++; }
         $("sMsg").textContent = add ? `${add}건을 추가했습니다.` : "추가할 건이 없습니다(이미 모두 있습니다)."; FL.banner("");
       }catch(err){ FL.onErr(err); $("sMsg").textContent = "불러오지 못했습니다. 관리자에게 Firestore 규칙(ir_cases) 적용을 확인해 달라고 하세요."; }
-    }
-    async function fixPaths(btn){
-      if(!FL.drive.nested){ alert("화면이 예전 버전입니다. 새로고침(Ctrl+F5)한 뒤 다시 시도해 주세요."); return; }
-      const log = $("fixLog"), say = t => { log.textContent += t + "\n"; log.scrollTop = log.scrollHeight; };
-      log.textContent = ""; say("구글 로그인 창을 확인하는 중… 창이 안 보이면 작업 표시줄이나 주소창의 팝업 차단 표시를 확인해 허용해 주세요.");
-      try{ btn.disabled = true; await FL.drive.ensureToken(); log.textContent = ""; }catch(e){ btn.disabled = false; say("실패: " + (e.message || e)); alert(e.message || e); return; }
-      let moved = 0, ok = 0, fail = 0; const bad = new Set();
-      try{
-        for(const c of CASES){ for(const f of (c.files || [])){
-          if(!f.driveId) continue;
-          try{ const p = await FL.drive.parentOf(f.driveId); if(!p) continue; const seg = p.name.split(",");
-            if(seg.length < 3 || seg[0] !== CAB_ROOT){ ok++; continue; }
-            if(await FL.drive.relocate(f.driveId, { site: csite(c), cab: [seg[0], seg[1], seg.slice(2).join(",")] }, p.id)){ moved++; bad.add(p.id); }
-          }catch(e){ fail++; say("실패: " + c.date + " " + c.victim + " / " + f.name + " — " + (e.message || e)); if(/로그인/.test(e.message || "")) throw e; }
-        } }
-        let tr = 0; for(const id of bad){ try{ if(await FL.drive.trashIfEmpty(id)) tr++; }catch(e){ } }
-        say(`끝: 옮긴 파일 ${moved}개, 이미 맞는 파일 ${ok}개, 실패 ${fail}개, 휴지통으로 보낸 빈 폴더 ${tr}개`);
-      }catch(e){ say("중단: " + (e.message || e) + " — 버튼을 다시 눌러 이어서 하세요."); }
-      btn.disabled = false;
     }
     async function importDir(btn){
       if(!FL.drive.nested){ alert("화면이 예전 버전입니다. 새로고침(Ctrl+F5)한 뒤 다시 시도해 주세요."); return; }
@@ -286,9 +265,9 @@ FL.start({
         if(!byCase.has(c.id)) byCase.set(c.id, { c, folder, list: [] }); byCase.get(c.id).list.push(f);
       }
       say(`건 ${byCase.size}개에서 파일 ${[...byCase.values()].reduce((a, x) => a + x.list.length, 0)}개를 올립니다.`);
-      let done = 0, fail = 0, stop = false;
+      let done = 0, fail = 0, stop = false; const redo = !!($("sRe") && $("sRe").checked);
       for(const { c, folder, list } of byCase.values()){
-        const fs = FL.clone((CASES.find(x => x.id === c.id) || c).files || []), have = new Set(fs.map(x => x.name)); let add = 0;
+        const fs = redo ? [] : FL.clone((CASES.find(x => x.id === c.id) || c).files || []), have = new Set(fs.map(x => x.name)); let add = 0;
         for(const f of list.sort((a, b) => a.name.localeCompare(b.name))){
           if(have.has(f.name)){ continue; }
           const m = /^(\d\d)_/.exec(f.name), ks = m && KIND[m[1]] != null ? [KIND[m[1]]] : [];
@@ -308,7 +287,6 @@ FL.start({
     $("sBody").addEventListener("click", async e => {
       const b = e.target.closest("[data-s]"); if(!b) return;
       if(b.dataset.s === "imp"){ importDir(b); return; }
-      if(b.dataset.s === "fix"){ fixPaths(b); return; }
       if(b.dataset.s === "key"){ try{ const v = $("sKey").value.trim(); v ? localStorage.setItem(KEYN, v) : localStorage.removeItem(KEYN); $("sMsg").textContent = ""; alert("저장했습니다."); }catch(_){ alert("이 브라우저에는 저장할 수 없습니다."); } }
     });
 
