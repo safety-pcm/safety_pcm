@@ -31,7 +31,7 @@ FL.start({
     const KINDS = ["사망·중대재해", "휴업 3일 이상 재해", "휴업 3일 미만 재해", "물적 피해·기타"];
     const SEV_UN = "경중 미분류";
     const MILD = k => k === KINDS[2] || k === KINDS[3];
-    let CASES = [], F = { from: "", to: "", scope: "사고", site: "", onlyUn: true }, CSEL = "", CQ = "";
+    let CASES = [], F = { from: "", to: "", scope: "사고", site: "", sep: "제외", onlyUn: true }, CSEL = "", CQ = "";
 
     const csite = c => c.siteFix || SITE_MAP[c.site] || c.site || "미상";
     const yr = c => +(c.year || String(c.date || "").slice(0, 4)) || 0;
@@ -61,6 +61,7 @@ FL.start({
     const inScope = c => {
       const y = yr(c); if(F.from && y < +F.from) return false; if(F.to && y > +F.to) return false;
       if(F.site && csite(c) !== F.site) return false;
+      if(F.sep === "제외" && c.sep) return false; if(F.sep === "분리발주만" && !c.sep) return false;
       if(F.scope === "사고") return isAcc(c);
       return true;
     };
@@ -68,12 +69,13 @@ FL.start({
     const sites = () => [...new Set(CASES.map(csite))].sort((a, b) => a.localeCompare(b, "ko"));
     function fbar(){
       const ys = years(), opt = (list, v, blank) => (blank ? `<option value="">${blank}</option>` : "") + list.map(x => `<option value="${esc(x)}"${String(x) === String(v) ? " selected" : ""}>${esc(x)}</option>`).join("");
-      return `<div class="card" style="padding:12px"><div class="row4">
+      return `<div class="card" style="padding:12px"><div class="row4" style="grid-template-columns:repeat(5,1fr)">
         <div><label class="first">시작 연도</label><select data-f="from">${opt(ys, F.from, "전체")}</select></div>
         <div><label class="first">종료 연도</label><select data-f="to">${opt(ys, F.to, "전체")}</select></div>
         <div><label class="first">현장</label><select data-f="site">${opt(sites(), F.site, "전체 현장")}</select></div>
-        <div><label class="first">범위</label><select data-f="scope">${opt(["사고", "질병성 포함 전체"], F.scope)}</select></div></div>
-        <div class="hint">기본은 「사고」만 집계합니다(질병성·공단 유형미확인 제외). 대상 ${rows().length}건 / 전체 ${CASES.length}건</div></div>`;
+        <div><label class="first">범위</label><select data-f="scope">${opt(["사고", "질병성 포함 전체"], F.scope)}</select></div>
+        <div><label class="first">분리발주(타사 시공)</label><select data-f="sep">${opt(["제외", "포함", "분리발주만"], F.sep)}</select></div></div>
+        <div class="hint">기본은 「사고」만 집계합니다(질병성·공단 유형미확인 제외). 대상 ${rows().length}건 / 전체 ${CASES.length}건${CASES.filter(c => c.sep).length ? ` · 분리발주 표시 ${CASES.filter(c => c.sep).length}건` : ""}</div></div>`;
     }
     const tally = (list, fn) => { const m = new Map(); list.forEach(c => { const k = fn(c); m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]), "ko")); };
     const pct = (n, t) => t ? Math.round(n / t * 100) + "%" : "-";
@@ -119,7 +121,7 @@ FL.start({
         <div class="btns"><button class="sbtn" type="button" data-a="printAll">전체 업체 이력 출력</button></div></div>` +
         (sel ? `<div class="card"><h2>${esc(sel.k)} — ${sel.l.length}건</h2>${histTable(sel.l, true)}<div class="btns"><button class="sbtn" type="button" data-a="printOne">이 업체 이력 출력</button></div></div>` : "");
     }
-    const periodTxt = () => `${F.from || "전체"} ~ ${F.to || "전체"}${F.from || F.to ? "년" : ""} · ${F.scope === "사고" ? "사고만" : "질병성 포함"}${F.site ? " · " + F.site : ""}`;
+    const periodTxt = () => `${F.from || "전체"} ~ ${F.to || "전체"}${F.from || F.to ? "년" : ""} · ${F.scope === "사고" ? "사고만" : "질병성 포함"}${F.sep === "제외" ? " · 분리발주 제외" : F.sep === "포함" ? " · 분리발주 포함" : " · 분리발주만"}${F.site ? " · " + F.site : ""}`;
     function printHtml(title, body){ return `<h2 style="margin:0 0 6px">${esc(title)}</h2><div style="font-size:12px;margin-bottom:10px">대라수건설(주) 안전보건경영실 · 집계 기준: ${esc(periodTxt())} · 출력일 ${FL.today()}</div>${body}`; }
 
     /* ---- 내년 계획 반영 ---- */
