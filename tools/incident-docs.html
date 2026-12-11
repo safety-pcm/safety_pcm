@@ -74,9 +74,13 @@ FL.start({
     }
     const ddTxt = dd => dd == null ? "" : dd < 0 ? `기한 ${-dd}일 경과` : dd === 0 ? "오늘 마감" : `D-${dd}`;
     const ddCol = dd => dd == null ? "color:var(--ink-soft)" : dd <= 3 ? "color:#c0392b;font-weight:800" : dd <= 10 ? "color:#c97f16;font-weight:800" : "color:#1a7f37;font-weight:700";
-    const grpCell = (c, gk, td) => { const ks = kindsOf(c), have = gk.filter(k => ks.has(k)).length, rm = gk.filter(k => mark(c, k) === "×").length, mb = gk.filter(k => mark(c, k) === "△").length;
-      const col = rm ? "color:#c0392b;font-weight:800" : mb ? "color:#c97f16;font-weight:800" : have === gk.length ? "color:#1a7f37;font-weight:800" : have ? "color:#1a7f37" : "color:var(--ink-faint)";
-      return `<td style="${td};${col}" title="${esc(gk.map(k => SHORT[k] + " " + mark(c, k)).join(" · "))}">${have}/${gk.length}</td>`; };
+    const grpCell = (c, gk, td) => { const ks = kindsOf(c), na = k => (c.have || [])[k] === "na" && !ks.has(k), act = gk.filter(k => !na(k));
+      const tip = esc(gk.map(k => SHORT[k] + " " + (na(k) ? "해당없음" + ((c.docNotes || {})[k] ? "(" + c.docNotes[k] + ")" : "") : mark(c, k))).join(" · "));
+      const rq = gk.filter(k => reqOf(c).includes(k)), onlyNa = rq.length && rq.every(na) && !gk.some(k => ks.has(k));
+      if(!act.length || onlyNa) return `<td style="${td};color:var(--ink-faint);font-size:11px" title="${tip}">해당없음</td>`;
+      const have = act.filter(k => ks.has(k)).length, rm = act.filter(k => mark(c, k) === "×").length, mb = act.filter(k => mark(c, k) === "△").length;
+      const col = rm ? "color:#c0392b;font-weight:800" : mb ? "color:#c97f16;font-weight:800" : have === act.length ? "color:#1a7f37;font-weight:800" : have ? "color:#1a7f37" : "color:var(--ink-faint)";
+      return `<td style="${td};${col}" title="${tip}">${have}/${act.length}</td>`; };
     const stageCell = c => { if(!isActive(c)) return c.closed ? "종결" : ""; const x = nextStep(c); return x ? `<span style="${ddCol(x.dd)}">${esc(x.n)}${x.dd != null ? " " + ddTxt(x.dd) : ""}</span>` : `<span style="color:#1a7f37">완료</span>`; };
     const SC = () => CASES.filter(c => !SITE || csite(c) === SITE);
     const lbl = c => `${c.date} ${c.site} ${c.victim}`;
