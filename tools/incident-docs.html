@@ -29,6 +29,7 @@ const DOCS = ["산업재해조사표", "재해발생보고서", "동종사고 �
 const SHORT = ["조사표", "재해보고서", "동종대책", "공단통지", "의견서", "근로계약", "노무비"];
 const CATS = ["사고·공단", "사고·자체", "질병성", "공단(유형미확인)"];
 const REQ = { "사고·공단": [0, 1, 3, 4, 5, 6], "사고·자체": [0, 1], "질병성": [3, 4, 5, 6], "공단(유형미확인)": [3, 4, 5, 6] };
+const SITE_MAP = { "동두천": "동두천 현장", "인천 영종도": "영종도A50BL", "삼례": "완주 삼례현장", "전주 금암동": "전주 금암 현장" };
 const GEM = "https://generativelanguage.googleapis.com/v1beta", KEYN = "toolbox_gemini_key", MAXAI = 14 * 1024 * 1024;
 FL.start({
   key: "ac", title: "재해 서류 관리",
@@ -42,35 +43,46 @@ FL.start({
     const missing = c => [0, 1, 2, 3, 4, 5, 6].filter(k => mark(c, k) === "×");
     const checkN = c => [0, 1, 2, 3, 4, 5, 6].filter(k => mark(c, k) === "△").length;
     const cls = m => m === "○" ? "color:#1a7f37;font-weight:800" : m === "×" ? "color:#c0392b;font-weight:800" : m === "△" ? "color:#c97f16;font-weight:800" : "color:var(--ink-faint)";
+    const csite = c => SITE_MAP[c.site] || c.site;
+    let SITE = null;
+    const SC = () => CASES.filter(c => !SITE || csite(c) === SITE);
     const lbl = c => `${c.date} ${c.site} ${c.victim}`;
 
     $("v-l").innerHTML = `<div class="card"><h2>재해 목록</h2><div id="lSum" class="btns" style="margin-bottom:8px"></div>
-      <div class="row4"><div><label class="first">연도</label><select id="fY"></select></div><div><label class="first">현장</label><select id="fS"></select></div><div><label class="first">구분</label><select id="fC"></select></div><div><label class="first">상태</label><select id="fT"><option value="">전체</option><option value="m">서류 부족</option><option value="k">확인 필요(△)</option><option value="o">필수 서류 완비</option></select></div></div>
+      <div class="row4"><div><label class="first">연도</label><select id="fY"></select></div><div><label class="first">현장 (먼저 선택)</label><select id="fS"></select></div><div><label class="first">구분</label><select id="fC"></select></div><div><label class="first">상태</label><select id="fT"><option value="">전체</option><option value="m">서류 부족</option><option value="k">확인 필요(△)</option><option value="o">필수 서류 완비</option></select></div></div>
       <div style="overflow:auto;margin-top:10px"><table id="lTb" style="width:100%;border-collapse:collapse;font-size:12.5px"></table></div>
       <div class="hint">○ 있음 · × 없음(필수) · △ 일부·확인필요 · – 해당없음. 행을 누르면 건 상세로 이동합니다.</div></div>`;
     $("v-d").innerHTML = `<div class="card"><h2>건 상세·스캔 올리기</h2><div id="dBody" class="hint">재해 목록에서 건을 선택해 주세요.</div></div>`;
-    $("v-r").innerHTML = `<div class="card"><h2>요청 서류</h2><div id="rBody"></div></div>`;
+    $("v-r").innerHTML = `<div class="card"><h2>요청 서류</h2><label class="first">현장</label><select id="rS" style="margin-bottom:10px"></select><div id="rBody"></div></div>`;
     $("v-s").innerHTML = `<div class="card"><h2>설정</h2><div id="sBody"></div></div>`;
 
     /* ---------------- 목록 ---------------- */
     const uniq = k => [...new Set(CASES.map(c => c[k]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), "ko"));
+    function fillSites(){
+      const mgr = ctx.canManage(), reg = FL.siteList || [], regSet = new Set(reg);
+      const others = [...new Set(CASES.map(csite))].filter(n => !regSet.has(n)).sort((a, b) => a.localeCompare(b, "ko"));
+      const cnt = n => CASES.filter(c => csite(c) === n).length;
+      if(SITE === null && reg.length){ const p = new URLSearchParams(location.search).get("site") || ""; const pm = SITE_MAP[p] || p; SITE = (reg.includes(pm) || others.includes(pm)) ? pm : reg[0]; }
+      const html = (mgr ? `<option value="">전체 현장 (${CASES.length}건)</option>` : "") + reg.map(n => `<option value="${esc(n)}">${esc(n)} (${cnt(n)}건)</option>`).join("") + (others.length ? `<optgroup label="등록 외 현장(종료·미등록)">${others.map(n => `<option value="${esc(n)}">${esc(n)} (${cnt(n)}건)</option>`).join("")}</optgroup>` : "");
+      ["fS", "rS"].forEach(id => { const el = $(id); el.innerHTML = html; el.value = SITE || ""; });
+    }
     function fillFilters(){
       const set = (id, all, vals) => { const el = $(id), p = el.value; el.innerHTML = `<option value="">${all}</option>` + vals.map(v => `<option>${esc(v)}</option>`).join(""); el.value = vals.map(String).includes(p) ? p : ""; };
-      set("fY", "전체 연도", uniq("year")); set("fS", "전체 현장", uniq("site")); set("fC", "전체 구분", CATS);
+      set("fY", "전체 연도", uniq("year")); fillSites(); set("fC", "전체 구분", CATS);
     }
     function renderList(){
-      const y = $("fY").value, s = $("fS").value, g = $("fC").value, t = $("fT").value;
-      const rows = CASES.filter(c => (!y || String(c.year) === y) && (!s || c.site === s) && (!g || c.cat === g) &&
+      const y = $("fY").value, g = $("fC").value, t = $("fT").value;
+      const rows = SC().filter(c => (!y || String(c.year) === y) && (!g || c.cat === g) &&
         (!t || (t === "m" ? missing(c).filter(k => reqOf(c).includes(k)).length : t === "k" ? checkN(c) : !missing(c).filter(k => reqOf(c).includes(k)).length)));
-      const all = CASES.map(c => missing(c).filter(k => reqOf(c).includes(k)).length), miss = all.filter(n => n).length;
-      $("lSum").innerHTML = `<span class="tag">전체 ${CASES.length}건</span><span class="tag">서류 부족 ${miss}건</span><span class="tag">필수 서류 완비 ${CASES.length - miss}건</span><span class="tag">× 합계 ${all.reduce((a, b) => a + b, 0)}</span>`;
+      const all = SC().map(c => missing(c).filter(k => reqOf(c).includes(k)).length), miss = all.filter(n => n).length;
+      $("lSum").innerHTML = `<span class="tag">${SITE ? esc(SITE) : "전체 현장"} ${SC().length}건</span><span class="tag">서류 부족 ${miss}건</span><span class="tag">필수 서류 완비 ${SC().length - miss}건</span><span class="tag">× 합계 ${all.reduce((a, b) => a + b, 0)}</span>`;
       const th = "padding:6px 6px;background:var(--surface-2);text-align:center;white-space:nowrap", td = "padding:6px;border-top:1px solid var(--line);text-align:center", tl = td.replace("center", "left");
       $("lTb").innerHTML = `<tr>${["발생일", "현장", "업체·공종", "재해자", "구분", "유형"].map(h => `<th style="${th}">${h}</th>`).join("")}${SHORT.map(h => `<th style="${th}">${h}</th>`).join("")}<th style="${th}">부족</th></tr>` +
-        (rows.length ? rows.map(c => `<tr data-id="${esc(c.id)}" style="cursor:pointer"><td style="${td}">${esc(c.date)}</td><td style="${tl}">${esc(c.site)}</td><td style="${tl}">${esc(c.co)}</td><td style="${tl}">${esc(c.victim)}</td><td style="${td}">${esc(c.cat)}</td><td style="${tl}">${esc((c.type || "").slice(0, 14))}</td>${[0, 1, 2, 3, 4, 5, 6].map(k => { const m = mark(c, k); return `<td style="${td};${cls(m)}">${m}</td>`; }).join("")}<td style="${td};color:#c0392b;font-weight:700">${missing(c).filter(k => reqOf(c).includes(k)).length || ""}</td></tr>`).join("") : `<tr><td colspan="14" style="${td}">${CASES.length ? "조건에 맞는 건이 없습니다." : "아직 건이 없습니다. 설정 탭에서 '재해 대장 53건 불러오기'를 눌러 주세요."}</td></tr>`);
+        (rows.length ? rows.map(c => `<tr data-id="${esc(c.id)}" style="cursor:pointer"><td style="${td}">${esc(c.date)}</td><td style="${tl}">${esc(c.site)}</td><td style="${tl}">${esc(c.co)}</td><td style="${tl}">${esc(c.victim)}</td><td style="${td}">${esc(c.cat)}</td><td style="${tl}">${esc((c.type || "").slice(0, 14))}</td>${[0, 1, 2, 3, 4, 5, 6].map(k => { const m = mark(c, k); return `<td style="${td};${cls(m)}">${m}</td>`; }).join("")}<td style="${td};color:#c0392b;font-weight:700">${missing(c).filter(k => reqOf(c).includes(k)).length || ""}</td></tr>`).join("") : `<tr><td colspan="14" style="${td}">${SC().length ? "조건에 맞는 건이 없습니다." : "아직 건이 없습니다. 설정 탭에서 '재해 대장 53건 불러오기'를 눌러 주세요."}</td></tr>`);
     }
-    ["fY", "fS", "fC", "fT"].forEach(id => $(id).onchange = renderList);
-    const prefSite = new URLSearchParams(location.search).get("site") || "";
-    $("lTb").addEventListener("click", e => { const tr = e.target.closest("tr[data-id]"); if(tr){ SEL = tr.dataset.id; PEND = []; renderDetail(); FL.show("d"); } });
+    ["fY", "fC", "fT"].forEach(id => $(id).onchange = renderList);
+    ["fS", "rS"].forEach(id => $(id).onchange = e => { SITE = e.target.value; ["fS", "rS"].forEach(i => $(i).value = SITE); renderList(); renderReq(); });
+        $("lTb").addEventListener("click", e => { const tr = e.target.closest("tr[data-id]"); if(tr){ SEL = tr.dataset.id; PEND = []; renderDetail(); FL.show("d"); } });
 
     /* ---------------- 건 상세 ---------------- */
     const cur = () => CASES.find(c => c.id === SEL);
@@ -173,7 +185,7 @@ FL.start({
       try{ btn.disabled = true; btn.textContent = "구글 로그인 확인 중…"; if(!auto) await FL.drive.ensureToken(); else await FL.drive.ensureToken().catch(() => { throw new Error("구글 로그인이 필요합니다. [확인하고 저장]을 다시 눌러 주세요."); }); }catch(e){ btn.disabled = false; btn.textContent = "확인하고 저장"; alert(e.message || e); return; }
       const folder = FL.key(`${c.date} ${c.co} ${c.victim}`).replace(/_+/g, " ").trim(), fs = FL.clone(c.files || []), fail = [];
       for(const p of PEND){
-        try{ btn.textContent = "올리는 중… " + p.file.name.slice(0, 20); const d = await FL.drive.upload(p.file, { site: "재해서류", cab: String(c.year) + " " + c.site + " " + folder });
+        try{ btn.textContent = "올리는 중… " + p.file.name.slice(0, 20); const d = await FL.drive.upload(p.file, { site: csite(c), cab: "재해서류 " + folder });
           fs.push({ name: d.name, mime: d.mime, driveId: d.id, link: d.link, kinds: p.kinds, at: FL.iso() }); }
         catch(e){ fail.push(p.file.name + " — " + (e.message || e)); }
       }
@@ -183,7 +195,7 @@ FL.start({
 
     /* ---------------- 요청 서류 ---------------- */
     function renderReq(){
-      const list = CASES.map(c => ({ c, m: missing(c).filter(k => reqOf(c).includes(k)), ck: [0, 1, 2, 3, 4, 5, 6].filter(k => mark(c, k) === "△") })).filter(x => x.m.length || x.ck.length);
+      const list = SC().map(c => ({ c, m: missing(c).filter(k => reqOf(c).includes(k)), ck: [0, 1, 2, 3, 4, 5, 6].filter(k => mark(c, k) === "△") })).filter(x => x.m.length || x.ck.length);
       const tot = SHORT.map((n, k) => list.filter(x => x.m.includes(k)).length);
       const th = "padding:6px;background:var(--surface-2);text-align:left", td = "padding:6px;border-top:1px solid var(--line);vertical-align:top";
       $("rBody").innerHTML = `<div class="btns" style="margin-bottom:8px">${SHORT.map((n, k) => tot[k] ? `<span class="tag">${n} ${tot[k]}건</span>` : "").join("")}<button class="sbtn" type="button" data-r="csv">엑셀(CSV)로 내려받기</button></div>
@@ -193,7 +205,7 @@ FL.start({
     $("rBody").addEventListener("click", e => {
       const b = e.target.closest("[data-r]"), tr = e.target.closest("tr[data-id]");
       if(b){ const rows = [["발생일", "현장", "업체·공종", "재해자", "구분", "요청할 서류", "확인할 서류"]];
-        CASES.forEach(c => { const m = missing(c).filter(k => reqOf(c).includes(k)), ck = [0, 1, 2, 3, 4, 5, 6].filter(k => mark(c, k) === "△"); if(m.length || ck.length) rows.push([c.date, c.site, c.co, c.victim, c.cat, m.map(k => SHORT[k]).join(", "), ck.map(k => SHORT[k]).join(", ")]); });
+        SC().forEach(c => { const m = missing(c).filter(k => reqOf(c).includes(k)), ck = [0, 1, 2, 3, 4, 5, 6].filter(k => mark(c, k) === "△"); if(m.length || ck.length) rows.push([c.date, c.site, c.co, c.victim, c.cat, m.map(k => SHORT[k]).join(", "), ck.map(k => SHORT[k]).join(", ")]); });
         const csv = "﻿" + rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(",")).join("\r\n"), a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = "재해서류_요청목록_" + FL.today() + ".csv"; a.click(); }
       else if(tr){ SEL = tr.dataset.id; PEND = []; renderDetail(); FL.show("d"); }
@@ -206,7 +218,7 @@ FL.start({
         <input type="file" id="sFile" accept=".json,application/json"${w && ctx.canManage() ? "" : " disabled"}><div id="sMsg" class="hint"></div>
         <h3>Gemini 키</h3><div class="hint" style="margin:0 0 6px">법률자문 미팅일지에 등록한 키를 자동으로 씁니다. 그 키를 읽지 못할 때만 아래에 입력하세요(이 브라우저에만 저장).</div>
         <input id="sKey" type="text" autocomplete="off" placeholder="비워 두면 저장된 키를 지웁니다" value="${esc(lsKey())}"><button class="sbtn" type="button" data-s="key" style="margin-top:6px">이 브라우저에 저장</button>
-        <h3>파일 저장 위치</h3><div class="hint">구글 드라이브 › 안전관리 툴박스 › 재해서류 › 연도 현장 날짜 업체 재해자 (앱이 만든 파일만 접근합니다)</div>`;
+        <h3>파일 저장 위치</h3><div class="hint">구글 드라이브 › 안전관리 툴박스 › 현장명 › 재해서류 날짜 업체 재해자 (앱이 만든 파일만 접근합니다)</div>`;
     }
     async function seedFrom(file){
       let arr; try{ arr = JSON.parse(await file.text()); if(!Array.isArray(arr)) throw 0; }catch(_){ $("sMsg").textContent = "시작 데이터 파일을 읽지 못했습니다."; return; }
@@ -221,8 +233,9 @@ FL.start({
       if(b.dataset.s === "key"){ try{ const v = $("sKey").value.trim(); v ? localStorage.setItem(KEYN, v) : localStorage.removeItem(KEYN); $("sMsg").textContent = ""; alert("저장했습니다."); }catch(_){ alert("이 브라우저에는 저장할 수 없습니다."); } }
     });
 
-    function renderAll(){ fillFilters(); if(prefSite && !$("fS").dataset.p && uniq("site").includes(prefSite)){ $("fS").value = prefSite; $("fS").dataset.p = "1"; } renderList(); renderReq(); if(cur() && !PEND.length) renderDetail(); }
+    function renderAll(){ fillFilters(); renderList(); renderReq(); if(cur() && !PEND.length) renderDetail(); }
     renderSet();
+    FL.onSites(() => { if(CASES.length){ fillSites(); renderList(); renderReq(); } });
     db.collection("ir_cases").orderBy("date", "desc").limit(500).onSnapshot(s => { CASES = s.docs.map(d => ({ ...d.data(), id: d.id })); FL.banner(""); renderAll(); }, FL.onErr);
   }
 });
