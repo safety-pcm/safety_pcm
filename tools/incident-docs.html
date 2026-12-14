@@ -41,8 +41,8 @@ const GDIR = ["1 발생·보고", "2 조사표", "3 공단 대응", "4 근거자
 const gIdx = kinds => { for(let g = 0; g < GRP.length; g++) if((kinds || []).some(k => GRP[g][1].includes(k))) return g; return -1; };
 const dirOf = kinds => { const g = gIdx(kinds); return g < 0 ? GDIR_NONE : GDIR[g]; };
 const STEPS = [["재해발생보고", 1], ["조사표 제출", 0], ["공단 통지 접수", 3], ["의견서 회신", 4], ["재발방지", 2]];
-const CATS = ["사고·공단", "사고·자체", "질병성", "공단(유형미확인)"];
-const REQ = { "사고·공단": [0], "사고·자체": [0], "질병성": [], "공단(유형미확인)": [] };
+const CATS = ["사고·공단", "사고·자체", "사고·사후인지", "질병성", "공단(유형미확인)"];
+const REQ = { "사고·공단": [0], "사고·자체": [0], "사고·사후인지": [0], "질병성": [], "공단(유형미확인)": [] };
 const SITE_MAP = { "동두천": "동두천 현장", "인천 영종도": "영종도A50BL", "삼례": "완주 삼례현장", "전주 금암동": "전주 금암 현장" };
 const CAB_ROOT = "현장 10-1 사건·부적합·시정조치", SUB2 = "10-1-2. 재해조사 결과·재발방지 대책 보고서, 산업재해조사표 사본";
 /* 드라이브 경로: 안전관리 툴박스 / 현장 / 현장 10-1 사건·부적합·시정조치 / 10-1-2. … / 날짜 업체 재해자 / 파일 */
@@ -62,7 +62,7 @@ FL.start({
     const isAcc = c => String(c.cat || "").startsWith("사고");
     const noteOf = (c, k) => String((c.docNotes || {})[k] || "").trim();
     const hasDoc = (c, k) => kindsOf(c).has(k) || (c.have || [])[k] === "maybe";
-    const needReason = (c, k) => isAcc(c) && FLOWOPT.includes(k) && !hasDoc(c, k) && !noteOf(c, k);
+    const needReason = (c, k) => isAcc(c) && !(c.cat === "사고·사후인지" && k === 1) && FLOWOPT.includes(k) && !hasDoc(c, k) && !noteOf(c, k);
     const missing = c => ALLK.filter(k => mark(c, k) === "×");
     const lackKinds = c => [...missing(c).filter(k => reqOf(c).includes(k)), ...FLOWOPT.filter(k => needReason(c, k))];
     const checkN = c => ALLK.filter(k => mark(c, k) === "△").length;
@@ -96,6 +96,7 @@ FL.start({
       if(ks.has(k)) return t("○", "color:#1a7f37;font-weight:800");
       if((c.have || [])[k] === "maybe") return t("△", "color:#c97f16;font-weight:800", "확인 필요");
       if(!isAcc(c) && k !== 0) return t("–", "color:var(--ink-faint)");
+      if(c.cat === "사고·사후인지" && k === 1) return t("원청 미보고", "color:var(--ink-soft);font-size:11px", "하청이 원청에 보고 없이 병원 치료 후 공단 통보로 알게 된 건");
       if(na) return t(k === 0 ? "해당없음" : "사유", "color:var(--ink-faint);font-size:11px", why || "해당없음·작성불가");
       if(why) return t("사유", "color:var(--ink-soft);font-size:11px", why);
       if(reqOf(c).includes(k)) return t("×", "color:#c0392b;font-weight:800", "필수 서류 없음");

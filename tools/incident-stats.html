@@ -169,7 +169,7 @@ FL.start({
       const { Y, fld, late, L } = d, th = a => "<tr>" + a.map(x => `<th>${esc(x)}</th>`).join("") + "</tr>", td = a => "<tr>" + a.map((x, i) => `<td${i ? ' style="text-align:center"' : ""}>${esc(x)}</td>`).join("") + "</tr>";
       const sum = l => Y.map(y => cntY(l, y)), tot = a => a.reduce((x, y) => x + y, 0);
       const f = sum(fld), q = sum(late.filter(isDis)), z = sum(late.filter(c => !isDis(c))), all = Y.map((_, i) => f[i] + q[i] + z[i]);
-      const t1 = `<table class="tb">${th(["구분", ...Y.map(y => y + "년"), "3년 합계"])}${[["현장재해(사고)", f], ["사후신청 재해 — 질병성", q], ["사후신청 재해 — 종료·미등록 현장 사고", z], ["합계", all]].map(([n, a]) => td([n, ...a, tot(a)])).join("")}</table>`;
+      const t1 = `<table class="tb">${th(["구분", ...Y.map(y => y + "년"), "3년 합계"])}${[["현장재해(사고)", f], ["　└ 이 중 사후인지(원청 미보고, 공단 통보로 인지)", sum(fld.filter(c => c.cat === "사고·사후인지")), true], ["사후신청 재해 — 질병성", q], ["사후신청 재해 — 종료·미등록 현장 사고", z], ["합계", all]].map(([n, a, sub]) => td([n, ...a, tot(a)]).replace("<tr>", sub ? '<tr style="color:var(--ink-soft)">' : "<tr>")).join("")}</table>`;
       const sv = { "중대": "중대재해", "중등": "휴업 3일 이상", "경미": "경미(3일 미만·물적)", "확인불가": "확인불가", "미분류": "경중 미분류" };
       const t2 = `<table class="tb">${th(["경중(현장재해)", ...Y.map(y => y + "년"), "3년 합계"])}${Object.entries(sv).map(([g, n]) => { const a = Y.map(y => fld.filter(c => yr(c) === y && sevGroup(c) === g).length); return td([n, ...a, tot(a)]); }).join("")}</table>`;
       const tys = [...new Set(fld.map(typeOf))].sort((a, b) => TYPES.indexOf(a) - TYPES.indexOf(b));
@@ -179,8 +179,10 @@ FL.start({
       const so = l => l.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
       const w = ctx.canWrite(), unCnt = L.filter(c => sevGroup(c) === "미분류").length;
       const sevTd = c => { if(!edit || !w || sevGroup(c) !== "미분류") return `<td style="text-align:center">${esc(sevOf(c))}</td>`; return `<td style="text-align:center"><select data-id="${esc(c.id)}" data-f2="kind"><option value="">(선택)</option>${KINDS.map(o => `<option>${esc(o)}</option>`).join("")}</select></td>`; };
+      const CATS3 = ["사고·공단", "사고·자체", "사고·사후인지"];
+      const catTd = c => !edit || !w || !CATS3.includes(c.cat) ? `<td style="text-align:center">${esc(c.cat || "")}</td>` : `<td style="text-align:center"><select data-id="${esc(c.id)}" data-f2="cat">${CATS3.map(o => `<option${o === c.cat ? " selected" : ""}>${o}</option>`).join("")}</select></td>`;
       const rows5 = so(L).filter(c => !(edit && EU) || sevGroup(c) === "미분류");
-      const t5 = `<table class="tb">${th(["연번", "발생일", "현장", "업체", ...(edit ? ["재해자(화면 전용)"] : []), "구분", "사후신청 사유", "유형", "경중"])}${rows5.map((c, i) => `<tr${edit && sevGroup(c) === "미분류" ? ' style="background:#fff4e0"' : ""}>${[i + 1, c.date || "", csite(c), nco(c), ...(edit ? [(c.victim || "") + (c.victimOrig ? " (" + c.victimOrig + ")" : "")] : []), c.cat || "", lateKind(c), typeOf(c)].map((x, j) => `<td${j ? ' style="text-align:center"' : ""}>${esc(x)}</td>`).join("")}${sevTd(c)}</tr>`).join("")}</table>`;
+      const t5 = `<table class="tb">${th(["연번", "발생일", "현장", "업체", ...(edit ? ["재해자(화면 전용)"] : []), "구분", "사후신청 사유", "유형", "경중"])}${rows5.map((c, i) => `<tr${edit && sevGroup(c) === "미분류" ? ' style="background:#fff4e0"' : ""}>${[i + 1, c.date || "", csite(c), nco(c), ...(edit ? [(c.victim || "") + (c.victimOrig ? " (" + c.victimOrig + ")" : "")] : [])].map((x, j) => `<td${j ? ' style="text-align:center"' : ""}>${esc(x)}</td>`).join("")}${catTd(c)}${[lateKind(c), typeOf(c)].map(x => `<td style="text-align:center">${esc(x)}</td>`).join("")}${sevTd(c)}</tr>`).join("")}</table>`;
       return { t1, t2, t3, t4, t5, unCnt };
     }
     function renderE(){
@@ -218,7 +220,7 @@ FL.start({
       if(t.id === "fUn"){ F.onlyUn = t.checked; renderF(); return; }
       if(t.dataset.f2 && t.dataset.id){
         const k = t.dataset.f2; let v = t.value;
-        const patch = k === "lost" ? { lost: v === "" ? firebase.firestore.FieldValue.delete() : +v, sevAuto: firebase.firestore.FieldValue.delete() } : k === "kind" ? { kind: v || firebase.firestore.FieldValue.delete(), sevAuto: firebase.firestore.FieldValue.delete() } : { typeStd: v };
+        const patch = k === "cat" ? { cat: v } : k === "lost" ? { lost: v === "" ? firebase.firestore.FieldValue.delete() : +v, sevAuto: firebase.firestore.FieldValue.delete() } : k === "kind" ? { kind: v || firebase.firestore.FieldValue.delete(), sevAuto: firebase.firestore.FieldValue.delete() } : { typeStd: v };
         try{ await db.collection("ir_cases").doc(t.dataset.id).set({ ...patch, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); FL.banner(""); }catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
       }
     });
