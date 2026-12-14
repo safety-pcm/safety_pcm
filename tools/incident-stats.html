@@ -180,7 +180,7 @@ FL.start({
       const w = ctx.canWrite(), unCnt = L.filter(c => sevGroup(c) === "미분류").length;
       const sevTd = c => { if(!edit || !w || sevGroup(c) !== "미분류") return `<td style="text-align:center">${esc(sevOf(c))}</td>`; return `<td style="text-align:center"><select data-id="${esc(c.id)}" data-f2="kind"><option value="">(선택)</option>${KINDS.map(o => `<option>${esc(o)}</option>`).join("")}</select></td>`; };
       const rows5 = so(L).filter(c => !(edit && EU) || sevGroup(c) === "미분류");
-      const t5 = `<table class="tb">${th(["연번", "발생일", "현장", "업체", "구분", "사후신청 사유", "유형", "경중"])}${rows5.map((c, i) => `<tr${edit && sevGroup(c) === "미분류" ? ' style="background:#fff4e0"' : ""}>${[i + 1, c.date || "", csite(c), nco(c), c.cat || "", lateKind(c), typeOf(c)].map((x, j) => `<td${j ? ' style="text-align:center"' : ""}>${esc(x)}</td>`).join("")}${sevTd(c)}</tr>`).join("")}</table>`;
+      const t5 = `<table class="tb">${th(["연번", "발생일", "현장", "업체", ...(edit ? ["재해자(화면 전용)"] : []), "구분", "사후신청 사유", "유형", "경중"])}${rows5.map((c, i) => `<tr${edit && sevGroup(c) === "미분류" ? ' style="background:#fff4e0"' : ""}>${[i + 1, c.date || "", csite(c), nco(c), ...(edit ? [(c.victim || "") + (c.victimOrig ? " (" + c.victimOrig + ")" : "")] : []), c.cat || "", lateKind(c), typeOf(c)].map((x, j) => `<td${j ? ' style="text-align:center"' : ""}>${esc(x)}</td>`).join("")}${sevTd(c)}</tr>`).join("")}</table>`;
       return { t1, t2, t3, t4, t5, unCnt };
     }
     function renderE(){
@@ -188,7 +188,7 @@ FL.start({
       $("v-e").innerHTML = `<div class="card"><h2>산업재해 3개년 통계표 <span style="font-weight:400;font-size:12px;color:var(--ink-soft)">(계획안 붙임·근거용)</span></h2>
         <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap"><div><label class="first">기준 연도(최근 3년)</label><select data-e="y">${(ys.length ? ys : [d.top]).map(y => `<option value="${y}"${y === d.top ? " selected" : ""}>${y - 2}~${y}년</option>`).join("")}</select></div>
         <div class="btns" style="margin:0"><button class="sbtn" type="button" data-a="printEv">붙임용 출력(표 전체)</button> <button class="sbtn" type="button" data-a="csvEv">건별 근거 목록 CSV</button></div></div>
-        <div class="hint">분리발주(타사 시공)는 제외했습니다. 현장재해 = 사고 중 등록 현장에서 발생한 건, 사후신청 재해 = 질병성 + 현장 종료·미등록 후 접수된 사고입니다. 재해자 이름은 나오지 않습니다.${reg().length ? "" : " (현장 등록 목록을 불러오지 못해 모든 사고를 현장재해로 봤습니다.)"}</div></div>
+        <div class="hint">분리발주(타사 시공)는 제외했습니다. 현장재해 = 사고 중 등록 현장에서 발생한 건, 사후신청 재해 = 질병성 + 현장 종료·미등록 후 접수된 사고입니다. 재해자 이름은 5번 목록의 화면에서만 보이고 출력·CSV에는 나오지 않습니다.${reg().length ? "" : " (현장 등록 목록을 불러오지 못해 모든 사고를 현장재해로 봤습니다.)"}</div></div>
         <div class="card"><h2>1. 연도별 재해 현황</h2>${T.t1}</div><div class="card"><h2>2. 경중별</h2>${T.t2}<div class="hint">경중 미분류가 많으면 「분류 확인·보정」 탭에서 입력하세요.</div></div>
         <div class="card"><h2>3. 재해 유형별</h2>${T.t3}</div><div class="card"><h2>4. 현장별</h2>${T.t4}</div><div class="card"><h2>5. 건별 근거 목록 (${d.L.length}건)</h2>${T.unCnt ? `<div class="hint" style="color:#b26a00;font-weight:600;margin:0 0 8px">⚠ 경중 미분류 ${T.unCnt}건(노란 줄) — 아래 경중 칸에서 바로 선택하면 저장되고 위 표에도 반영됩니다. <label style="font-weight:400"><input type="checkbox" id="eUn"${EU ? " checked" : ""}> 미분류만 보기</label></div>` : `<div class="hint">경중 미분류 건이 없습니다.</div>`}<div style="overflow-x:auto">${T.t5}</div></div>`;
     }
