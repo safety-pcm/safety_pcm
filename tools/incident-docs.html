@@ -22,25 +22,28 @@
      (묶음 PDF 안에 여러 서류가 있으면 모두 체크. 올리기 전에 결과를 확인·수정할 수 있습니다.)
    - 파일 본문은 구글 드라이브(안전관리 툴박스 / 재해서류 / 건별 폴더)에 저장하고, Firestore 에는 이름·링크·서류 종류만 저장합니다.
    - Gemini 키: 법률자문 미팅일지에 등록한 키(lg_config/main.geminiKey)를 그대로 씁니다. 못 읽으면 설정 탭에서 이 브라우저에 입력.
-   - 필수 서류 기준: 사고·공단 = 조사표·재해보고서·공단통지·의견서·근로계약·노무비 / 사고·자체 = 조사표·재해보고서 /
+   - 필수 서류: 사고 = 산업재해조사표만 필수(재해발생보고서·목격자진술서·재발방지대책은 선택 — 없으면 사유 기재) /
                     질병성·공단(유형미확인) = 공단통지·의견서·근로계약·노무비.  동종사고 대책보고서는 필수 아님(있으면 ○).
    ========================================================================= */
-const DOCS = ["산업재해조사표", "재해발생보고서", "동종사고 대책보고서", "공단통지(요양급여 신청 통지 등)", "보험가입자 의견서", "근로계약서", "노무비·임금자료"];
-const SHORT = ["조사표", "재해보고서", "동종대책", "공단통지", "의견서", "근로계약", "노무비", "사진·확인서", "교육·TBM", "작업계획·평가", "이행확인", "접수증", "결정통지"];
-DOCS.push("사고 사진·현장확인서(진술서)", "안전교육·TBM일지", "작업계획서·위험성평가서", "재발방지대책 이행확인", "산업재해조사표 제출 접수증", "공단 결정통지서");
+const DOCS = ["산업재해조사표", "재해발생보고서", "재발방지 대책 보고서", "공단통지(요양급여 신청 통지 등)", "보험가입자 의견서", "근로계약서", "노무비·임금자료"];
+const SHORT = ["조사표", "재해보고서", "재발방지대책", "공단통지", "의견서", "근로계약", "노무비", "사진·확인서", "교육·TBM", "작업계획·평가", "이행확인", "접수증", "결정통지"];
+DOCS.push("사고 사진·현장확인서", "안전교육·TBM일지", "작업계획서·위험성평가서", "재발방지대책 이행확인", "산업재해조사표 제출 접수증", "공단 결정통지서", "목격자 진술서");
+SHORT.push("목격자진술");
 const ALLK = DOCS.map((_, i) => i), CORE = [0, 1, 2, 3, 4, 5, 6];
 /* 서류 묶음: 사고 직후 ~ 조사표 전에 한꺼번에 모으고, 공단 통지가 오면 의견서만 쓰면 되도록 '미리 확보' 표시(★) */
-const GRP = [["① 발생·보고", [1, 7]], ["② 조사표", [0, 11]], ["③ 공단 대응", [3, 4, 12]], ["④ 근거자료", [5, 6, 8, 9]], ["⑤ 재발방지", [2, 10]]];
+const GRP = [["① 발생·보고", [1, 7, 13]], ["② 조사표", [0, 11]], ["③ 공단 대응", [3, 4, 12]], ["④ 근거자료", [5, 6, 8, 9]], ["⑤ 재발방지", [2, 10]]];
 const NATS = ["내국인", "중국", "중국(한국계)", "베트남", "태국", "캄보디아", "우즈베키스탄", "네팔", "필리핀", "몽골", "인도네시아", "미얀마", "카자흐스탄", "러시아", "스리랑카", "방글라데시", "기타 외국인"], ROUTES = ["현장 사고 보고", "병원 직접 요양 → 공단 통지로 인지"];
 const KINDS = ["사망·중대재해", "휴업 3일 이상 재해", "휴업 3일 미만 재해", "물적 피해·기타"], STAT = ["조사중", "대책 이행중", "종결"];
-const PRE = [5, 6, 8, 9];   /* 의견서 대비 사전 확보 서류 */
+const PRE = [5, 6, 8, 9];
+/* 서류 순서(재해 발생 직후): 재해발생보고서 → 산업재해조사표(필수) → 목격자 진술서 → 재발방지 대책 보고서. 조사표 외에는 선택이며, 작성하지 않았으면 사유를 적습니다. 공단 접수 후에는 공단 요청서류. */
+const FLOW = [1, 0, 13, 2], FLOWOPT = [1, 13, 2], GOV = [11, 3, 4, 12, 5, 6], EVID = [7, 8, 9, 10];   /* 의견서 대비 사전 확보 서류 */
 const GDIR_ORIG = "원본";
 const GDIR = ["1 발생·보고", "2 조사표", "3 공단 대응", "4 근거자료", "5 재발방지"], GDIR_NONE = "미분류";
 const gIdx = kinds => { for(let g = 0; g < GRP.length; g++) if((kinds || []).some(k => GRP[g][1].includes(k))) return g; return -1; };
 const dirOf = kinds => { const g = gIdx(kinds); return g < 0 ? GDIR_NONE : GDIR[g]; };
 const STEPS = [["재해발생보고", 1], ["조사표 제출", 0], ["공단 통지 접수", 3], ["의견서 회신", 4], ["재발방지", 2]];
 const CATS = ["사고·공단", "사고·자체", "질병성", "공단(유형미확인)"];
-const REQ = { "사고·공단": [0, 1, 3, 4, 5, 6], "사고·자체": [0, 1], "질병성": [3, 4, 5, 6], "공단(유형미확인)": [3, 4, 5, 6] };
+const REQ = { "사고·공단": [0], "사고·자체": [0], "질병성": [], "공단(유형미확인)": [] };
 const SITE_MAP = { "동두천": "동두천 현장", "인천 영종도": "영종도A50BL", "삼례": "완주 삼례현장", "전주 금암동": "전주 금암 현장" };
 const CAB_ROOT = "현장 10-1 사건·부적합·시정조치", SUB2 = "10-1-2. 재해조사 결과·재발방지 대책 보고서, 산업재해조사표 사본";
 /* 드라이브 경로: 안전관리 툴박스 / 현장 / 현장 10-1 사건·부적합·시정조치 / 10-1-2. … / 날짜 업체 재해자 / 파일 */
@@ -56,7 +59,12 @@ FL.start({
     const reqOf = c => { const r = REQ[c.cat] || REQ["사고·공단"]; return (c.kind === KINDS[2] || c.kind === KINDS[3]) && !(+c.lost >= 3) ? r.filter(k => k !== 0) : r; };
     const kindsOf = c => { const s = new Set(); (c.files || []).forEach(f => (f.kinds || []).forEach(k => s.add(k))); (c.have || []).forEach((h, i) => { if(h === "yes") s.add(i); }); return s; };
     const mark = (c, k) => { const ks = kindsOf(c); if(ks.has(k)) return "○"; if((c.have || [])[k] === "maybe") return "△"; if((c.have || [])[k] === "na") return "–"; return reqOf(c).includes(k) ? "×" : "–"; };
+    const isAcc = c => String(c.cat || "").startsWith("사고");
+    const noteOf = (c, k) => String((c.docNotes || {})[k] || "").trim();
+    const hasDoc = (c, k) => kindsOf(c).has(k) || (c.have || [])[k] === "maybe";
+    const needReason = (c, k) => isAcc(c) && FLOWOPT.includes(k) && !hasDoc(c, k) && !noteOf(c, k);
     const missing = c => ALLK.filter(k => mark(c, k) === "×");
+    const lackKinds = c => [...missing(c).filter(k => reqOf(c).includes(k)), ...FLOWOPT.filter(k => needReason(c, k))];
     const checkN = c => ALLK.filter(k => mark(c, k) === "△").length;
     const cls = m => m === "○" ? "color:#1a7f37;font-weight:800" : m === "×" ? "color:#c0392b;font-weight:800" : m === "△" ? "color:#c97f16;font-weight:800" : "color:var(--ink-faint)";
     const csite = c => c.siteFix || SITE_MAP[c.site] || c.site;
@@ -66,7 +74,8 @@ FL.start({
     const DT = x => new Date(x + "T00:00:00"), daysTo = x => Math.round((DT(x) - DT(FL.today())) / 864e5);
     const addMonth = x => { const d = DT(x); d.setMonth(d.getMonth() + 1); return fmt(d); };
     const stepDone = (c, k) => kindsOf(c).has(k) || (k === 0 && !!c.filedDate) || (k === 3 && !!c.notifDate) || (k === 2 && kindsOf(c).has(10));
-    const stepApplies = (c, k) => k === 2 ? false : (c.have || [])[k] === "na" ? stepDone(c, k) : (reqOf(c).includes(k) || stepDone(c, k));
+    const stepApplies = (c, k) => { if(k === 2) return false; if(stepDone(c, k)) return true; if((c.have || [])[k] === "na") return false; if(FLOWOPT.includes(k) && noteOf(c, k)) return false;
+      if(k === 1) return isAcc(c); if(k === 3) return reqOf(c).includes(3) || !!c.filedDate; if(k === 4) return reqOf(c).includes(4) || !!c.notifDate; return reqOf(c).includes(k); };
     const dueOf = (c, k) => k === 0 ? (c.dueFile || addMonth(c.date)) : k === 4 ? (c.opinionDue || "") : "";
     const isActive = c => !c.closed && (c.open || daysTo(c.date) >= -150);
     function nextStep(c){
@@ -82,6 +91,17 @@ FL.start({
       const have = act.filter(k => ks.has(k)).length, rm = act.filter(k => mark(c, k) === "×").length, mb = act.filter(k => mark(c, k) === "△").length;
       const col = rm ? "color:#c0392b;font-weight:800" : mb ? "color:#c97f16;font-weight:800" : have === act.length ? "color:#1a7f37;font-weight:800" : have ? "color:#1a7f37" : "color:var(--ink-faint)";
       return `<td style="${td};${col}" title="${tip}">${have}/${act.length}</td>`; };
+    const flowCell = (c, k, td) => { const ks = kindsOf(c), why = noteOf(c, k), na = (c.have || [])[k] === "na" && !ks.has(k), nm = SHORT[k];
+      const t = (txt, col, tip) => `<td style="${td};${col}" title="${esc(nm + (tip ? " — " + tip : ""))}">${txt}</td>`;
+      if(ks.has(k)) return t("○", "color:#1a7f37;font-weight:800");
+      if((c.have || [])[k] === "maybe") return t("△", "color:#c97f16;font-weight:800", "확인 필요");
+      if(!isAcc(c) && k !== 0) return t("–", "color:var(--ink-faint)");
+      if(na) return t(k === 0 ? "해당없음" : "사유", "color:var(--ink-faint);font-size:11px", why || "해당없음·작성불가");
+      if(why) return t("사유", "color:var(--ink-soft);font-size:11px", why);
+      if(reqOf(c).includes(k)) return t("×", "color:#c0392b;font-weight:800", "필수 서류 없음");
+      if(needReason(c, k)) return t("사유 필요", "color:#c97f16;font-weight:800;font-size:11px", "작성하지 않은 사유를 적어 주세요");
+      return t("–", "color:var(--ink-faint)"); };
+    const govCell = (c, td) => c.cat === "사고·자체" && !GOV.some(k => kindsOf(c).has(k)) ? `<td style="${td};color:var(--ink-faint)" title="공단 처리 없이 자체 처리한 건">–</td>` : grpCell(c, GOV, td);
     const stageCell = c => { if(!isActive(c)) return c.closed ? "종결" : ""; const x = nextStep(c); return x ? `<span style="${ddCol(x.dd)}">${esc(x.n)}${x.dd != null ? " " + ddTxt(x.dd) : ""}</span>` : `<span style="color:#1a7f37">완료</span>`; };
     const SC = () => CASES.filter(c => !SITE || csite(c) === SITE);
     const lbl = c => `${c.date} ${c.site} ${c.victim}`;
@@ -89,7 +109,7 @@ FL.start({
     $("v-l").innerHTML = `<div class="card"><h2>재해 목록</h2><div id="dueBox"></div><div id="newBox"></div><div id="lSum" class="btns" style="margin-bottom:8px"></div>
       <div class="row4"><div><label class="first">연도</label><select id="fY"></select></div><div><label class="first">현장 (먼저 선택)</label><select id="fS"></select></div><div><label class="first">구분</label><select id="fC"></select></div><div><label class="first">상태</label><select id="fT"><option value="">전체</option><option value="m">서류 부족</option><option value="k">확인 필요(△)</option><option value="o">필수 서류 완비</option></select></div></div>
       <div id="mvBar" style="margin-top:10px"></div><div style="overflow:auto;margin-top:6px"><table id="lTb" style="width:100%;border-collapse:collapse;font-size:12.5px"></table></div>
-      <div class="hint">칸의 숫자는 「가진 서류 / 묶음 전체」입니다. 빨강 = 필수 서류 없음, 주황 = 확인 필요, 초록 = 모두 있음. 칸에 마우스를 올리면 서류별 상태가 보이고, 행을 누르면 건 상세로 이동합니다.</div></div>`;
+      <div class="hint">○ = 있음, 빨강 × = 필수(조사표) 없음, 주황 「사유 필요」 = 선택 서류인데 파일도 미작성 사유도 없음, 「사유」 = 미작성 사유 입력됨. 공단 요청서류 칸의 숫자는 「가진 서류 / 전체」입니다. 칸에 마우스를 올리면 서류별 상태가 보이고, 행을 누르면 건 상세로 이동합니다.</div></div>`;
     $("v-d").innerHTML = `<div class="card"><h2>건 상세·스캔 올리기</h2><div id="dBody" class="hint">재해 목록에서 건을 선택해 주세요.</div></div>`;
     $("v-r").innerHTML = `<div class="card"><h2>요청 서류</h2><label class="first">현장</label><select id="rS" style="margin-bottom:10px"></select><div id="rBody"></div></div>`;
     $("v-s").innerHTML = `<div class="card"><h2>설정</h2><div id="sBody"></div></div>`;
@@ -136,8 +156,8 @@ FL.start({
       const all = SC().map(c => missing(c).filter(k => reqOf(c).includes(k)).length), miss = all.filter(n => n).length;
       $("lSum").innerHTML = `<span class="tag">${SITE ? esc(SITE) : "전체 현장"} ${SC().length}건</span><span class="tag">서류 부족 ${miss}건</span><span class="tag">필수 서류 완비 ${SC().length - miss}건</span><span class="tag">× 합계 ${all.reduce((a, b) => a + b, 0)}</span>`;
       const th = "padding:6px 6px;background:var(--surface-2);text-align:center;white-space:nowrap", td = "padding:6px;border-top:1px solid var(--line);text-align:center", tl = td.replace("center", "left");
-      $("lTb").innerHTML = `<tr><th style="${th}"></th>${["발생일", "현장", "업체·공종", "재해자", "구분", "유형", "메모"].map(h => `<th style="${th}">${h}</th>`).join("")}${GRP.map(g => `<th style="${th}">${g[0].slice(2)}</th>`).join("")}<th style="${th}">단계·기한</th><th style="${th}">부족</th></tr>` +
-        (rows.length ? rows.map(c => `<tr data-id="${esc(c.id)}" style="cursor:pointer"><td style="${td}"><input type="checkbox" data-chk="${esc(c.id)}"${CHK.has(c.id) ? " checked" : ""}${ctx.canManage() ? "" : " hidden"}></td><td style="${td}">${esc(c.date)}</td><td style="${tl}">${esc(csite(c))}</td><td style="${tl}">${esc(c.co)}${c.sep ? ' <span class="tag" style="font-size:11px;background:#eee;color:#555">분리발주</span>' : ""}</td><td style="${tl}">${esc(c.victim)}${c.victimOrig ? `<div style="font-size:11px;color:var(--ink-faint)">${esc(c.victimOrig)}</div>` : ""}${c.nation && c.nation !== "내국인" ? ` <span class="tag" style="font-size:11px">${esc(c.nation)}</span>` : ""}</td><td style="${td}">${esc(c.cat)}</td><td style="${tl}">${esc((c.type || "").slice(0, 14))}</td><td style="${tl};min-width:170px;max-width:260px;font-size:12px;color:var(--ink-soft);white-space:pre-wrap">${memoCell(c)}</td>${GRP.map(([gn, gk]) => grpCell(c, gk, td)).join("")}<td style="${td};white-space:nowrap">${stageCell(c)}</td><td style="${td};color:#c0392b;font-weight:700">${missing(c).filter(k => reqOf(c).includes(k)).length || ""}</td></tr>`).join("") : `<tr><td colspan="17" style="${td}">${SC().length ? "조건에 맞는 건이 없습니다." : "아직 건이 없습니다. 설정 탭에서 '재해 대장 53건 불러오기'를 눌러 주세요."}</td></tr>`);
+      $("lTb").innerHTML = `<tr><th style="${th}"></th>${["발생일", "현장", "업체·공종", "재해자", "구분", "유형", "메모"].map(h => `<th style="${th}">${h}</th>`).join("")}${["발생보고서", "조사표(필수)", "목격자진술", "재발방지대책", "공단 요청서류"].map(h => `<th style="${th}">${h}</th>`).join("")}<th style="${th}">단계·기한</th><th style="${th}">부족</th></tr>` +
+        (rows.length ? rows.map(c => `<tr data-id="${esc(c.id)}" style="cursor:pointer"><td style="${td}"><input type="checkbox" data-chk="${esc(c.id)}"${CHK.has(c.id) ? " checked" : ""}${ctx.canManage() ? "" : " hidden"}></td><td style="${td}">${esc(c.date)}</td><td style="${tl}">${esc(csite(c))}</td><td style="${tl}">${esc(c.co)}${c.sep ? ' <span class="tag" style="font-size:11px;background:#eee;color:#555">분리발주</span>' : ""}</td><td style="${tl}">${esc(c.victim)}${c.victimOrig ? `<div style="font-size:11px;color:var(--ink-faint)">${esc(c.victimOrig)}</div>` : ""}${c.nation && c.nation !== "내국인" ? ` <span class="tag" style="font-size:11px">${esc(c.nation)}</span>` : ""}</td><td style="${td}">${esc(c.cat)}</td><td style="${tl}">${esc((c.type || "").slice(0, 14))}</td><td style="${tl};min-width:170px;max-width:260px;font-size:12px;color:var(--ink-soft);white-space:pre-wrap">${memoCell(c)}</td>${FLOW.map(k => flowCell(c, k, td)).join("")}${govCell(c, td)}<td style="${td};white-space:nowrap">${stageCell(c)}</td><td style="${td};color:#c0392b;font-weight:700">${lackKinds(c).length || ""}</td></tr>`).join("") : `<tr><td colspan="17" style="${td}">${SC().length ? "조건에 맞는 건이 없습니다." : "아직 건이 없습니다. 설정 탭에서 '재해 대장 53건 불러오기'를 눌러 주세요."}</td></tr>`);
     }
     const memoCell = c => { const nt = Object.entries(c.docNotes || {}).filter(([k, v]) => v && (c.have || [])[k] === "na").map(([k, v]) => `${SHORT[k]}: ${v}`); const parts = [c.memo ? esc(String(c.memo).trim()) : "", ...nt.map(t => `<span style="color:var(--ink-faint)">${esc(t)}</span>`)].filter(Boolean); return parts.join("\n"); };
     function renderMv(){
@@ -181,7 +201,7 @@ FL.start({
         <div style="font-size:12.5px;color:var(--ink-soft);margin-top:2px">사고유형: ${esc(c.type || "-")}${c.note ? " · " + esc(c.note) : ""}</div>
         <div class="row2" style="margin-top:10px"><div><label class="first">현장 (잘못 들어온 건의 현장 변경은 본사만 가능)</label><select id="dSite"${w && ctx.canManage() ? "" : " disabled"}>${siteChoices().map(x => `<option${x === csite(c) ? " selected" : ""}>${esc(x)}</option>`).join("")}<option value="__new">다른 현장명 직접 입력…</option></select></div><div><label class="first">관리 구분</label><select id="dSep"${w ? "" : " disabled"}><option value="0"${c.sep ? "" : " selected"}>당사 시공 (협력업체)</option><option value="1"${c.sep ? " selected" : ""}>분리발주 (당사 시공 아님·별도 관리)</option></select></div></div>
         <div class="row3" style="margin-top:10px"><div><label class="first">업체·공종 (잘못 적힌 것은 여기서 고치세요)</label><input id="dCo" value="${esc(c.co || "")}"${w ? "" : " disabled"}></div><div><label class="first">재해자 이름 (한글)</label><input id="dVic" value="${esc(c.victim || "")}"${w ? "" : " disabled"}></div><div><label class="first">본명 (외국인: 원어·영문 표기)</label><input id="dVicO" value="${esc(c.victimOrig || "")}" placeholder="예: NGUYEN VAN A"${w ? "" : " disabled"}></div></div>
-        <div class="row2" style="margin-top:10px"><div><label class="first">구분(필수 서류 기준)</label><select id="dCat"${w ? "" : " disabled"}>${CATS.map(x => `<option${x === c.cat ? " selected" : ""}>${x}</option>`).join("")}</select></div><div></div></div>
+        <div class="row2" style="margin-top:10px"><div><label class="first">구분</label><select id="dCat"${w ? "" : " disabled"}>${CATS.map(x => `<option${x === c.cat ? " selected" : ""}>${x}</option>`).join("")}</select></div><div></div></div>
         <label>메모 (특이사항·처리 경위 등 자유롭게)</label><textarea id="dMemo" style="min-height:80px"${w ? "" : " disabled"}>${esc(c.memo || "")}</textarea>
         <div class="row3" style="margin-top:10px"><div><label class="first">국적</label><input list="natList" data-f="nation" value="${esc(c.nation || "")}" placeholder="비워 두면 미확인"${w ? "" : " disabled"}><datalist id="natList">${NATS.map(x => `<option value="${x}">`).join("")}</datalist></div><div><label class="first">인지 경로</label><select data-f="route"${w ? "" : " disabled"}><option value="">미지정</option>${ROUTES.map(x => `<option${x === c.route ? " selected" : ""}>${x}</option>`).join("")}</select></div><div class="hint" style="align-self:end">현장에서 사고로 보고된 건인지, 병원에서 직접 요양 신청해 공단 통지로 알게 된 건인지 구분합니다.</div></div>
         <h3>발생·조사 내용</h3>
@@ -195,8 +215,9 @@ FL.start({
         <h3>진행 단계·기한</h3><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${STEPS.map(([n, k]) => { const ap = k === 2 ? true : stepApplies(c, k), dn = stepDone(c, k), d = dueOf(c, k), dd = d && !dn ? daysTo(d) : null; return `<span class="tag" style="${dn ? "background:#e6f4ea;color:#1a7f37" : ap ? "" : "opacity:.45"}">${dn ? "✔ " : ""}${n}${dd != null ? " · " + ddTxt(dd) : ""}</span>`; }).join("")}</div>
         <div class="row4"><div><label class="first">조사표 제출일</label><input type="date" id="dFiled" value="${esc(c.filedDate || "")}"${w ? "" : " disabled"}></div><div><label class="first">조사표 기한(비우면 발생일+1개월)</label><input type="date" id="dDueFile" value="${esc(c.dueFile || "")}"${w ? "" : " disabled"}></div><div><label class="first">공단 통지 접수일</label><input type="date" id="dNotif" value="${esc(c.notifDate || "")}"${w ? "" : " disabled"}></div><div><label class="first">의견서 회신 기한</label><input type="date" id="dOpDue" value="${esc(c.opinionDue || "")}"${w ? "" : " disabled"}></div></div>
         <div style="margin-top:6px;font-size:12.5px"><label style="display:inline-flex;gap:4px;align-items:center;margin-right:14px"><input type="checkbox" id="dClosed"${c.closed ? " checked" : ""}${w ? "" : " disabled"}> 종결(기한 관리에서 뺌)</label><label style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="dOpen"${c.open ? " checked" : ""}${w ? "" : " disabled"}> 오래된 건이지만 계속 기한 관리</label></div>
-        <h3>서류 현황 <span class="hint" style="font-weight:400">★ = 공단 통지가 오기 전에 미리 확보할 서류</span></h3>
-        ${GRP.map(([gn, ks2]) => `<div style="font-weight:700;margin:10px 0 2px;font-size:13px">${gn}</div><table style="width:100%;border-collapse:collapse;font-size:13px"><tr><th style="${th}">서류</th><th style="${th};width:70px">필수</th><th style="${th};width:60px">상태</th><th style="${th};width:130px">수동 표시</th><th style="${th}">사유·메모</th></tr>${ks2.map(k => { const n = DOCS[k]; const m = mark(c, k), byFile = ks.has(k) && !(c.have || [])[k]; return `<tr><td style="${td}">${PRE.includes(k) ? "★ " : ""}${esc(n)}</td><td style="${td}">${rq.includes(k) ? "필수" : "선택"}</td><td style="${td};${cls(m)}">${m}</td><td style="${td}">${byFile ? '<span class="hint">파일로 확인됨</span>' : `<select data-have="${k}"${w ? "" : " disabled"} style="padding:4px"><option value=""${!(c.have || [])[k] ? " selected" : ""}>없음</option><option value="maybe"${(c.have || [])[k] === "maybe" ? " selected" : ""}>△ 일부·확인</option><option value="yes"${(c.have || [])[k] === "yes" ? " selected" : ""}>○ 있음</option><option value="na"${(c.have || [])[k] === "na" ? " selected" : ""}>– 해당없음·작성불가</option></select>`}</td><td style="${td}"><input data-dn="${k}" value="${esc((c.docNotes || {})[k] || "")}" placeholder="예: 하도급에서 자체 처리 후 통보"${w ? "" : " disabled"} style="width:100%"></td></tr>`; }).join("")}</table>`).join("")}
+        <h3>서류 현황 <span class="hint" style="font-weight:400">조사표만 필수입니다. 나머지는 작성하지 않았으면 사유를 적어 주세요.</span></h3>
+        ${[["재해 발생 직후 서류 (순서대로)", FLOW, true], ["② 공단 요청서류 (공단 접수 후, 요청받으면 준비) · ★ = 미리 확보", GOV, false], ["③ 근거·증빙 자료 (참고)", EVID, false]].map(([gn, ks2, ord]) => `<div style="font-weight:700;margin:10px 0 2px;font-size:13px">${gn}</div><table style="width:100%;border-collapse:collapse;font-size:13px"><tr><th style="${th}">서류</th><th style="${th};width:70px">필수</th><th style="${th};width:60px">상태</th><th style="${th};width:130px">수동 표시</th><th style="${th}">${ord ? "미작성 사유·메모" : "사유·메모"}</th></tr>${ks2.map((k, ix) => { const n = (ord ? (ix + 1) + ". " : "") + DOCS[k]; const m = mark(c, k), byFile = ks.has(k) && !(c.have || [])[k], nr = needReason(c, k), why = noteOf(c, k), st = ks.has(k) || m === "△" ? m : why ? "사유" : nr ? "사유 필요" : m;
+          return `<tr><td style="${td}">${PRE.includes(k) ? "★ " : ""}${esc(n)}</td><td style="${td}">${rq.includes(k) ? "필수" : "선택"}</td><td style="${td};${st === "사유 필요" ? "color:#c97f16;font-weight:800;font-size:11px" : st === "사유" ? "color:var(--ink-soft);font-size:11px" : cls(st)}">${st}</td><td style="${td}">${byFile ? '<span class="hint">파일로 확인됨</span>' : `<select data-have="${k}"${w ? "" : " disabled"} style="padding:4px"><option value=""${!(c.have || [])[k] ? " selected" : ""}>없음</option><option value="maybe"${(c.have || [])[k] === "maybe" ? " selected" : ""}>△ 일부·확인</option><option value="yes"${(c.have || [])[k] === "yes" ? " selected" : ""}>○ 있음</option><option value="na"${(c.have || [])[k] === "na" ? " selected" : ""}>– 해당없음·작성불가</option></select>`}</td><td style="${td}"><input data-dn="${k}" value="${esc(why)}" placeholder="${FLOWOPT.includes(k) && isAcc(c) ? "작성하지 않은 사유를 적어 주세요 (필수)" : "예: 하도급에서 자체 처리 후 통보"}"${w ? "" : " disabled"} style="width:100%${nr ? ";border:1px solid #c97f16;background:#fff8ec" : ""}"></td></tr>`; }).join("")}</table>`).join("")}
         <h3>위험성평가 연동 <span class="hint" style="font-weight:400">(준비 중 · 기록만 남깁니다)</span></h3>
         <div class="row2"><div><label class="first">관련 위험성평가(문서명·링크)</label><input id="raRef" value="${esc((c.ra || {}).ref || "")}"${w ? "" : " disabled"}></div><div><label class="first">평가에 이 위험요인이 있었나</label><select id="raHad"${w ? "" : " disabled"}>${[["", "미확인"], ["yes", "있었음"], ["no", "누락(없었음)"]].map(([v, t]) => `<option value="${v}"${((c.ra || {}).had || "") === v ? " selected" : ""}>${t}</option>`).join("")}</select></div></div>
         <div style="margin-top:6px;font-size:12.5px"><label style="display:inline-flex;gap:4px;align-items:center;margin-right:14px"><input type="checkbox" id="raAdhoc"${(c.ra || {}).adhoc ? " checked" : ""}${w ? "" : " disabled"}> 수시 위험성평가 실시</label><label style="display:inline-flex;gap:4px;align-items:center"><input type="checkbox" id="raApplied"${(c.ra || {}).applied ? " checked" : ""}${w ? "" : " disabled"}> 재발방지대책을 위험성평가에 반영</label></div>
@@ -254,7 +275,7 @@ FL.start({
       const cfg = await lgCfg(), key = cfg.geminiKey || lsKey(); if(!key) throw new Error("Gemini 키를 찾지 못했습니다. 설정 탭에서 키를 입력해 주세요.");
       const mime = file.type || (/\.pdf$/i.test(file.name) ? "application/pdf" : "image/jpeg");
       const prompt = `이 파일은 건설현장 산업재해 처리 서류를 스캔한 것입니다(여러 서류가 한 파일에 묶여 있을 수 있음). 파일에 포함된 서류 종류를 아래 목록에서 모두 골라 JSON 한 개만 출력하세요.
-종류: "조사표"(산업재해조사표), "재해보고서"(재해발생보고서·재해사고보고서), "동종대책"(동종사고 발생방지 대책보고서), "공단통지"(근로복지공단 요양급여 신청 사실 통지서·자료제출 요청 공문), "의견서"(보험가입자 의견서·사업주 확인서), "근로계약서"(근로계약서), "노무비"(노무비명세서·임금대장·급여명세서·급여이체확인증), "사진확인서"(사고 현장 사진·현장 확인서·진술서), "교육TBM"(안전교육일지·TBM일지), "작업계획평가"(작업계획서·위험성평가서), "이행확인"(재발방지대책 이행 확인 자료), "접수증"(산업재해조사표 제출 접수증·접수 확인), "결정통지"(요양급여 결정통지서·불승인 통지), "기타"(위에 없는 서류).
+종류: "조사표"(산업재해조사표), "재해보고서"(재해발생보고서·재해사고보고서), "동종대책"(동종사고 발생방지 대책보고서), "공단통지"(근로복지공단 요양급여 신청 사실 통지서·자료제출 요청 공문), "의견서"(보험가입자 의견서·사업주 확인서), "근로계약서"(근로계약서), "노무비"(노무비명세서·임금대장·급여명세서·급여이체확인증), "사진확인서"(사고 현장 사진·현장 확인서), "목격자진술"(목격자·관계자 진술서), "교육TBM"(안전교육일지·TBM일지), "작업계획평가"(작업계획서·위험성평가서), "이행확인"(재발방지대책 이행 확인 자료), "접수증"(산업재해조사표 제출 접수증·접수 확인), "결정통지"(요양급여 결정통지서·불승인 통지), "기타"(위에 없는 서류).
 {"docs":["종류",...],"person":"재해자 성명(서류에서 읽은 것, 없으면 빈 문자열)","nation":"재해자 국적(서류에 적힌 경우만, 없으면 빈 문자열)","date":"재해 발생일 YYYY-MM-DD(없으면 빈 문자열)","note":"한 줄 요약(없으면 빈 문자열)"${pages > 1 ? `,"sections":[{"kind":"종류","from":시작쪽,"to":끝쪽}]` : ""}}
 확실히 읽히지 않는 서류는 포함하지 마세요. ${pages > 1 ? `이 PDF는 총 ${pages}쪽입니다. sections 에는 서류별 쪽 범위를 순서대로 넣으세요(쪽 번호는 1부터, 서로 겹치지 않게, 모든 쪽을 빠짐없이 포함. 서류 종류를 알 수 없는 쪽은 kind 를 "기타"로). 한 서류가 여러 쪽이면 한 구간으로 묶으세요.\n` : ""}참고: 이 건의 재해자는 "${c.victim.replace(/\(.*?\)/g, "")}", 발생일은 ${c.date} 입니다.`;
       const body = JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: await b64(file) } }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } });
@@ -271,7 +292,7 @@ FL.start({
       if(!r.ok) throw new Error(err);
       const j = await r.json(), txt = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(x => x.text || "").join(""), m = /\{[\s\S]*\}/.exec(txt);
       if(!m) throw new Error("읽은 결과를 해석하지 못했습니다."); const o = JSON.parse(m[0]);
-      const map = { "조사표": 0, "재해보고서": 1, "동종대책": 2, "공단통지": 3, "의견서": 4, "근로계약서": 5, "노무비": 6, "사진확인서": 7, "교육TBM": 8, "작업계획평가": 9, "이행확인": 10, "접수증": 11, "결정통지": 12 };
+      const map = { "조사표": 0, "재해보고서": 1, "동종대책": 2, "공단통지": 3, "의견서": 4, "근로계약서": 5, "노무비": 6, "사진확인서": 7, "교육TBM": 8, "작업계획평가": 9, "이행확인": 10, "접수증": 11, "결정통지": 12, "목격자진술": 13 };
       return { kinds: [...new Set((o.docs || []).map(x => map[x]).filter(x => x != null))].sort(), person: o.person || "", nation: o.nation || "", date: o.date || "", note: o.note || "", sections: pages > 1 ? (o.sections || []).map(z => ({ kinds: map[z.kind] != null ? [map[z.kind]] : [], from: Math.max(1, Math.round(+z.from) || 1), to: Math.min(pages, Math.round(+z.to) || pages) })).filter(z => z.from <= z.to) : [] };
     }
     async function analyze(files, auto){
@@ -348,7 +369,7 @@ FL.start({
     $("rBody").addEventListener("click", e => {
       const b = e.target.closest("[data-r]"), tr = e.target.closest("tr[data-id]");
       if(b){ const rows = [["발생일", "현장", "업체·공종", "재해자", "구분", "요청할 서류", "확인할 서류"]];
-        SC().forEach(c => { const m = missing(c).filter(k => reqOf(c).includes(k)), ck = [0, 1, 2, 3, 4, 5, 6].filter(k => mark(c, k) === "△"); if(m.length || ck.length) rows.push([c.date, c.site, c.co, c.victim, c.cat, m.map(k => SHORT[k]).join(", "), ck.map(k => SHORT[k]).join(", ")]); });
+        SC().forEach(c => { const m = missing(c).filter(k => reqOf(c).includes(k)), rs = FLOWOPT.filter(k => needReason(c, k)), ck = [0, 1, 2, 3, 4, 5, 6, 13].filter(k => mark(c, k) === "△"); if(m.length || rs.length || ck.length) rows.push([c.date, c.site, c.co, c.victim, c.cat, [...m.map(k => SHORT[k]), ...rs.map(k => SHORT[k] + "(사유 필요)")].join(", "), ck.map(k => SHORT[k]).join(", ")]); });
         const csv = "﻿" + rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(",")).join("\r\n"), a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = "재해서류_요청목록_" + FL.today() + ".csv"; a.click(); }
       else if(tr){ SEL = tr.dataset.id; PEND = []; renderDetail(); FL.show("d"); }
