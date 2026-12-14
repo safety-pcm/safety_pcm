@@ -31,7 +31,7 @@ FL.start({
     const KINDS = ["사망·중대재해", "휴업 3일 이상 재해", "휴업 3일 미만 재해", "물적 피해·기타"];
     const SEV_UN = "경중 미분류", SEV_NA = "해당없음(질병성)";
     const MILD = k => k === KINDS[2] || k === KINDS[3];
-    let EY = 0, CASES = [], F = { from: "", to: "", scope: "사고", site: "", sep: "제외", onlyUn: true }, CSEL = "", CQ = "";
+    let EY = 0, EU = false, CASES = [], F = { from: "", to: "", scope: "사고", site: "", sep: "제외", onlyUn: true }, CSEL = "", CQ = "";
 
     const csite = c => c.siteFix || SITE_MAP[c.site] || c.site || "미상";
     const yr = c => +(c.year || String(c.date || "").slice(0, 4)) || 0;
@@ -165,7 +165,7 @@ FL.start({
       return { Y, top, L, fld: L.filter(isField), late: L.filter(c => lateKind(c)) };
     }
     const cntY = (l, y) => l.filter(c => yr(c) === y).length;
-    function evTables(d){
+    function evTables(d, edit){
       const { Y, fld, late, L } = d, th = a => "<tr>" + a.map(x => `<th>${esc(x)}</th>`).join("") + "</tr>", td = a => "<tr>" + a.map((x, i) => `<td${i ? ' style="text-align:center"' : ""}>${esc(x)}</td>`).join("") + "</tr>";
       const sum = l => Y.map(y => cntY(l, y)), tot = a => a.reduce((x, y) => x + y, 0);
       const f = sum(fld), q = sum(late.filter(isDis)), z = sum(late.filter(c => !isDis(c))), all = Y.map((_, i) => f[i] + q[i] + z[i]);
@@ -177,17 +177,20 @@ FL.start({
       const sts = [...new Set(fld.map(csite))].sort((a, b) => fld.filter(c => csite(c) === b).length - fld.filter(c => csite(c) === a).length || a.localeCompare(b, "ko"));
       const t4 = `<table class="tb">${th(["현장(현장재해)", ...Y.map(y => y + "년"), "3년 합계"])}${sts.map(t => { const a = Y.map(y => fld.filter(c => yr(c) === y && csite(c) === t).length); return td([t, ...a, tot(a)]); }).join("") || td(["해당 없음", ...Y.map(() => 0), 0])}</table>`;
       const so = l => l.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
-      const t5 = `<table class="tb">${th(["연번", "발생일", "현장", "업체", "구분", "사후신청 사유", "유형", "경중"])}${so(L).map((c, i) => td([i + 1, c.date || "", csite(c), nco(c), c.cat || "", lateKind(c), typeOf(c), sevOf(c)]).replace(/<td style="text-align:center">/g, (m, o) => m)).join("")}</table>`;
-      return { t1, t2, t3, t4, t5 };
+      const w = ctx.canWrite(), unCnt = L.filter(c => sevGroup(c) === "미분류").length;
+      const sevTd = c => { if(!edit || !w || sevGroup(c) !== "미분류") return `<td style="text-align:center">${esc(sevOf(c))}</td>`; return `<td style="text-align:center"><select data-id="${esc(c.id)}" data-f2="kind"><option value="">(선택)</option>${KINDS.map(o => `<option>${esc(o)}</option>`).join("")}</select></td>`; };
+      const rows5 = so(L).filter(c => !(edit && EU) || sevGroup(c) === "미분류");
+      const t5 = `<table class="tb">${th(["연번", "발생일", "현장", "업체", "구분", "사후신청 사유", "유형", "경중"])}${rows5.map((c, i) => `<tr${edit && sevGroup(c) === "미분류" ? ' style="background:#fff4e0"' : ""}>${[i + 1, c.date || "", csite(c), nco(c), c.cat || "", lateKind(c), typeOf(c)].map((x, j) => `<td${j ? ' style="text-align:center"' : ""}>${esc(x)}</td>`).join("")}${sevTd(c)}</tr>`).join("")}</table>`;
+      return { t1, t2, t3, t4, t5, unCnt };
     }
     function renderE(){
-      const d = evData(), T = evTables(d), ys = [...new Set(CASES.map(yr).filter(Boolean))].sort((a, b) => b - a);
+      const d = evData(), T = evTables(d, true), ys = [...new Set(CASES.map(yr).filter(Boolean))].sort((a, b) => b - a);
       $("v-e").innerHTML = `<div class="card"><h2>산업재해 3개년 통계표 <span style="font-weight:400;font-size:12px;color:var(--ink-soft)">(계획안 붙임·근거용)</span></h2>
         <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap"><div><label class="first">기준 연도(최근 3년)</label><select data-e="y">${(ys.length ? ys : [d.top]).map(y => `<option value="${y}"${y === d.top ? " selected" : ""}>${y - 2}~${y}년</option>`).join("")}</select></div>
         <div class="btns" style="margin:0"><button class="sbtn" type="button" data-a="printEv">붙임용 출력(표 전체)</button> <button class="sbtn" type="button" data-a="csvEv">건별 근거 목록 CSV</button></div></div>
         <div class="hint">분리발주(타사 시공)는 제외했습니다. 현장재해 = 사고 중 등록 현장에서 발생한 건, 사후신청 재해 = 질병성 + 현장 종료·미등록 후 접수된 사고입니다. 재해자 이름은 나오지 않습니다.${reg().length ? "" : " (현장 등록 목록을 불러오지 못해 모든 사고를 현장재해로 봤습니다.)"}</div></div>
         <div class="card"><h2>1. 연도별 재해 현황</h2>${T.t1}</div><div class="card"><h2>2. 경중별</h2>${T.t2}<div class="hint">경중 미분류가 많으면 「분류 확인·보정」 탭에서 입력하세요.</div></div>
-        <div class="card"><h2>3. 재해 유형별</h2>${T.t3}</div><div class="card"><h2>4. 현장별</h2>${T.t4}</div><div class="card"><h2>5. 건별 근거 목록 (${d.L.length}건)</h2><div style="overflow-x:auto">${T.t5}</div></div>`;
+        <div class="card"><h2>3. 재해 유형별</h2>${T.t3}</div><div class="card"><h2>4. 현장별</h2>${T.t4}</div><div class="card"><h2>5. 건별 근거 목록 (${d.L.length}건)</h2>${T.unCnt ? `<div class="hint" style="color:#b26a00;font-weight:600;margin:0 0 8px">⚠ 경중 미분류 ${T.unCnt}건(노란 줄) — 아래 경중 칸에서 바로 선택하면 저장되고 위 표에도 반영됩니다. <label style="font-weight:400"><input type="checkbox" id="eUn"${EU ? " checked" : ""}> 미분류만 보기</label></div>` : `<div class="hint">경중 미분류 건이 없습니다.</div>`}<div style="overflow-x:auto">${T.t5}</div></div>`;
     }
 
     /* ---- 분류 확인·보정 ---- */
@@ -211,6 +214,7 @@ FL.start({
       const t = e.target;
       if(t.dataset.e){ EY = +t.value; renderE(); return; }
       if(t.dataset.f){ F[t.dataset.f] = t.value; renderAll(); return; }
+      if(t.id === "eUn"){ EU = t.checked; renderE(); return; }
       if(t.id === "fUn"){ F.onlyUn = t.checked; renderF(); return; }
       if(t.dataset.f2 && t.dataset.id){
         const k = t.dataset.f2; let v = t.value;
@@ -235,7 +239,7 @@ FL.start({
       else if(a === "printAll"){ const C = cohort(); FL.showDoc(printHtml("협력업체별 산업재해 이력", `<table class="tb"><tr><th>업체</th><th>총 건수</th><th>중대</th><th>휴업 3일↑</th><th>경미</th><th>미분류</th><th>최근 발생일</th></tr>${C.map(x => `<tr><td>${esc(x.k)}</td><td>${x.l.length}</td><td>${cnt(x.l, "중대") || "-"}</td><td>${cnt(x.l, "중등") || "-"}</td><td>${cnt(x.l, "경미") || "-"}</td><td>${cnt(x.l, "미분류") || "-"}</td><td>${esc(x.l[0].date || "")}</td></tr>`).join("")}</table>`)); }
     });
 
-    const st = document.createElement("style"); st.textContent = ".tb{border-collapse:collapse;width:100%;font-size:12.5px}.tb th,.tb td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}.tb th{background:var(--surface-2);white-space:nowrap}.btns{margin-top:12px}"; document.head.appendChild(st);
+    const st = document.createElement("style"); st.textContent = ".tb{border-collapse:collapse;width:100%;font-size:12.5px}.tb th,.tb td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}.tb th{background:var(--surface-2);white-space:nowrap}.btns{margin-top:12px}select[data-f2]{min-width:150px}select[data-f2=typeStd]{min-width:130px}"; document.head.appendChild(st);
     db.collection("ir_cases").orderBy("date", "desc").limit(1000).onSnapshot(s => { CASES = s.docs.map(d => ({ ...d.data(), id: d.id })); FL.banner(""); renderAll(); }, FL.onErr);
   }
 });
