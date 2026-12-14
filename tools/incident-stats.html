@@ -28,7 +28,7 @@ FL.start({
     const { db } = ctx, $ = FL.$, esc = FL.esc;
     const SITE_MAP = { "동두천": "동두천 현장", "인천 영종도": "영종도A50BL", "삼례": "완주 삼례현장", "전주 금암동": "전주 금암 현장" };
     const TYPES = ["떨어짐", "넘어짐", "맞음(낙하·비래)", "끼임", "부딪힘", "베임·찔림·절단", "화상", "무리한 동작", "직업성 질병", "기타"];
-    const KINDS = ["사망·중대재해", "휴업 3일 이상 재해", "휴업 3일 미만 재해", "물적 피해·기타"];
+    const KINDS = ["사망·중대재해", "휴업 3일 이상 재해", "휴업 3일 미만 재해", "물적 피해·기타", "확인불가"];
     const SEV_UN = "경중 미분류", SEV_NA = "해당없음(질병성)";
     const MILD = k => k === KINDS[2] || k === KINDS[3];
     let EY = 0, EU = false, CASES = [], F = { from: "", to: "", scope: "사고", site: "", sep: "제외", onlyUn: true }, CSEL = "", CQ = "";
@@ -54,7 +54,7 @@ FL.start({
     }
     const typeOf = c => c.typeStd || autoType(c);
     const sevOf = c => { if(c.kind) return c.kind; if(c.cat === "질병성" && (c.lost == null || c.lost === "")) return SEV_NA; if(c.lost !== undefined && c.lost !== "" && c.lost !== null){ return +c.lost >= 3 ? KINDS[1] : KINDS[2]; } return SEV_UN; };
-    const sevGroup = c => { const s = sevOf(c); if(s === SEV_NA) return "해당없음"; return s === KINDS[0] ? "중대" : s === KINDS[1] ? "중등" : MILD(s) ? "경미" : "미분류"; };
+    const sevGroup = c => { const s = sevOf(c); if(s === SEV_NA) return "해당없음"; return s === KINDS[0] ? "중대" : s === KINDS[1] ? "중등" : MILD(s) ? "경미" : s === KINDS[4] ? "확인불가" : "미분류"; };
 
     /* ---- 필터 ---- */
     const years = () => { const ys = CASES.map(yr).filter(Boolean); if(!ys.length) return []; const a = Math.min(...ys), b = Math.max(...ys), o = []; for(let y = a; y <= b; y++) o.push(y); return o; };
@@ -101,7 +101,7 @@ FL.start({
       const bySite = tally(R, csite), byMonth = tally(R.filter(c => c.date), c => +String(c.date).slice(5, 7)).sort((a, b) => a[0] - b[0]);
       const monthArr = Array.from({ length: 12 }, (_, i) => [(i + 1) + "월", (byMonth.find(m => m[0] === i + 1) || [0, 0])[1]]);
       const byYear = tally(R, c => yr(c) + "년").sort((a, b) => a[0].localeCompare(b[0]));
-      $("v-s").innerHTML = fbar() + `<div class="btns" style="margin:-6px 0 12px"><button class="sbtn" type="button" data-a="csv">현재 조건의 자료 내려받기 (CSV · 재해자 이름 제외)</button></div>` + grid(5, kpi("대상 건수", n + "건") + kpi("중대재해", g("중대") + "건") + kpi("휴업 3일 이상", g("중등") + "건") + kpi("경미(3일 미만·물적)", g("경미") + "건") + kpi("경중 미분류", g("미분류") + "건", g("미분류") ? "분류 확인·보정 탭에서 입력" : "")) +
+      $("v-s").innerHTML = fbar() + `<div class="btns" style="margin:-6px 0 12px"><button class="sbtn" type="button" data-a="csv">현재 조건의 자료 내려받기 (CSV · 재해자 이름 제외)</button></div>` + grid(5, kpi("대상 건수", n + "건") + kpi("중대재해", g("중대") + "건") + kpi("휴업 3일 이상", g("중등") + "건") + kpi("경미(3일 미만·물적)", g("경미") + "건") + kpi("경중 미분류", g("미분류") + "건", (g("미분류") ? "분류 확인·보정 탭에서 입력" : "") + (g("확인불가") ? " · 확인불가 " + g("확인불가") + "건 별도" : ""))) +
         `<div class="card"><h2>연도별</h2>${bars(byYear, n)}</div>
          <div class="card"><h2>재해 유형별</h2>${bars(tally(R, typeOf), n)}<div class="hint">유형은 기존 「유형」 글자에서 자동 분류한 값입니다. 틀린 건은 분류 확인·보정 탭에서 고치세요.</div></div>
          <div class="card"><h2>경중별</h2>${bars(tally(R, sevOf), n, "#c97f16")}</div>
@@ -170,7 +170,7 @@ FL.start({
       const sum = l => Y.map(y => cntY(l, y)), tot = a => a.reduce((x, y) => x + y, 0);
       const f = sum(fld), q = sum(late.filter(isDis)), z = sum(late.filter(c => !isDis(c))), all = Y.map((_, i) => f[i] + q[i] + z[i]);
       const t1 = `<table class="tb">${th(["구분", ...Y.map(y => y + "년"), "3년 합계"])}${[["현장재해(사고)", f], ["사후신청 재해 — 질병성", q], ["사후신청 재해 — 종료·미등록 현장 사고", z], ["합계", all]].map(([n, a]) => td([n, ...a, tot(a)])).join("")}</table>`;
-      const sv = { "중대": "중대재해", "중등": "휴업 3일 이상", "경미": "경미(3일 미만·물적)", "미분류": "경중 미분류" };
+      const sv = { "중대": "중대재해", "중등": "휴업 3일 이상", "경미": "경미(3일 미만·물적)", "확인불가": "확인불가", "미분류": "경중 미분류" };
       const t2 = `<table class="tb">${th(["경중(현장재해)", ...Y.map(y => y + "년"), "3년 합계"])}${Object.entries(sv).map(([g, n]) => { const a = Y.map(y => fld.filter(c => yr(c) === y && sevGroup(c) === g).length); return td([n, ...a, tot(a)]); }).join("")}</table>`;
       const tys = [...new Set(fld.map(typeOf))].sort((a, b) => TYPES.indexOf(a) - TYPES.indexOf(b));
       const t3 = `<table class="tb">${th(["재해 유형(현장재해)", ...Y.map(y => y + "년"), "3년 합계", "비율"])}${tys.map(t => { const l = fld.filter(c => typeOf(c) === t), a = Y.map(y => l.filter(c => yr(c) === y).length); return td([t, ...a, l.length, pct(l.length, fld.length)]); }).join("") || td(["해당 없음", ...Y.map(() => 0), 0, "-"])}</table>`;
