@@ -23,7 +23,7 @@
    ========================================================================= */
 FL.start({
   key: "ac", title: "산업재해 통계",
-  tabs: [["s", "통계 요약"], ["c", "협력업체 이력"], ["p", "내년 계획 반영"], ["f", "분류 확인·보정"]],
+  tabs: [["s", "통계 요약"], ["c", "협력업체 이력"], ["p", "내년 계획 반영"], ["e", "계획안 근거(3년)"], ["f", "분류 확인·보정"]],
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc;
     const SITE_MAP = { "동두천": "동두천 현장", "인천 영종도": "영종도A50BL", "삼례": "완주 삼례현장", "전주 금암동": "전주 금암 현장" };
@@ -31,7 +31,7 @@ FL.start({
     const KINDS = ["사망·중대재해", "휴업 3일 이상 재해", "휴업 3일 미만 재해", "물적 피해·기타"];
     const SEV_UN = "경중 미분류";
     const MILD = k => k === KINDS[2] || k === KINDS[3];
-    let CASES = [], F = { from: "", to: "", scope: "사고", site: "", sep: "제외", onlyUn: true }, CSEL = "", CQ = "";
+    let EY = 0, CASES = [], F = { from: "", to: "", scope: "사고", site: "", sep: "제외", onlyUn: true }, CSEL = "", CQ = "";
 
     const csite = c => c.siteFix || SITE_MAP[c.site] || c.site || "미상";
     const yr = c => +(c.year || String(c.date || "").slice(0, 4)) || 0;
@@ -155,6 +155,41 @@ FL.start({
         <div class="hint">통계에서 자동으로 만든 현황 문장입니다. 마지막 항목(계획 반영 검토)은 초안이니 내용에 맞게 고쳐 쓰세요. 근로자 수 자료가 없어 재해율은 계산하지 않았습니다.</div></div>`;
     }
 
+    /* ---- 계획안 근거(3개년 표) ---- */
+    const reg = () => FL.siteList || [];
+    const lateKind = c => isDis(c) ? "질병성" : (isAcc(c) && reg().length && !reg().includes(csite(c)) ? "종료·미등록 현장" : "");
+    const isField = c => isAcc(c) && !lateKind(c);
+    function evData(){
+      const ys = CASES.map(yr).filter(Boolean), top = EY || (ys.length ? Math.max(...ys) : new Date().getFullYear()), Y = [top - 2, top - 1, top];
+      const L = CASES.filter(c => !c.sep && Y.includes(yr(c)) && (isAcc(c) || isDis(c)));
+      return { Y, top, L, fld: L.filter(isField), late: L.filter(c => lateKind(c)) };
+    }
+    const cntY = (l, y) => l.filter(c => yr(c) === y).length;
+    function evTables(d){
+      const { Y, fld, late, L } = d, th = a => "<tr>" + a.map(x => `<th>${esc(x)}</th>`).join("") + "</tr>", td = a => "<tr>" + a.map((x, i) => `<td${i ? ' style="text-align:center"' : ""}>${esc(x)}</td>`).join("") + "</tr>";
+      const sum = l => Y.map(y => cntY(l, y)), tot = a => a.reduce((x, y) => x + y, 0);
+      const f = sum(fld), q = sum(late.filter(isDis)), z = sum(late.filter(c => !isDis(c))), all = Y.map((_, i) => f[i] + q[i] + z[i]);
+      const t1 = `<table class="tb">${th(["구분", ...Y.map(y => y + "년"), "3년 합계"])}${[["현장재해(사고)", f], ["사후신청 재해 — 질병성", q], ["사후신청 재해 — 종료·미등록 현장 사고", z], ["합계", all]].map(([n, a]) => td([n, ...a, tot(a)])).join("")}</table>`;
+      const sv = { "중대": "중대재해", "중등": "휴업 3일 이상", "경미": "경미(3일 미만·물적)", "미분류": "경중 미분류" };
+      const t2 = `<table class="tb">${th(["경중(현장재해)", ...Y.map(y => y + "년"), "3년 합계"])}${Object.entries(sv).map(([g, n]) => { const a = Y.map(y => fld.filter(c => yr(c) === y && sevGroup(c) === g).length); return td([n, ...a, tot(a)]); }).join("")}</table>`;
+      const tys = [...new Set(fld.map(typeOf))].sort((a, b) => TYPES.indexOf(a) - TYPES.indexOf(b));
+      const t3 = `<table class="tb">${th(["재해 유형(현장재해)", ...Y.map(y => y + "년"), "3년 합계", "비율"])}${tys.map(t => { const l = fld.filter(c => typeOf(c) === t), a = Y.map(y => l.filter(c => yr(c) === y).length); return td([t, ...a, l.length, pct(l.length, fld.length)]); }).join("") || td(["해당 없음", ...Y.map(() => 0), 0, "-"])}</table>`;
+      const sts = [...new Set(fld.map(csite))].sort((a, b) => fld.filter(c => csite(c) === b).length - fld.filter(c => csite(c) === a).length || a.localeCompare(b, "ko"));
+      const t4 = `<table class="tb">${th(["현장(현장재해)", ...Y.map(y => y + "년"), "3년 합계"])}${sts.map(t => { const a = Y.map(y => fld.filter(c => yr(c) === y && csite(c) === t).length); return td([t, ...a, tot(a)]); }).join("") || td(["해당 없음", ...Y.map(() => 0), 0])}</table>`;
+      const so = l => l.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      const t5 = `<table class="tb">${th(["연번", "발생일", "현장", "업체", "구분", "사후신청 사유", "유형", "경중"])}${so(L).map((c, i) => td([i + 1, c.date || "", csite(c), nco(c), c.cat || "", lateKind(c), typeOf(c), sevOf(c)]).replace(/<td style="text-align:center">/g, (m, o) => m)).join("")}</table>`;
+      return { t1, t2, t3, t4, t5 };
+    }
+    function renderE(){
+      const d = evData(), T = evTables(d), ys = [...new Set(CASES.map(yr).filter(Boolean))].sort((a, b) => b - a);
+      $("v-e").innerHTML = `<div class="card"><h2>산업재해 3개년 통계표 <span style="font-weight:400;font-size:12px;color:var(--ink-soft)">(계획안 붙임·근거용)</span></h2>
+        <div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap"><div><label class="first">기준 연도(최근 3년)</label><select data-e="y">${(ys.length ? ys : [d.top]).map(y => `<option value="${y}"${y === d.top ? " selected" : ""}>${y - 2}~${y}년</option>`).join("")}</select></div>
+        <div class="btns" style="margin:0"><button class="sbtn" type="button" data-a="printEv">붙임용 출력(표 전체)</button> <button class="sbtn" type="button" data-a="csvEv">건별 근거 목록 CSV</button></div></div>
+        <div class="hint">분리발주(타사 시공)는 제외했습니다. 현장재해 = 사고 중 등록 현장에서 발생한 건, 사후신청 재해 = 질병성 + 현장 종료·미등록 후 접수된 사고입니다. 재해자 이름은 나오지 않습니다.${reg().length ? "" : " (현장 등록 목록을 불러오지 못해 모든 사고를 현장재해로 봤습니다.)"}</div></div>
+        <div class="card"><h2>1. 연도별 재해 현황</h2>${T.t1}</div><div class="card"><h2>2. 경중별</h2>${T.t2}<div class="hint">경중 미분류가 많으면 「분류 확인·보정」 탭에서 입력하세요.</div></div>
+        <div class="card"><h2>3. 재해 유형별</h2>${T.t3}</div><div class="card"><h2>4. 현장별</h2>${T.t4}</div><div class="card"><h2>5. 건별 근거 목록 (${d.L.length}건)</h2><div style="overflow-x:auto">${T.t5}</div></div>`;
+    }
+
     /* ---- 분류 확인·보정 ---- */
     function renderF(){
       const w = ctx.canWrite(); let R = rows(); if(F.onlyUn) R = R.filter(c => sevGroup(c) === "미분류" || !c.typeStd && autoType(c) === TYPES[9]);
@@ -169,11 +204,12 @@ FL.start({
         <div class="hint">고치면 바로 저장됩니다. 재해구분이나 휴업일수 중 하나만 입력해도 경중이 분류됩니다(재해구분 우선). 재해자 이름은 이 탭에서만 보이며, 출력·요약에는 나오지 않습니다.</div></div>`;
     }
 
-    function renderAll(){ renderS(); renderC(); renderP(); renderF(); }
+    function renderAll(){ renderS(); renderC(); renderP(); renderE(); renderF(); }
 
     /* ---- 이벤트 ---- */
     document.addEventListener("change", async e => {
       const t = e.target;
+      if(t.dataset.e){ EY = +t.value; renderE(); return; }
       if(t.dataset.f){ F[t.dataset.f] = t.value; renderAll(); return; }
       if(t.id === "fUn"){ F.onlyUn = t.checked; renderF(); return; }
       if(t.dataset.f2 && t.dataset.id){
@@ -189,6 +225,10 @@ FL.start({
       if(a === "csv"){ const R = rows(), q = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"', hd = ["발생일", "연도", "현장", "업체", "분리발주", "구분", "재해유형", "경중", "휴업일수", "국적", "인지경로"];
         const csv = "\uFEFF" + [hd, ...R.map(c => [c.date, yr(c), csite(c), nco(c), c.sep ? "Y" : "", c.cat, typeOf(c), sevOf(c), c.lost == null ? "" : c.lost, c.nation || "", c.route || ""])].map(r => r.map(q).join(",")).join("\r\n");
         const a2 = document.createElement("a"); a2.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a2.download = "산업재해_통계자료_" + FL.today() + ".csv"; document.body.appendChild(a2); a2.click(); a2.remove(); }
+      else if(a === "printEv"){ const d = evData(), T = evTables(d), h = n => `<h3 style="margin:16px 0 6px">${n}</h3>`; FL.showDoc(`<h2 style="margin:0 0 6px">산업재해 발생 현황(${d.Y[0]}~${d.Y[2]}년)</h2><div style="font-size:12px;margin-bottom:10px">대라수건설(주) 안전보건경영실 · 분리발주 제외 · 출력일 ${FL.today()}</div>${h("1. 연도별 재해 현황")}${T.t1}${h("2. 경중별")}${T.t2}${h("3. 재해 유형별")}${T.t3}${h("4. 현장별")}${T.t4}${h("5. 건별 근거 목록")}${T.t5}`); }
+      else if(a === "csvEv"){ const d = evData(), q = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"', hd = ["연번", "발생일", "현장", "업체", "구분", "사후신청 사유", "유형", "경중"], R = d.L.slice().sort((x, y) => String(x.date).localeCompare(String(y.date)));
+        const csv = "\uFEFF" + [hd, ...R.map((c, i) => [i + 1, c.date, csite(c), nco(c), c.cat, lateKind(c), typeOf(c), sevOf(c)])].map(r => r.map(q).join(",")).join("\r\n");
+        const a2 = document.createElement("a"); a2.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a2.download = "산업재해_근거목록_" + d.Y[0] + "-" + d.Y[2] + ".csv"; document.body.appendChild(a2); a2.click(); a2.remove(); }
       else if(a === "copyPlan"){ try{ await navigator.clipboard.writeText(planText()); b.textContent = "복사됨 ✓"; }catch(err){ alert("복사하지 못했습니다. 글을 직접 선택해 복사하세요."); } }
       else if(a === "printPlan") FL.showDoc(printHtml("산업재해 발생 현황 요약", `<pre style="white-space:pre-wrap;font:13px/1.8 sans-serif">${esc(planText())}</pre>`));
       else if(a === "printOne"){ const x = cohort().find(y => y.k === CSEL); if(x) FL.showDoc(printHtml(x.k + " 산업재해 이력", histTable(x.l, true))); }
