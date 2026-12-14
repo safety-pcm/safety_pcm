@@ -102,7 +102,9 @@
     const d = await r.json();
     return { id: d.id, name: d.name, mime: d.mimeType || file.type, bytes: +d.size || file.size, link: d.webViewLink || ("https://drive.google.com/file/d/" + d.id + "/view") };
   }
+  /* 이 앱이 올린 파일 본문 내려받기(읽기). ensureToken() 이후에 호출. */
+  async function download(id){ const r = await api("/drive/v3/files/" + encodeURIComponent(id) + "?alt=media"); return r.blob(); }
   window.FL = window.FL || {};
-  window.FL.drive = { ensureToken, upload, preload, parentOf, relocate, trashIfEmpty, nested: true, CLIENT_ID };
+  window.FL.drive = { ensureToken, download, upload, preload, parentOf, relocate, trashIfEmpty, nested: true, CLIENT_ID };
   preload().catch(() => {});
 })();

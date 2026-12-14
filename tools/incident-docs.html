@@ -47,6 +47,7 @@ const SITE_MAP = { "동두천": "동두천 현장", "인천 영종도": "영종�
 const CAB_ROOT = "현장 10-1 사건·부적합·시정조치", SUB2 = "10-1-2. 재해조사 결과·재발방지 대책 보고서, 산업재해조사표 사본";
 /* 드라이브 경로: 안전관리 툴박스 / 현장 / 현장 10-1 사건·부적합·시정조치 / 10-1-2. … / 날짜 업체 재해자 / 파일 */
 const subOf = kinds => SUB2;
+const KINDS_SEV = ["사망·중대재해", "휴업 3일 이상 재해", "휴업 3일 미만 재해"];
 const GEM = "https://generativelanguage.googleapis.com/v1beta", KEYN = "toolbox_gemini_key", MAXAI = 14 * 1024 * 1024;
 FL.start({
   key: "ac", title: "재해 서류 관리",
@@ -381,6 +382,8 @@ FL.start({
         <input type="file" id="sFile" accept=".json,application/json"${w && ctx.canManage() ? "" : " disabled"}><div id="sMsg" class="hint"></div>
         <h3>기존 스캔본 한꺼번에 드라이브에 올리기</h3><div class="hint" style="margin:0 0 8px">PC에 정리해 둔 <b>재해보고서_정리본</b> 폴더(연도/현장/날짜 업체 재해자/NN_파일)를 고르면, 건을 찾아 구글 드라이브의 <b>안전관리 툴박스 › 현장명 › 현장 10-1 사건·부적합·시정조치 › 10-1-2. 재해조사 결과·재발방지 대책 보고서, 산업재해조사표 사본 › 날짜 업체 재해자 › (1 발생·보고 … 5 재발방지)</b> 폴더로 올리고 서류 종류(앞의 번호 01~07)를 자동으로 표시합니다. 이미 올린 파일은 건너뛰므로, 중간에 멈추면 다시 눌러 이어서 올릴 수 있습니다. 올리는 동안 이 창을 닫지 마세요.</div>
         <input type="file" id="sDir" webkitdirectory multiple${w && ctx.canManage() ? "" : " disabled"}><label style="display:block;margin:8px 0;font-size:13px"><input type="checkbox" id="sRe"> 드라이브에서 폴더를 지우고 처음부터 다시 올리기 (이 앱에 기록된 파일 목록을 무시하고 새로 올립니다)</label><div class="btns"><button class="primary" type="button" data-s="imp"${w && ctx.canManage() ? "" : " disabled"}>폴더 올리기 시작</button></div><pre id="impLog" style="white-space:pre-wrap;font-size:12px;max-height:260px;overflow:auto;margin:8px 0 0"></pre>
+        <h3>조사표에서 경중 자동 채우기</h3><div class="hint" style="margin:0 0 8px">올려 둔 산업재해조사표를 AI가 읽어서 <b>사망 여부·휴업(요양) 예상일수</b>로 재해구분과 휴업일수를 채웁니다. 이미 입력한 건은 건드리지 않고, 자동으로 채운 건은 통계의 「분류 확인·보정」 탭에서 「자동」으로 표시됩니다. 중대재해(부상 6개월 이상 등) 해당 여부는 직접 확인하세요.</div>
+        <div class="btns"><button class="sbtn" type="button" data-s="sev"${w && ctx.canManage() ? "" : " disabled"}>조사표에서 경중 자동 채우기 시작</button></div><pre id="sevLog" style="white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto;margin:8px 0 0"></pre>
         <h3>기존 파일 폴더 정리</h3><div class="hint" style="margin:0 0 8px">이미 올린 파일을 사건 폴더 안의 <b>1 발생·보고 / 2 조사표 / 3 공단 대응 / 4 근거자료 / 5 재발방지 / 미분류</b> 폴더로 옮깁니다(서류 종류 표시 기준). 파일 내용은 바뀌지 않고, 폴더 위치만 바뀝니다.</div>
         <div class="btns"><button class="sbtn" type="button" data-s="org"${w && ctx.canManage() ? "" : " disabled"}>기존 파일 폴더 정리 시작</button></div><pre id="orgLog" style="white-space:pre-wrap;font-size:12px;max-height:200px;overflow:auto;margin:8px 0 0"></pre>
         <h3>Gemini 키</h3><div class="hint" style="margin:0 0 6px">법률자문 미팅일지에 등록한 키를 자동으로 씁니다. 그 키를 읽지 못할 때만 아래에 입력하세요(이 브라우저에만 저장).</div>
@@ -393,6 +396,50 @@ FL.start({
       try{ for(const s of arr){ if(!s.date || !s.victim) continue; const id = FL.key(s.date + "_" + s.victim); if(have.has(id)) continue; await db.collection("ir_cases").doc(id).set({ ...s, files: [], createdAt: FL.iso(), createdByName: ctx.name }); add++; }
         $("sMsg").textContent = add ? `${add}건을 추가했습니다.` : "추가할 건이 없습니다(이미 모두 있습니다)."; FL.banner("");
       }catch(err){ FL.onErr(err); $("sMsg").textContent = "불러오지 못했습니다. 관리자에게 Firestore 규칙(ir_cases) 적용을 확인해 달라고 하세요."; }
+    }
+    async function gemJson(file, prompt){
+      const cfg = await lgCfg(), key = cfg.geminiKey || lsKey(); if(!key) throw new Error("Gemini 키를 찾지 못했습니다. 설정 탭에서 키를 입력해 주세요.");
+      const mime = file.type && file.type !== "application/octet-stream" ? file.type : (/\.pdf$/i.test(file.name) ? "application/pdf" : "image/jpeg");
+      const body = JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: await b64(file) } }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } });
+      const models = cfg.model ? [cfg.model] : ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"]; let r = null, err = "";
+      for(const m of models){
+        for(let t = 0; t < 3; t++){
+          r = await fetch(`${GEM}/models/${encodeURIComponent(m)}:generateContent`, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body });
+          if(r.ok) break; const j = await r.json().catch(() => ({})); err = (j.error && j.error.message) || ("AI 호출 실패(" + r.status + ")");
+          if(![500, 502, 503, 504].includes(r.status)) break; await new Promise(z => setTimeout(z, (t + 1) * 3000));
+        }
+        if(r.ok || ![403, 404, 429, 500, 502, 503, 504].includes(r.status)) break;
+      }
+      if(!r.ok) throw new Error(err);
+      const j = await r.json(), txt = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(x => x.text || "").join(""), m = /\{[\s\S]*\}/.exec(txt);
+      if(!m) throw new Error("읽은 결과를 해석하지 못했습니다."); return JSON.parse(m[0]);
+    }
+    async function autoSev(btn){
+      const log = $("sevLog"), say = t => { log.textContent += t + "\n"; log.scrollTop = log.scrollHeight; };
+      log.textContent = ""; say("시작: 구글 로그인 확인 중…");
+      const lab = btn.textContent; try{ btn.disabled = true; btn.textContent = "진행 중…"; await FL.drive.ensureToken(); say("구글 로그인 확인됨"); }catch(e){ btn.disabled = false; btn.textContent = lab; say("실패: " + (e.message || e)); return; }
+      const todo = CASES.filter(c => !c.kind && (c.lost == null || c.lost === "") && (c.files || []).some(f => f.driveId && (f.kinds || []).includes(0)));
+      say(`대상 ${todo.length}건 (조사표가 있고 재해구분·휴업일수가 비어 있는 건)`); let ok = 0, skip = 0, fail = 0, n = 0;
+      const prompt = `이 파일은 산업재해조사표(또는 그것이 포함된 서류 묶음)입니다. 산업재해조사표에서 재해정도를 읽어 JSON 한 개만 출력하세요.
+{"found":true또는false(산업재해조사표를 찾았는지),"death":사망자 수(숫자, 없으면 0),"lostDays":휴업 예상일수(숫자. 휴업일수가 없고 요양 예상일수만 있으면 그 값, 읽을 수 없으면 null),"note":"읽은 근거 한 줄"}
+확실히 읽히지 않으면 lostDays 는 null 로 두세요. 추측하지 마세요.`;
+      try{
+        for(const c of todo){ n++;
+          const f = (c.files || []).filter(x => x.driveId && (x.kinds || []).includes(0)).sort((a, b) => (a.kinds.length - b.kinds.length))[0];
+          try{
+            const blob = await FL.drive.download(f.driveId); if(blob.size > MAXAI){ skip++; say(`건너뜀(파일이 큼): ${c.date} ${c.co || ""}`); continue; }
+            const o = await gemJson(new File([blob], f.name, { type: f.mime || blob.type }), prompt);
+            const death = +o.death || 0, lost = o.lostDays == null || o.lostDays === "" ? null : Math.round(+o.lostDays);
+            if(!o.found || (!death && (lost == null || isNaN(lost)))){ skip++; say(`읽지 못함: ${c.date} ${c.co || ""} — 직접 입력 필요`); continue; }
+            const patch = death ? { kind: KINDS_SEV[0], sevAuto: true } : { lost, kind: lost >= 3 ? KINDS_SEV[1] : KINDS_SEV[2], sevAuto: true };
+            await db.collection("ir_cases").doc(c.id).set({ ...patch, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); ok++;
+            say(`${c.date} ${c.co || ""} → ${death ? "사망 " + death + "명" : "휴업 " + lost + "일"} (${patch.kind})`);
+          }catch(e){ fail++; say("실패: " + c.date + " " + (c.co || "") + " — " + (e.message || e)); if(/로그인/.test(e.message || "")) throw e; }
+          if(n % 10 === 0) say(`  진행 ${n}/${todo.length}`);
+        }
+        say(`끝: 채움 ${ok}건, 읽지 못함·건너뜀 ${skip}건, 실패 ${fail}건. 통계 › 분류 확인·보정 탭에서 「자동」 표시 건을 확인하세요.`);
+      }catch(e){ say("중단: " + (e.message || e) + " — 버튼을 다시 눌러 이어서 하세요(이미 채운 건은 건너뜁니다)."); }
+      btn.disabled = false; btn.textContent = lab;
     }
     async function orgFiles(btn){
       if(!FL.drive.nested){ alert("화면이 예전 버전입니다. 새로고침(Ctrl+F5)한 뒤 다시 시도해 주세요."); return; }
@@ -456,6 +503,7 @@ FL.start({
       const b = e.target.closest("[data-s]"); if(!b) return;
       if(b.dataset.s === "imp"){ importDir(b); return; }
       if(b.dataset.s === "org"){ orgFiles(b); return; }
+      if(b.dataset.s === "sev"){ autoSev(b); return; }
       if(b.dataset.s === "key"){ try{ const v = $("sKey").value.trim(); v ? localStorage.setItem(KEYN, v) : localStorage.removeItem(KEYN); $("sMsg").textContent = ""; alert("저장했습니다."); }catch(_){ alert("이 브라우저에는 저장할 수 없습니다."); } }
     });
 
