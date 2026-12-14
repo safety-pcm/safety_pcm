@@ -418,7 +418,7 @@ FL.start({
       const log = $("sevLog"), say = t => { log.textContent += t + "\n"; log.scrollTop = log.scrollHeight; };
       log.textContent = ""; say("시작: 구글 로그인 확인 중…");
       const lab = btn.textContent; try{ btn.disabled = true; btn.textContent = "진행 중…"; await FL.drive.ensureToken(); say("구글 로그인 확인됨"); }catch(e){ btn.disabled = false; btn.textContent = lab; say("실패: " + (e.message || e)); return; }
-      const todo = CASES.filter(c => !c.kind && (c.lost == null || c.lost === "") && (c.files || []).some(f => f.driveId && (f.kinds || []).includes(0)));
+      const todo = CASES.filter(c => c.cat !== "질병성" && !c.kind && (c.lost == null || c.lost === "") && (c.files || []).some(f => f.driveId && (f.kinds || []).includes(0)));
       say(`대상 ${todo.length}건 (조사표가 있고 재해구분·휴업일수가 비어 있는 건)`); let ok = 0, skip = 0, fail = 0, n = 0;
       const prompt = `이 파일은 산업재해조사표(또는 그것이 포함된 서류 묶음)입니다. 산업재해조사표에서 재해정도를 읽어 JSON 한 개만 출력하세요.
 {"found":true또는false(산업재해조사표를 찾았는지),"death":사망자 수(숫자, 없으면 0),"lostDays":휴업 예상일수(숫자. 휴업일수가 없고 요양 예상일수만 있으면 그 값, 읽을 수 없으면 null),"note":"읽은 근거 한 줄"}
