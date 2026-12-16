@@ -208,11 +208,11 @@
       <label class="f">카드 사용자<select id="stPerson"></select></label>
       <button class="btn" id="btnPrint">인쇄</button>
       <button class="btn" id="btnXlsx">엑셀로 내보내기</button>
-      <span class="hint">거래내역에서 자동으로 ① 유류비 ② 통행료 ③ 기타경비로 나누어 작성됩니다. 카드번호·직책은 설정에서 입력하세요.</span>
+      <span class="hint">거래내역에서 자동으로 ① 유류비 ② 통행료·주차비 ③ 기타경비로 나누어 작성됩니다. 카드번호·직책은 설정에서 입력하세요.</span>
     </div>
   </div>
   <div class="panel noprint" id="tripPanel">
-    <div class="row"><b>차량운행자료 (내비 운행기록 캡처 → ①유류비 자동 등록)</b></div>
+    <div class="row"><b>차량운행자료 (내비 운행기록 캡처 → ①유류비 · ②통행료/주차비 자동 등록)</b></div>
     <div class="row">
       <label class="f">운행일<input type="date" id="tripDate"></label>
       <label class="f">캡처 사진 (편도 1장씩)<input type="file" id="tripFile" accept="image/*"></label>
@@ -220,6 +220,8 @@
       <label class="f">도착지<input id="tripTo" autocomplete="off" placeholder="예: 경부고속철도현장" style="width:160px"></label>
       <label class="f">주행(km)<input id="tripKm" type="number" style="width:80px"></label>
       <label class="f">유류비(원)<input id="tripAmt" type="number" style="width:110px"></label>
+      <label class="f">통행료(원)<input id="tripToll" type="number" style="width:90px"></label>
+      <label class="f">주차비(원)<input id="tripPark" type="number" style="width:90px"></label>
       <button class="btn" id="btnTripAdd">추가</button>
     </div>
     <div class="row"><span class="hint" id="tripStat">사진을 고르면 거리·연료비를 읽어 채워 줍니다. 추가하면 ①유류비 내역이 함께 만들어지고, 인쇄·엑셀에 운행자료가 붙습니다. 왕복은 한 장씩 따로 추가하세요.</span></div>
@@ -342,7 +344,7 @@ function classify(t){
 }
 const monthOf = t => Number(String(t.date || "").slice(5, 7)) || 0;
 const yearOf = t => Number(String(t.date || "").slice(0, 4)) || 0;
-function secOf(t){ const d = t.desc || ""; if(/주유|유류/.test(d)) return 1; if(/톨|통행|하이패스/.test(d)) return 2; return 3; }
+function secOf(t){ const d = t.desc || ""; if(/주유|유류/.test(d)) return 1; if(/톨|통행|하이패스|주차/.test(d)) return 2; return 3; }
 
 /* ---------- 탭 ---------- */
 const TG = {rc:"pay", tx:"pay", st:"pay", sm:"bud", bd:"bud", cf:"cf"}, TFIRST = {pay:"rc", bud:"sm"};
@@ -772,7 +774,7 @@ async function renderTrips(reload){
   const y = Number($("stYear").value) || S.year, m = Number($("stMonth").value), pre = y + "-" + pad2(m), d = $("tripDate");
   if(!d.value || !d.value.startsWith(pre)) d.value = pre + "-01";
   const tp = tripSel();
-  $("tripList").innerHTML = tp.length ? tp.map((x, i) => '<div style="border:1px solid #ccd;border-radius:6px;padding:6px;width:220px"><div style="font-size:12px;margin-bottom:4px">NO.' + (i + 1) + " · " + esc(x.date) + ' <button class="btn" data-tdel="' + x.id + '" style="float:right;padding:0 6px">삭제</button></div>' + (x.from ? '<div style="font-size:12px;margin-bottom:4px">' + esc(x.from) + "→" + esc(x.to) + " · " + won(x.amount) + "원" + (x.km ? " · " + x.km + "km" : "") + "</div>" : "") + '<img src="' + x.data + '" style="width:100%"></div>').join("") : '<span class="hint">이 달에 등록된 운행자료가 없습니다.</span>';
+  $("tripList").innerHTML = tp.length ? tp.map((x, i) => '<div style="border:1px solid #ccd;border-radius:6px;padding:6px;width:220px"><div style="font-size:12px;margin-bottom:4px">NO.' + (i + 1) + " · " + esc(x.date) + ' <button class="btn" data-tdel="' + x.id + '" style="float:right;padding:0 6px">삭제</button></div>' + (x.from ? '<div style="font-size:12px;margin-bottom:4px">' + esc(x.from) + "→" + esc(x.to) + " · " + won(x.amount) + "원" + (x.toll ? " · 통행 " + won(x.toll) : "") + (x.park ? " · 주차 " + won(x.park) : "") + (x.km ? " · " + x.km + "km" : "") + "</div>" : "") + '<img src="' + x.data + '" style="width:100%"></div>').join("") : '<span class="hint">이 달에 등록된 운행자료가 없습니다.</span>';
 }
 ["stYear", "stMonth", "stPerson"].forEach(id => $(id).addEventListener("change", () => renderTrips()));
 document.querySelector('[data-t="st"]').addEventListener("click", () => renderTrips(true));
@@ -781,27 +783,29 @@ $("tripFile").addEventListener("change", async () => {
   const key = S.aiKey || S.lgKey; if(!key){ st.textContent = "AI 키가 없어 금액을 직접 입력해 주세요."; return; }
   st.innerHTML = '<span class="spin"></span>캡처에서 거리·연료비를 읽는 중…';
   try{ const r = (await aiTrip(key, toJpeg(await loadImg(f), 1400, .85)))[0] || {};
-    if(Number(r.km)) $("tripKm").value = Math.round(Number(r.km)); if(Number(r.fuel)) $("tripAmt").value = Number(r.fuel);
+    if(Number(r.km)) $("tripKm").value = Math.round(Number(r.km)); if(Number(r.fuel)) $("tripAmt").value = Number(r.fuel); if(Number(r.toll)) $("tripToll").value = Number(r.toll);
     st.textContent = Number(r.fuel) ? "연료비를 읽었습니다. 출발·도착지와 금액을 확인하고 '추가'를 누르세요." : "연료비를 읽지 못했습니다. 금액을 직접 입력해 주세요.";
   }catch(e){ console.warn(e); st.textContent = "자동으로 읽지 못했습니다(" + e.message + "). 금액을 직접 입력해 주세요."; }
 });
 $("btnTripAdd").addEventListener("click", async () => {
   const st = $("tripStat"), f = $("tripFile").files[0], date = $("tripDate").value, pn = $("stPerson").value;
-  const from = $("tripFrom").value.trim(), to = $("tripTo").value.trim(), km = Number($("tripKm").value) || 0, amt = Number($("tripAmt").value) || 0;
+  const from = $("tripFrom").value.trim(), to = $("tripTo").value.trim(), km = Number($("tripKm").value) || 0, amt = Number($("tripAmt").value) || 0, toll = Number($("tripToll").value) || 0, park = Number($("tripPark").value) || 0;
   if(!f || !date){ st.textContent = "운행일과 캡처 사진을 선택해 주세요."; return; }
   if(!amt){ st.textContent = "유류비(연료비) 금액을 입력해 주세요."; return; }
   if(!from || !to){ st.textContent = "출발지와 도착지를 입력해 주세요."; return; }
   st.textContent = "저장 중…";
   try{ const data = toJpeg(await loadImg(f), 1100, .8);
-    const tref = db.collection("ex_config").doc(), xref = db.collection("ex_txns").doc(), b = db.batch();
-    b.set(tref, { kind:"trip", person:pn, date, data, from, to, km, amount:amt, txId:xref.id, createdAt:iso(), createdBy:S.user.uid });
+    const tref = db.collection("ex_config").doc(), xref = db.collection("ex_txns").doc(), xt = toll ? db.collection("ex_txns").doc() : null, xp = park ? db.collection("ex_txns").doc() : null, b = db.batch();
+    b.set(tref, { kind:"trip", person:pn, date, data, from, to, km, amount:amt, toll, park, txId:xref.id, txIds:[xt && xt.id, xp && xp.id].filter(Boolean), createdAt:iso(), createdBy:S.user.uid });
     b.set(xref, { seq:seqNext(), date, person:pn, amount:amt, merchant:"", bizNo:"", from, to, km, desc:"자차유류비(" + from + "→" + to + ")", src:"trip", tripId:tref.id, createdAt:iso(), createdBy:S.user.uid });
+    const mk = (ref, amount, label) => b.set(ref, { seq:seqNext(), date, person:pn, amount, merchant:"", bizNo:"", from, to, km:0, desc:label + "(" + from + "→" + to + ")", src:"trip", tripId:tref.id, createdAt:iso(), createdBy:S.user.uid });
+    if(xt) mk(xt, toll, "통행료"); if(xp) mk(xp, park, "주차비");
     await b.commit();
-    $("tripFile").value = ""; $("tripAmt").value = ""; $("tripKm").value = ""; st.textContent = "①유류비에 " + won(amt) + "원을 등록했습니다."; await renderTrips(true);
+    $("tripFile").value = ""; $("tripAmt").value = ""; $("tripToll").value = ""; $("tripPark").value = ""; $("tripKm").value = ""; st.textContent = "①유류비 " + won(amt) + "원" + (toll ? " · ②통행료 " + won(toll) + "원" : "") + (park ? " · ②주차비 " + won(park) + "원" : "") + " 등록했습니다."; await renderTrips(true);
   }catch(e){ console.warn(e); st.textContent = "저장하지 못했습니다: " + e.message; }
 });
-$("tripList").addEventListener("click", async e => { const id = e.target.dataset && e.target.dataset.tdel; if(!id || !confirm("이 운행자료와 연결된 유류비 내역을 함께 삭제할까요?")) return;
-  try{ const tr = TRIPS.find(x => x.id === id), b = db.batch(); b.delete(db.collection("ex_config").doc(id)); if(tr && tr.txId) b.delete(db.collection("ex_txns").doc(tr.txId)); await b.commit(); await renderTrips(true); }catch(err){ console.warn(err); $("tripStat").textContent = "삭제하지 못했습니다."; } });
+$("tripList").addEventListener("click", async e => { const id = e.target.dataset && e.target.dataset.tdel; if(!id || !confirm("이 운행자료와 연결된 유류비·통행료·주차비 내역을 함께 삭제할까요?")) return;
+  try{ const tr = TRIPS.find(x => x.id === id), b = db.batch(); b.delete(db.collection("ex_config").doc(id)); if(tr && tr.txId) b.delete(db.collection("ex_txns").doc(tr.txId)); ((tr && tr.txIds) || []).forEach(i => b.delete(db.collection("ex_txns").doc(i))); await b.commit(); await renderTrips(true); }catch(err){ console.warn(err); $("tripStat").textContent = "삭제하지 못했습니다."; } });
 async function mergeImgs(srcs){
   const ims = await Promise.all(srcs.map(s => new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = s; })));
   const w = Math.max(...ims.map(i => i.naturalWidth)); let h = 0;
