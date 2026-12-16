@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>산업안전보건관리비 총괄(본사)</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "sc";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   산업안전보건관리비 총괄(본사) — 현장별 산안비 집계 (읽기 전용)
+   현장의 「산업안전보건관리비」 도구(cost-use.html)에 입력한 데이터를 본사에서 한눈에 모아 봅니다.
+   - sc_sites : 현장별 계상액(항목별) · 누계 공정률(progMonth)
+   - sc_items : 사용내역 1건 = 문서 1개 (proc 값이 있으면 분리발주 공정 사용분)
+   - pc_meetings/_config.orgchart : 현장 조직도의 분리발주 업체 산안비 계상액
+   원칙: 원청 사용분과 분리발주 공정은 따로 집계합니다(분리발주는 원청 합계에 넣지 않음).
+         사용액은 입력된 장부(공급가액 기준) 그대로 집계합니다.
+   ========================================================================= */
+FL.start({
+  key: "sc", title: "산업안전보건관리비 총괄(본사)",
+  tabs: [["s", "현장별 총괄"], ["c", "항목별 집계"], ["m", "월별 사용"]],
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc, num = FL.num;
+    document.head.insertAdjacentHTML("beforeend", "<style>main{max-width:1280px!important}</style>");
+    const CATS = ["안전관리자·보건관리자의 임금 등", "안전시설비 등", "보호구 등", "안전보건진단비 등", "안전보건교육비 등", "근로자 건강장해예방비 등", "건설재해예방전문지도기관 기술지도비", "본사 전담조직 근로자 임금 등", "위험성평가 등에 따른 소요비용"];
+    const CATN = CATS.map((c, i) => `${i + 1}. ${c}`);
+    const fmt = n => Math.round(n || 0).toLocaleString("ko-KR");
+    const pct = (a, b) => b > 0 ? (a / b * 100).toFixed(1) + "%" : "-";
+    const ymOf = d => String(d || "").slice(0, 7);
+    const monthOf = x => x.month || ymOf(x.usedAt);
+    const LIMIT = 5000;
+    const th = "border:1px solid var(--line);padding:6px 8px;white-space:nowrap;background:var(--surface-2)";
+    const td = "border:1px solid var(--line);padding:6px 8px";
+    const R = "text-align:right", C = "text-align:center";
+    let sites = {}, items = [], OC = {}, M = "", mTouched = false, loadedS = false, loadedI = false;
+
+    /* ---------- 집계 ---------- */
+    const siteNames = () => { const out = FL.siteList.slice(); Object.keys(sites).forEach(n => { if(!out.includes(n)) out.push(n); }); return out; };
+    const budgetOf = s => {
+      const b = (s && s.budget) || [], arr = CATS.map((_, i) => num(b[i])), sum = arr.reduce((a, v) => a + v, 0);
+      return { arr, sum, total: num(s && s.budgetTotal) || sum };
+    };
+    const progOf = (s, ym) => {
+      const pm = (s && s.progMonth) || {}, ks = Object.keys(pm).filter(k => k <= ym && String(pm[k]).trim() !== "").sort();
+      return ks.length ? { v: num(pm[ks[ks.length - 1]]), m: ks[ks.length - 1] } : null;
+    };
+    const mainItems = name => items.filter(x => x.site === name && !x.proc);
+    function calcSite(name, ym){
+      const s = sites[name], bd = budgetOf(s), its = mainItems(name);
+      const cur = its.filter(x => monthOf(x) === ym).reduce((a, x) => a + num(x.amount), 0);
+      const cat = CATS.map((_, i) => its.filter(x => x.catIdx === i && monthOf(x) <= ym).reduce((a, x) => a + num(x.amount), 0));
+      const cum = cat.reduce((a, v) => a + v, 0);
+      const pg = progOf(s, ym);
+      return { name, has: !!s || its.length > 0, bd, tb: bd.total, cur, cum, cat, bal: bd.total - cum, rate: bd.total > 0 ? cum / bd.total * 100 : null, pg, n: its.length };
+    }
+    function procRows(name, ym){
+      const o = OC[FL.key(name)], cos = ((o && o.cos) || []).filter(c => c.name && (c.kind || "").startsWith("분리"));
+      const its = items.filter(x => x.site === name && x.proc && monthOf(x) <= ym);
+      const rows = cos.map(c => { const u = its.filter(x => x.proc === c.name).reduce((a, x) => a + num(x.amount), 0); return { site: name, proc: c.name, trade: c.trade || "", bg: num(c.safety), used: u, reg: true }; });
+      const known = new Set(cos.map(c => c.name));
+      [...new Set(its.map(x => x.proc))].filter(p => !known.has(p)).forEach(p => rows.push({ site: name, proc: p, trade: "", bg: 0, used: its.filter(x => x.proc === p).reduce((a, x) => a + num(x.amount), 0), reg: false }));
+      return rows;
+    }
+    const allMonths = () => {
+      const set = new Set(); items.forEach(x => { const m = monthOf(x); if(m) set.add(m); });
+      const arr = [...set].sort(); if(!arr.length) return [];
+      const out = []; let [y, m] = arr[0].split("-").map(Number); const [ly, lm] = arr[arr.length - 1].split("-").map(Number);
+      while(y < ly || (y === ly && m <= lm)){ out.push(`${y}-${String(m).padStart(2, "0")}`); m++; if(m > 12){ m = 1; y++; } }
+      return out;
+    };
+    const monthSel = () => { const ms = allMonths().slice().reverse(); if(M && !ms.includes(M)) ms.unshift(M);
+      return `<label class="first">기준월 (누계는 이 달까지)</label><select id="mSel">${ms.map(m => `<option${m === M ? " selected" : ""}>${m}</option>`).join("")}</select>`; };
+
+    /* ---------- 1. 현장별 총괄 ---------- */
+    function sumRows(){
+      const rows = siteNames().map(n => calcSite(n, M));
+      const withB = rows.filter(r => r.tb > 0);
+      const t = { tb: withB.reduce((a, r) => a + r.tb, 0), cumB: withB.reduce((a, r) => a + r.cum, 0), cur: rows.reduce((a, r) => a + r.cur, 0), cum: rows.reduce((a, r) => a + r.cum, 0) };
+      t.bal = t.tb - t.cumB; return { rows, t, nB: withB.length };
+    }
+    function procTable(){
+      const rows = []; siteNames().forEach(n => procRows(n, M).forEach(r => rows.push(r)));
+      const bg = rows.reduce((a, r) => a + r.bg, 0), used = rows.reduce((a, r) => a + r.used, 0);
+      return { rows, bg, used };
+    }
+    function gapCell(r){
+      if(!r.pg || r.rate == null) return `<td style="${td};${C}">-</td>`;
+      const g = r.rate - r.pg.v;
+      return `<td style="${td};${C};${g > 0 ? "color:#b91c1c;font-weight:700" : ""}">${g > 0 ? "+" : ""}${g.toFixed(1)}%p</td>`;
+    }
+    function renderS(){
+      const host = $("v-s"); if(!host) return;
+      const { rows, t, nB } = sumRows(), P = procTable();
+      host.innerHTML = `<div class="card"><h2>현장별 산업안전보건관리비 총괄 (원청 사용분)</h2>
+        <div class="hint" style="margin:0 0 10px">현장의 「산업안전보건관리비」에 입력한 사용내역을 현장별로 모아 보여 줍니다(읽기 전용). 입력·수정은 각 현장 화면에서 합니다. 분리발주 공정은 아래에 따로 집계하며 이 합계에 포함되지 않습니다.</div>
+        ${monthSel()}
+        <div class="btns" style="margin:10px 0;display:flex;flex-wrap:wrap;gap:6px"><span class="tag">현장 ${rows.length}곳</span><span class="tag">계상액 입력 ${nB}곳</span><span class="tag">계상액 합계 ${fmt(t.tb)}원</span><span class="tag">누계 사용 ${fmt(t.cum)}원</span><span class="tag">사용률 ${pct(t.cumB, t.tb)}</span></div>
+        <div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
+          <tr>${["현장", "계상액(원)", (M.slice(5) || "") + "월 사용", "누계 사용", "잔액", "사용률", "누계 공정률", "사용률-공정률"].map(h => `<th style="${th}">${h}</th>`).join("")}</tr>
+          ${rows.map(r => `<tr style="${r.has ? "" : "color:var(--ink-faint)"}"><td style="${td}">${esc(r.name)}${r.has ? "" : " <span style='font-size:11px'>(입력 전)</span>"}</td>
+            <td style="${td};${R}">${r.tb ? fmt(r.tb) : `<span style="color:#b45309">미입력</span>`}</td><td style="${td};${R}">${fmt(r.cur)}</td><td style="${td};${R}">${fmt(r.cum)}</td>
+            <td style="${td};${R}">${r.tb ? fmt(r.bal) : "-"}</td><td style="${td};${C}">${r.rate == null ? "-" : r.rate.toFixed(1) + "%"}</td>
+            <td style="${td};${C}">${r.pg ? r.pg.v + "%" : "-"}</td>${gapCell(r)}</tr>`).join("")}
+          <tr style="background:var(--surface-2);font-weight:700"><td style="${td}">합 계</td><td style="${td};${R}">${fmt(t.tb)}</td><td style="${td};${R}">${fmt(t.cur)}</td><td style="${td};${R}">${fmt(t.cum)}</td><td style="${td};${R}">${fmt(t.bal)}</td><td style="${td};${C}">${pct(t.cumB, t.tb)}</td><td style="${td}"></td><td style="${td}"></td></tr>
+        </table></div>
+        <div class="hint">· 합계의 잔액·사용률은 계상액이 입력된 현장만 기준으로 계산합니다. · 「사용률-공정률」이 +이면 공정에 비해 산안비를 빨리 쓰고 있다는 뜻입니다(붉은색). 누계 공정률은 현장의 월별 사용내역서에 입력한 값입니다.</div>
+        <div class="btns" style="margin-top:10px"><button class="sbtn pri" type="button" data-act="printS">총괄표 출력 (A4 가로)</button></div>
+      </div>
+      <div class="card"><h2>분리발주 공정 (원청 합계와 별도 집계)</h2>
+        ${P.rows.length ? `<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
+          <tr>${["현장", "공정(업체)", "공종", "계상액(원)", "누계 사용", "잔액", "사용률"].map(h => `<th style="${th}">${h}</th>`).join("")}</tr>
+          ${P.rows.map(r => `<tr><td style="${td}">${esc(r.site)}</td><td style="${td}">${esc(r.proc)}${r.reg ? "" : " <span style='font-size:11px;color:#b45309'>(조직도 미등록)</span>"}</td><td style="${td}">${esc(r.trade)}</td>
+            <td style="${td};${R}">${r.bg ? fmt(r.bg) : `<span style="color:#b45309">미입력</span>`}</td><td style="${td};${R}">${fmt(r.used)}</td><td style="${td};${R}">${r.bg ? fmt(r.bg - r.used) : "-"}</td><td style="${td};${C}">${pct(r.used, r.bg)}</td></tr>`).join("")}
+          <tr style="background:var(--surface-2);font-weight:700"><td style="${td}" colspan="3">분리발주 합계</td><td style="${td};${R}">${fmt(P.bg)}</td><td style="${td};${R}">${fmt(P.used)}</td><td style="${td};${R}">${fmt(P.bg - P.used)}</td><td style="${td};${C}">${pct(P.used, P.bg)}</td></tr>
+        </table></div>` : `<div class="empty">분리발주 공정이 없거나 사용내역이 없습니다.</div>`}
+      </div>`;
+    }
+    function docS(){
+      const { rows, t } = sumRows(), P = procTable(), tdp = "text-align:right";
+      return `<div class="fm"><h1 style="font-size:15pt">산업안전보건관리비 현장별 총괄표</h1>
+        <div class="meta"><span>기준월 : ${esc(M)} (누계는 해당 월까지)</span><span>단위 : 원 · 공급가액 기준</span></div>
+        <table><tr><th style="width:20%">현 장</th><th>계상액</th><th>${esc(M.slice(5))}월 사용</th><th>누계 사용</th><th>잔 액</th><th style="width:8%">사용률</th><th style="width:9%">누계공정률</th></tr>
+        ${rows.map(r => `<tr><td>${esc(r.name)}</td><td style="${tdp}">${r.tb ? fmt(r.tb) : ""}</td><td style="${tdp}">${fmt(r.cur)}</td><td style="${tdp}">${fmt(r.cum)}</td><td style="${tdp}">${r.tb ? fmt(r.bal) : ""}</td><td class="c">${r.rate == null ? "" : r.rate.toFixed(1) + "%"}</td><td class="c">${r.pg ? r.pg.v + "%" : ""}</td></tr>`).join("")}
+        <tr><th>합 계</th><td style="${tdp}"><b>${fmt(t.tb)}</b></td><td style="${tdp}"><b>${fmt(t.cur)}</b></td><td style="${tdp}"><b>${fmt(t.cum)}</b></td><td style="${tdp}"><b>${fmt(t.bal)}</b></td><td class="c"><b>${pct(t.cumB, t.tb)}</b></td><td></td></tr></table>
+        ${P.rows.length ? `<div class="sec">분리발주 공정 (원청 합계에 포함하지 않음)</div>
+        <table><tr><th style="width:18%">현 장</th><th>공정(업체)</th><th>계상액</th><th>누계 사용</th><th>잔 액</th><th style="width:8%">사용률</th></tr>
+        ${P.rows.map(r => `<tr><td>${esc(r.site)}</td><td>${esc(r.proc)}${r.trade ? " (" + esc(r.trade) + ")" : ""}</td><td style="${tdp}">${r.bg ? fmt(r.bg) : ""}</td><td style="${tdp}">${fmt(r.used)}</td><td style="${tdp}">${r.bg ? fmt(r.bg - r.used) : ""}</td><td class="c">${r.bg ? pct(r.used, r.bg) : ""}</td></tr>`).join("")}
+        <tr><th colspan="2">합 계</th><td style="${tdp}"><b>${fmt(P.bg)}</b></td><td style="${tdp}"><b>${fmt(P.used)}</b></td><td style="${tdp}"><b>${fmt(P.bg - P.used)}</b></td><td class="c"><b>${pct(P.used, P.bg)}</b></td></tr></table>` : ""}
+        <p class="note">※ 합계의 잔액·사용률은 계상액이 입력된 현장만 기준입니다.</p></div>`;
+    }
+
+    /* ---------- 2. 항목별 집계 ---------- */
+    function catData(){
+      const rows = siteNames().map(n => calcSite(n, M)).filter(r => r.has);
+      const bTot = CATS.map((_, i) => rows.reduce((a, r) => a + r.bd.arr[i], 0)), uTot = CATS.map((_, i) => rows.reduce((a, r) => a + r.cat[i], 0));
+      return { rows, bTot, uTot };
+    }
+    function renderC(){
+      const host = $("v-c"); if(!host) return;
+      const { rows, bTot, uTot } = catData(), sb = bTot.reduce((a, v) => a + v, 0), su = uTot.reduce((a, v) => a + v, 0);
+      host.innerHTML = `<div class="card"><h2>항목별 집계 (9개 사용항목 × 현장, 누계 사용액)</h2>
+        ${monthSel()}
+        ${rows.length ? `<div style="overflow:auto;margin-top:10px"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
+          <tr><th style="${th}">항목</th><th style="${th}">계상액 합계</th><th style="${th}">누계 사용 합계</th><th style="${th}">사용률</th>${rows.map(r => `<th style="${th}">${esc(r.name)}</th>`).join("")}</tr>
+          ${CATN.map((c, i) => `<tr><td style="${td}">${esc(c)}</td><td style="${td};${R}">${bTot[i] ? fmt(bTot[i]) : ""}</td><td style="${td};${R}"><b>${fmt(uTot[i])}</b></td><td style="${td};${C}">${bTot[i] ? pct(uTot[i], bTot[i]) : "-"}</td>${rows.map(r => `<td style="${td};${R}">${r.cat[i] ? fmt(r.cat[i]) : ""}</td>`).join("")}</tr>`).join("")}
+          <tr style="background:var(--surface-2);font-weight:700"><td style="${td}">합 계</td><td style="${td};${R}">${fmt(sb)}</td><td style="${td};${R}">${fmt(su)}</td><td style="${td};${C}">${pct(su, sb)}</td>${rows.map(r => `<td style="${td};${R}">${fmt(r.cum)}</td>`).join("")}</tr>
+        </table></div>
+        <div class="hint">원청 사용분만 집계합니다(분리발주 공정 제외). 현장 열은 누계 사용액이며, 계상액은 항목별로 입력된 금액의 합이라 「현장별 총괄」의 계상액 합계(현장 계상 총액 입력 시 그 값)와 다를 수 있습니다.</div>
+        <div class="btns" style="margin-top:10px"><button class="sbtn pri" type="button" data-act="printC">항목별 집계표 출력 (A4 가로)</button></div>` : `<div class="empty">집계할 현장 데이터가 없습니다.</div>`}
+      </div>`;
+    }
+    function docC(){
+      const { rows, bTot, uTot } = catData(), sb = bTot.reduce((a, v) => a + v, 0), su = uTot.reduce((a, v) => a + v, 0), tdp = "text-align:right";
+      return `<div class="fm"><h1 style="font-size:15pt">산업안전보건관리비 항목별 집계표</h1>
+        <div class="meta"><span>기준월 : ${esc(M)} (누계는 해당 월까지) · 원청 사용분</span><span>단위 : 원</span></div>
+        <table><tr><th style="width:22%">항 목</th><th>계상액 합계</th><th>누계 사용</th><th style="width:7%">사용률</th>${rows.map(r => `<th>${esc(r.name)}</th>`).join("")}</tr>
+        ${CATN.map((c, i) => `<tr><td>${esc(c)}</td><td style="${tdp}">${bTot[i] ? fmt(bTot[i]) : ""}</td><td style="${tdp}">${fmt(uTot[i])}</td><td class="c">${bTot[i] ? pct(uTot[i], bTot[i]) : ""}</td>${rows.map(r => `<td style="${tdp}">${r.cat[i] ? fmt(r.cat[i]) : ""}</td>`).join("")}</tr>`).join("")}
+        <tr><th>합 계</th><td style="${tdp}"><b>${fmt(sb)}</b></td><td style="${tdp}"><b>${fmt(su)}</b></td><td class="c"><b>${pct(su, sb)}</b></td>${rows.map(r => `<td style="${tdp}"><b>${fmt(r.cum)}</b></td>`).join("")}</tr></table></div>`;
+    }
+
+    /* ---------- 3. 월별 사용 ---------- */
+    function monthData(){
+      const names = siteNames().filter(n => mainItems(n).length), ms = allMonths();
+      let run = 0;
+      const rows = ms.map(m => {
+        const per = names.map(n => mainItems(n).filter(x => monthOf(x) === m).reduce((a, x) => a + num(x.amount), 0));
+        const cur = per.reduce((a, v) => a + v, 0); run += cur;
+        const proc = items.filter(x => x.proc && monthOf(x) === m).reduce((a, x) => a + num(x.amount), 0);
+        return { m, per, cur, cum: run, proc };
+      });
+      return { names, rows };
+    }
+    function renderM(){
+      const host = $("v-m"); if(!host) return;
+      const { names, rows } = monthData();
+      host.innerHTML = `<div class="card"><h2>월별 사용 현황 (현장별 당월 사용액)</h2>
+        ${rows.length ? `<div style="overflow:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">
+          <tr><th style="${th}">월</th>${names.map(n => `<th style="${th}">${esc(n)}</th>`).join("")}<th style="${th}">당월 합계</th><th style="${th}">누계</th><th style="${th}">분리발주(별도)</th></tr>
+          ${rows.slice().reverse().map(r => `<tr><td style="${td};${C}">${r.m}</td>${r.per.map(v => `<td style="${td};${R}">${v ? fmt(v) : ""}</td>`).join("")}<td style="${td};${R}"><b>${fmt(r.cur)}</b></td><td style="${td};${R}">${fmt(r.cum)}</td><td style="${td};${R};color:var(--ink-soft)">${r.proc ? fmt(r.proc) : ""}</td></tr>`).join("")}
+          <tr style="background:var(--surface-2);font-weight:700"><td style="${td};${C}">계</td>${names.map((_, k) => `<td style="${td};${R}">${fmt(rows.reduce((a, r) => a + r.per[k], 0))}</td>`).join("")}<td style="${td};${R}">${fmt(rows.reduce((a, r) => a + r.cur, 0))}</td><td style="${td}"></td><td style="${td};${R}">${fmt(rows.reduce((a, r) => a + r.proc, 0))}</td></tr>
+        </table></div>
+        <div class="hint">최근 달이 위에 표시됩니다. 현장 열과 합계·누계는 원청 사용분이고, 분리발주 공정 사용액은 맨 오른쪽에 따로 표시합니다.</div>
+        <div class="btns" style="margin-top:10px"><button class="sbtn pri" type="button" data-act="printM">월별 사용표 출력 (A4 가로)</button></div>` : `<div class="empty">입력된 사용내역이 없습니다.</div>`}
+      </div>`;
+    }
+    function docM(){
+      const { names, rows } = monthData(), tdp = "text-align:right";
+      return `<div class="fm"><h1 style="font-size:15pt">산업안전보건관리비 월별 사용 현황</h1>
+        <div class="meta"><span>원청 사용분(분리발주 별도)</span><span>단위 : 원 · 공급가액 기준</span></div>
+        <table><tr><th style="width:9%">월</th>${names.map(n => `<th>${esc(n)}</th>`).join("")}<th>당월 합계</th><th>누계</th><th>분리발주(별도)</th></tr>
+        ${rows.map(r => `<tr><td class="c">${r.m}</td>${r.per.map(v => `<td style="${tdp}">${v ? fmt(v) : ""}</td>`).join("")}<td style="${tdp}"><b>${fmt(r.cur)}</b></td><td style="${tdp}">${fmt(r.cum)}</td><td style="${tdp}">${r.proc ? fmt(r.proc) : ""}</td></tr>`).join("")}
+        <tr><th>계</th>${names.map((_, k) => `<td style="${tdp}"><b>${fmt(rows.reduce((a, r) => a + r.per[k], 0))}</b></td>`).join("")}<td style="${tdp}"><b>${fmt(rows.reduce((a, r) => a + r.cur, 0))}</b></td><td></td><td style="${tdp}"><b>${fmt(rows.reduce((a, r) => a + r.proc, 0))}</b></td></tr></table></div>`;
+    }
+
+    /* ---------- 공통 ---------- */
+    function pickMonth(){
+      if(mTouched) return;
+      const ms = allMonths(), cur = FL.today().slice(0, 7);
+      M = ms.length ? ms[ms.length - 1] : cur;
+    }
+    function renderAll(){ if(!loadedS || !loadedI) return; pickMonth(); renderS(); renderC(); renderM(); }
+    document.addEventListener("change", e => { if(e.target.id === "mSel"){ M = e.target.value; mTouched = true; renderAll(); } });
+    document.addEventListener("click", e => {
+      const b = e.target.closest("[data-act]"); if(!b) return;
+      if(b.dataset.act === "printS") FL.showDoc(docS(), true);
+      else if(b.dataset.act === "printC") FL.showDoc(docC(), true);
+      else if(b.dataset.act === "printM") FL.showDoc(docM(), true);
+    });
+    FL.onSites(() => renderAll());
+    db.collection("sc_sites").onSnapshot(s => { sites = {}; s.docs.forEach(d => { const v = d.data(); if(v && v.site) sites[v.site] = v; }); loadedS = true; FL.banner(""); renderAll(); }, FL.onErr);
+    db.collection("sc_items").orderBy("usedAt", "desc").limit(LIMIT).onSnapshot(s => {
+      items = s.docs.map(d => ({ id: d.id, ...d.data() })); loadedI = true;
+      FL.banner(items.length >= LIMIT ? `사용내역이 ${LIMIT}건 이상이라 오래된 일부가 집계에서 빠졌을 수 있습니다. 관리자에게 알려 주세요.` : "");
+      renderAll();
+    }, FL.onErr);
+    db.collection("pc_meetings").doc("_config").onSnapshot(s => { OC = s.exists ? (s.data().orgchart || {}) : {}; renderAll(); }, () => {});
+  }
+});
+</script>
+</body>
+</html>
