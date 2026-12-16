@@ -928,13 +928,13 @@ $("btnPrint").addEventListener("click", async () => {
   w.document.write("<p style='font:14px sans-serif;padding:20px'>인쇄 문서를 준비하는 중…</p>");
   const y = Number($("stYear").value) || S.year, m = Number($("stMonth").value), pn = $("stPerson").value;
   const list = S.txns.filter(t => t.person === pn && yearOf(t) === y && monthOf(t) === m).sort((a, b) => (secOf(a) - secOf(b)) || txCmp(a, b));
-  let pages = "", k = 0; const pseen = {};
+  let pages = "", k = 0; const pseen = {}, fuelCards = [];
   for(const t of list){ if(!t.hasImg) continue; let d = null;
     try{ d = (await db.collection("ex_imgs").doc(t.id).get()).data(); }catch(e){}
     if(!d) continue;
-    const arr = [d.data].concat(d.extra || []); const one = arr.length > 1 ? await mergeImgs(arr) : arr[0]; const kk = one.length + ":" + one.slice(-80); if(pseen[kk]) continue; pseen[kk] = 1; k++; pages += '<div class="rc"><div class="rh"></div><img src="' + one + '"></div>'; }
+    const arr = [d.data].concat(d.extra || []); const one = arr.length > 1 ? await mergeImgs(arr) : arr[0]; const kk = one.length + ":" + one.slice(-80); if(pseen[kk]) continue; pseen[kk] = 1; k++; if(secOf(t) === 1 && t.src !== "trip"){ fuelCards.push({ data:one, date:t.date, createdAt:t.createdAt || "" }); continue; } pages += '<div class="rc"><div class="rh"></div><img src="' + one + '"></div>'; }
   if(!window.__tripsLoaded) await loadTrips();
-  { const tp = tripSel(); let tripHtml = "";
+  { const tp = tripSel().concat(fuelCards).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0); let tripHtml = "";
     for(let i = 0; i < tp.length; i += 6){ tripHtml += '<div class="rc tp"><div class="th">차량운행자료</div><div class="tg">' + tp.slice(i, i + 6).map((x, j) => '<div class="tc"><div class="tci"><img src="' + x.data + '"></div><table class="tcap"><tr><td style="width:13%">NO.</td><td style="width:11%">' + (i + j + 1) + '</td><td style="width:15%">날짜</td><td>' + (p => p[0] + "년 " + Number(p[1]) + "월 " + Number(p[2]) + "일")(String(x.date).split("-")) + '</td></tr></table></div>').join("") + '</div></div>'; }
     pages = tripHtml + pages; }
   const css = 'body{font:12px/1.5 "Malgun Gothic",sans-serif;color:#000;margin:0}.st{padding:12mm}h3{text-align:center;font-size:18px}table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border:1px solid #000;padding:3px 5px}th{background:#eee}.nb td{border:0}.rc{page-break-before:always;padding:12mm;text-align:center}.rh{height:16mm}.rc img{max-width:100%;max-height:240mm;object-fit:contain}.tp{text-align:left}.th{font-size:18px;text-align:center;margin-bottom:6mm}.tg{display:grid;grid-template-columns:1fr 1fr;gap:5mm 8mm}.tc{break-inside:avoid;border:1px solid #000}.tci{height:66mm;text-align:left;padding:1.5mm;border-bottom:1px solid #000}.tci img{width:auto;max-width:100%;max-height:63mm}.tcap{width:100%;border-collapse:collapse;text-align:center;font-size:11px;margin:0}.tcap td{border:1px solid #000;padding:2px}@page{size:A4;margin:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.st{width:210mm;box-sizing:border-box}' + smCss("");
