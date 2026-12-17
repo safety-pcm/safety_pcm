@@ -181,7 +181,8 @@
       <span class="hint">자동 항목은 거래내역 분류에서 월별로 반영되고, 파란색 칸은 직접 입력하면 바로 저장됩니다(지출결의서 금액 등). 기준월 이후 달은 집계에서 제외됩니다.</span></div>
     <div class="scroll"><table id="bdTbl"></table></div>
     <div class="aistat" id="bdWarn"></div>
-    <label class="f" style="margin-top:8px">비고 · 지출결의 내용을 직접 입력 (인쇄·엑셀 하단에 들어갑니다)<textarea id="bdMemo" rows="8" style="width:100%" autocomplete="off" name="bd_memo_x"></textarea></label>
+    <label class="f" style="margin-top:8px">지출결의서 품의 내용 (인쇄·엑셀에 들어갑니다 · 줄바꿈으로 구분)<textarea id="bdPumui" rows="6" style="width:100%" autocomplete="off" name="bd_pumui_x"></textarea></label>
+    <label class="f" style="margin-top:8px">비고<textarea id="bdMemo" rows="8" style="width:100%" autocomplete="off" name="bd_memo_x"></textarea></label>
   </div>
   <div class="panel">
     <h2>지출결의서 스캔본 보관 <span class="hint">· 지출결의서 스캔본(사진·PDF)을 올려 보관만 합니다. 금액·비고에는 반영되지 않고, 첨부는 인쇄·엑셀 뒤에 붙습니다</span></h2>
@@ -563,6 +564,7 @@ function fitImgs(ims){
   throw new Error("첨부 용량이 너무 큽니다. 장수를 줄여 주세요.");
 }
 $("bdMonth").addEventListener("change", renderBd);
+$("bdPumui").addEventListener("change", async () => { const y = Number($("bdYear").value) || S.year; S.bdPumui = $("bdPumui").value; try{ await db.collection("ex_config").doc("budget" + y).set({ pumui:S.bdPumui, updatedAt:iso(), updatedBy:S.user.uid }, { merge:true }); }catch(e){ onErr(e); } });
 $("bdMemo").addEventListener("change", async () => { const y = Number($("bdYear").value) || S.year; S.bdMemo = $("bdMemo").value; try{ await db.collection("ex_config").doc("budget" + y).set({ memo:S.bdMemo, updatedAt:iso(), updatedBy:S.user.uid }, { merge:true }); }catch(e){ onErr(e); } });
 $("btnResAdd").addEventListener("click", async () => {
   const st = $("resStat"), bt = $("btnResAdd");
@@ -597,13 +599,13 @@ async function bdPrint(){
   const w = window.open("", "_blank"); if(!w){ window.print(); return; }
   w.document.write("<p style='font:14px sans-serif;padding:20px'>인쇄 문서를 준비하는 중…</p>");
   try{
-    const { y, m } = bdBase(), M = bdModel(y, m), memo = ($("bdMemo").value || "").trim(), att = await bdAttach(M), lines = bdLines(M);
+    const { y, m } = bdBase(), M = bdModel(y, m), memo = ($("bdMemo").value || "").trim(), pumui = ($("bdPumui").value || "").trim(), att = await bdAttach(M), lines = bdLines(M);
     const W = [6, 30, 12, 9, 17].concat(Array(12).fill(12), [18, 19, 10, 10]);
     let t = `<table class="bd"><colgroup>${W.map(x => `<col style="width:${x}mm">`).join("")}</colgroup><tr class="hd"><th>No</th><th>항목</th><th>적용</th><th>비고</th><th>연간예산(원)</th>` + Array.from({ length:12 }, (_, i) => `<th>${i + 1}월</th>`).join("") + `<th>집행 누계</th><th class="rem">잔여예산</th><th>집행률</th><th>비고</th></tr>`;
     M.rows.forEach(r => { const it = r.it;
       t += `<tr><td class="c">${it.id}</td><td class="l">${esc(it.title)}</td><td class="c">${esc(it.apply || "")}</td><td class="c">${esc(it.note || "")}</td><td class="n bl">${r.ann ? won(r.ann) : ""}</td>` + r.mm.slice(1).map(v => `<td class="n${it.auto ? "" : " bl"}">${v ? won(v) : ""}</td>`).join("") + `<td class="n">${r.ex ? won(r.ex) : "-"}</td><td class="n rem">${acct(r.ann - r.ex)}</td><td class="c">${r.ann ? (r.ex / r.ann * 100).toFixed(1) + "%" : ""}</td><td></td></tr>`; });
     t += `<tr class="tot"><td></td><td>계</td><td></td><td></td><td class="n">${won(M.totA)}</td>` + M.totM.slice(1).map(v => `<td class="n">${v ? won(v) : "-"}</td>`).join("") + `<td class="n">${won(M.totE)}</td><td class="n rem">${acct(M.totA - M.totE)}</td><td class="c">${M.totA ? (M.totE / M.totA * 100).toFixed(1) + "%" : ""}</td><td></td></tr></table>`;
-    const blk = `<div class="blk"><div class="lab">비 고</div><div class="txt">${memo ? esc(memo).replace(/\n/g, "<br>") : "&nbsp;"}</div></div>`;
+    const blk = `<div class="blk"><div class="lab">지출결의서 품의 내용</div><div class="txt">${pumui ? esc(pumui).replace(/\n/g, "<br>") : "&nbsp;"}</div></div><div class="blk"><div class="lab">비 고</div><div class="txt">${memo ? esc(memo).replace(/\n/g, "<br>") : "&nbsp;"}</div></div>`;
     const ap = `<table class="ap"><tr><td rowspan="2" class="al">결<br>재</td><th>담 당</th><th>검 토</th><th>확 인</th><th>승 인</th></tr><tr><td></td><td></td><td></td><td></td></tr></table>`;
     const css = `@page land{size:A4 landscape;margin:0}@page port{size:A4 portrait;margin:0}
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -636,7 +638,7 @@ table.bd{border-collapse:collapse;table-layout:fixed;width:277mm;font-size:6pt;m
 async function bdXlsx(){
   const bt = $("btnXlsBd"), old = bt.textContent; bt.disabled = true; bt.textContent = "만드는 중…";
   try{
-    const { y, m } = bdBase(), M = bdModel(y, m), memo = ($("bdMemo").value || "").trim(), lines = bdLines(M), att = await bdAttach(M);
+    const { y, m } = bdBase(), M = bdModel(y, m), memo = ($("bdMemo").value || "").trim(), pumui = ($("bdPumui").value || "").trim(), lines = bdLines(M), att = await bdAttach(M);
     const wb = new ExcelJS.Workbook(), FN = "맑은 고딕";
     const ws = wb.addWorksheet("예산관리표", { views:[{ showGridLines:false }], pageSetup:{ orientation:"landscape", paperSize:9, fitToPage:true, fitToWidth:1, fitToHeight:0, margins:{ left:.3, right:.3, top:.4, bottom:.4, header:.2, footer:.2 } } });
     [4.5, 34, 11, 9, 14].concat(Array(12).fill(9.6), [13, 14, 8, 10]).forEach((w, i) => { ws.getColumn(i + 1).width = w; });
@@ -669,9 +671,11 @@ async function bdXlsx(){
     put(rt, 20, { formula:`IF(E${rt}=0,"",R${rt}/E${rt})`, result:M.totA ? M.totE / M.totA : "" }, { nf:"0.0%", font:{ bold:true }, al:C, fill:FL });
     put(rt, 21, "", { fill:FL }); ws.getRow(rt).height = 24;
     for(let r = HR; r <= rt; r++) ws.getCell(r, 19).border = { top:thin, bottom:thin, left:med, right:med };
-    const L = Math.max(lines.length, 1), rb = rt + 1;
+    const pl = pumui ? pumui.split("\n") : [""], L = pl.length, rb = rt + 1;
     const blockLabel = (r1, r2, text) => { ws.mergeCells(r1, 1, r2, 2); const q = ws.getCell(r1, 1); q.value = text; q.font = { name:FN, size:9, bold:true }; q.alignment = { horizontal:"center", vertical:"middle", wrapText:true }; for(let r = r1; r <= r2; r++) for(let c = 1; c <= 2; c++) ws.getCell(r, c).border = box; };
-    const rm = rb; blockLabel(rm, rm, "비 고"); ws.mergeCells(rm, 3, rm, 21); const mq = ws.getCell(rm, 3); mq.value = memo; mq.font = { name:FN, size:9 }; mq.alignment = { horizontal:"left", vertical:"middle", wrapText:true };
+    blockLabel(rb, rb + L - 1, "지출결의서 품의 내용");
+    pl.forEach((ln, k) => { const r = rb + k; ws.mergeCells(r, 3, r, 21); const q = ws.getCell(r, 3); q.value = ln; q.font = { name:FN, size:9 }; q.alignment = { horizontal:"left", vertical:"middle", wrapText:true }; for(let c = 3; c <= 21; c++) ws.getCell(r, c).border = box; ws.getRow(r).height = 18; });
+    const rm = rb + L; blockLabel(rm, rm, "비 고"); ws.mergeCells(rm, 3, rm, 21); const mq = ws.getCell(rm, 3); mq.value = memo; mq.font = { name:FN, size:9 }; mq.alignment = { horizontal:"left", vertical:"middle", wrapText:true };
     for(let c = 3; c <= 21; c++) ws.getCell(rm, c).border = box; ws.getRow(rm).height = Math.max(24, 15 * (memo ? memo.split("\n").length : 1));
     ws.pageSetup.printArea = "A1:U" + rm;
     if(att.length){
@@ -1283,7 +1287,7 @@ async function init(){
   db.collection("ex_txns").orderBy("date").limit(5000).onSnapshot(s => { S.txns = s.docs.map(d => ({ id:d.id, ...d.data() })); banner(""); renderAll(); }, onErr);
   let unsub = null;
   const watchBudget = () => { const y = Number($("bdYear").value) || S.year; if(unsub) unsub();
-    unsub = db.collection("ex_config").doc("budget" + y).onSnapshot(s => { S.items = s.exists && s.data().items ? s.data().items : null; S.bdMemo = s.exists ? (s.data().memo || "") : ""; { const mo = $("bdMemo"); if(mo && document.activeElement !== mo) mo.value = S.bdMemo; } if(!$("v-bd").hidden) renderBd(); }, onErr); };
+    unsub = db.collection("ex_config").doc("budget" + y).onSnapshot(s => { S.items = s.exists && s.data().items ? s.data().items : null; S.bdMemo = s.exists ? (s.data().memo || "") : ""; S.bdPumui = s.exists ? (s.data().pumui || "") : ""; { const pm = $("bdPumui"); if(pm && document.activeElement !== pm) pm.value = S.bdPumui; } { const mo = $("bdMemo"); if(mo && document.activeElement !== mo) mo.value = S.bdMemo; } if(!$("v-bd").hidden) renderBd(); }, onErr); };
   $("bdYear").addEventListener("change", watchBudget); watchBudget(); loadRes().then(() => renderAll());
 }
 fillSelects(); fillCfg();
