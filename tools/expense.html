@@ -523,7 +523,7 @@ function renderBd(){
     let st = ""; if(ann){ st = ex > ann ? "예산초과" : ex > ann * m / 12 ? "주의" : "정상"; if(st === "예산초과") over.push(it.title); }
     h += `<tr><td>${it.id}</td><td>${esc(it.title)}</td><td>${esc(it.apply || "")}</td><td>${esc(it.note || "")}${it.auto ? ` <span class="chip">자동</span>` : ""}</td>
       <td class="n"><input type="number" data-ann="${it.id}" value="${ann || ""}" style="width:104px"></td>` +
-      r.mm.slice(1).map((v, i) => (i + 1) > m ? `<td class="n" style="background:#f3f3f3"></td>` : `${(it.auto || resAutoMonth(Number($("bdYear").value) || S.year, i + 1)) ? `<td class="n">${v ? won(v) : ""}</td>` : `<td class="n" style="padding:0"><input data-man="${it.id}:${i + 1}" value="${v || ""}" inputmode="numeric" autocomplete="off" style="width:100%;min-width:54px;box-sizing:border-box;border:0;background:transparent;text-align:right;color:#2e75b6;font:inherit;padding:4px 5px"></td>`}`).join("") +
+      r.mm.slice(1).map((v, i) => (i + 1) > m ? `<td class="n" style="background:#f3f3f3"></td>` : `${(it.auto || resAutoMonth(Number($("bdYear").value) || S.year, i + 1)) ? `<td class="n">${v ? won(v) : ""}</td>` : `<td class="n" style="padding:0"><input data-man="${it.id}:${i + 1}" value="${v ? won(v) : ""}" inputmode="numeric" autocomplete="off" style="width:100%;min-width:54px;box-sizing:border-box;border:0;background:transparent;text-align:right;color:#2e75b6;font:inherit;padding:4px 5px"></td>`}`).join("") +
       `<td class="n"><b>${won(ex)}</b></td><td class="n">${acct(ann - ex)}</td><td class="n">${ann ? (ex / ann * 100).toFixed(1) + "%" : ""}</td>
       <td>${st ? `<span class="chip ${st === "예산초과" ? "bad" : st === "주의" ? "warn" : "good"}">${st}</span>` : ""}</td></tr>`;
   });
@@ -613,7 +613,8 @@ async function bdPrint(){
     const css = `@page land{size:A4 landscape;margin:0}@page port{size:A4 portrait;margin:0}
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{margin:0;font-family:"Malgun Gothic","맑은 고딕",sans-serif;color:#000}
-.pl{page:land;box-sizing:border-box;padding:8mm;page-break-after:always}
+.pl{page:land;box-sizing:border-box;padding:8mm 8mm 8mm 18mm;page-break-after:always}
+.pl>*{zoom:.97}
 .pl:last-child{page-break-after:auto}
 .pp{page:port;width:210mm;height:297mm;display:flex;align-items:center;justify-content:center;page-break-after:always;overflow:hidden}
 .pp:last-child{page-break-after:auto}
@@ -643,7 +644,7 @@ async function bdXlsx(){
   try{
     const { y, m } = bdBase(), M = bdModel(y, m), memo = ($("bdMemo").value || "").trim(), pumui = ($("bdPumui").value || "").trim(), lines = bdLines(M), att = await bdAttach(M);
     const wb = new ExcelJS.Workbook(), FN = "맑은 고딕";
-    const ws = wb.addWorksheet("예산관리표", { views:[{ showGridLines:false }], pageSetup:{ orientation:"landscape", paperSize:9, fitToPage:true, fitToWidth:1, fitToHeight:0, margins:{ left:.3, right:.3, top:.4, bottom:.4, header:.2, footer:.2 } } });
+    const ws = wb.addWorksheet("예산관리표", { views:[{ showGridLines:false }], pageSetup:{ orientation:"landscape", paperSize:9, fitToPage:true, fitToWidth:1, fitToHeight:0, margins:{ left:.7, right:.3, top:.4, bottom:.4, header:.2, footer:.2 } } });
     [4.5, 34, 11, 9, 14].concat(Array(12).fill(9.6), [13, 14, 8, 10]).forEach((w, i) => { ws.getColumn(i + 1).width = w; });
     const thin = { style:"thin", color:{ argb:"FF000000" } }, med = { style:"medium", color:{ argb:"FF000000" } }, box = { top:thin, left:thin, bottom:thin, right:thin };
     ws.mergeCells("B1:P3"); const tc = ws.getCell("B1"); tc.value = `본사 안전보건 예산 월별 관리표 (${y}년 ${m}월)`; tc.font = { name:FN, size:18, bold:true }; tc.alignment = { horizontal:"center", vertical:"middle" };
