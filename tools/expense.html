@@ -188,8 +188,8 @@
     <h2>지출결의서 스캔본 보관 <span class="hint">· 지출결의서 스캔본(사진·PDF)을 올려 보관만 합니다. 금액·비고에는 반영되지 않고, 첨부는 인쇄·엑셀 뒤에 붙습니다</span></h2>
     <div class="row">
       <label class="f">결의일자<input type="date" id="resDate"></label>
-      <label class="f" style="display:none">예산 항목<select id="resItem" style="max-width:260px"></select></label>
-      <label class="f" style="display:none">금액(원)<input type="number" id="resAmt" name="res_amt_x" autocomplete="off" style="width:120px"></label>
+      <label class="f">예산 항목<select id="resItem" style="max-width:260px"></select></label>
+      <label class="f">금액(원)<input type="number" id="resAmt" name="res_amt_x" autocomplete="off" style="width:120px"></label>
       <label class="f">제목<input id="resTitle" name="res_title_x" autocomplete="off" style="width:340px" placeholder="26년 1/4분기 사내 안전관리자 정기회의 외부 초빙강사료 지급"></label>
       <label class="f">구분<input id="resTag" name="res_tag_x" list="resTagList" autocomplete="off" style="width:110px" placeholder="단발성"><datalist id="resTagList"><option value="단발성"><option value="월별지급 예정"></datalist></label>
       <label class="f">지출결의서 첨부 (사진·PDF)<input type="file" id="resFile" accept="image/*,application/pdf" multiple></label>
@@ -508,7 +508,7 @@ function bdModel(y, m){
 }
 function bdLines(M){
   const items = S.items || DEF_ITEMS;
-  return M.res.map((r, i) => { const it = items.find(x => String(x.id) === String(r.itemId)); return (i + 1) + ". " + String(r.date).replace(/-/g, ".") + " " + r.title + "  " + won(r.amount) + "원" + (r.tag ? "(" + r.tag + ")" : "") + (it ? "_" + it.title : ""); });
+  return M.res.map((r, i) => { const it = items.find(x => String(x.id) === String(r.itemId)); return (i + 1) + ". " + String(r.date).slice(0, 7).replace("-", ".") + ". " + r.title + (r.amount > 0 ? " " + won(r.amount) + "원" : "") + (r.tag ? "(" + r.tag + ")" : "") + (it ? "_" + it.title : ""); });
 }
 const acct = n => n < 0 ? "(" + won(-n) + ")" : won(n);
 function renderBd(){
@@ -539,10 +539,10 @@ function renderRes(){
   if(!$("resDate").value){ const d = new Date(); $("resDate").value = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
   const y = Number($("bdYear").value) || S.year, list = resOf(y, 12);
   const bs = `style="padding:3px 8px;font-size:12px"`;
-  let h = `<tr><th>일자</th><th>제목</th><th>구분</th><th>첨부</th><th></th></tr>`;
+  let h = `<tr><th>일자</th><th>제목</th><th>금액(원)</th><th>예산 항목</th><th>구분</th><th>첨부</th><th></th></tr>`;
   list.forEach(r => { const it = items.find(i => String(i.id) === String(r.itemId));
-    h += `<tr><td>${esc(r.date)}</td><td>${esc(r.title)}</td><td>${esc(r.tag || "")}</td><td>${r.hasImg ? `<button class="btn ghost" ${bs} data-resview="${r.id}">보기</button>` : "-"}</td><td><button class="btn ghost" ${bs} data-resdel="${r.id}">삭제</button></td></tr>`; });
-  if(!list.length) h += `<tr><td colspan="5" style="text-align:center;color:#888">보관 중인 지출결의서 스캔본이 없습니다.</td></tr>`;
+    h += `<tr><td>${esc(r.date)}</td><td>${esc(r.title)}</td><td><input data-ramt="${r.id}" value="${r.amount > 0 ? won(r.amount) : ""}" autocomplete="off" style="width:96px;text-align:right"></td><td><select data-ritem="${r.id}" style="max-width:170px">${items.map(x => `<option value="${x.id}"${String(x.id) === String(r.itemId) ? " selected" : ""}>${x.id}. ${esc(x.title)}</option>`).join("")}</select></td><td>${esc(r.tag || "")}</td><td>${r.hasImg ? `<button class="btn ghost" ${bs} data-resview="${r.id}">보기</button>` : "-"}</td><td><button class="btn ghost" ${bs} data-resdel="${r.id}">삭제</button></td></tr>`; });
+  if(!list.length) h += `<tr><td colspan="7" style="text-align:center;color:#888">보관 중인 지출결의서 스캔본이 없습니다.</td></tr>`;
   $("resTbl").innerHTML = h;
 }
 async function pdfToImgs(file){
@@ -564,6 +564,7 @@ function fitImgs(ims){
   throw new Error("첨부 용량이 너무 큽니다. 장수를 줄여 주세요.");
 }
 $("bdMonth").addEventListener("change", renderBd);
+$("resTbl").addEventListener("change", async e => { const a = e.target.dataset.ramt, b = e.target.dataset.ritem; if(!a && !b) return; try{ if(a) await db.collection("ex_config").doc(a).set({ amount:Number(String(e.target.value).replace(/,/g, "")) || 0 }, { merge:true }); else await db.collection("ex_config").doc(b).set({ itemId:Number(e.target.value) || e.target.value }, { merge:true }); await loadRes(); renderAll(); }catch(err){ onErr(err); } });
 $("bdPumui").addEventListener("change", async () => { const y = Number($("bdYear").value) || S.year; S.bdPumui = $("bdPumui").value; try{ await db.collection("ex_config").doc("budget" + y).set({ pumui:S.bdPumui, updatedAt:iso(), updatedBy:S.user.uid }, { merge:true }); }catch(e){ onErr(e); } });
 $("bdMemo").addEventListener("change", async () => { const y = Number($("bdYear").value) || S.year; S.bdMemo = $("bdMemo").value; try{ await db.collection("ex_config").doc("budget" + y).set({ memo:S.bdMemo, updatedAt:iso(), updatedBy:S.user.uid }, { merge:true }); }catch(e){ onErr(e); } });
 $("btnResAdd").addEventListener("click", async () => {
