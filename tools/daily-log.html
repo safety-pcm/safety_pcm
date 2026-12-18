@@ -35,7 +35,7 @@ FL.start({
       ["기타", ""]
     ];
     const blank = () => ({
-      site: FL.siteList[0] || "", date: FL.today(), weather: "",
+      site: FL.defSite(), date: FL.today(), weather: "",
       crew: { ow_staff:"", ow_direct:"", co_civil:"", co_rebar:"", co_arch:"", co_mech:"", co_etc:"" },
       work: "", orders: "",
       edu: [{ kind:"", count:"", time:"", content:"" }],
@@ -234,7 +234,7 @@ FL.start({
     /* ---------- 시작 ---------- */
     renderForm(); renderList();
     FL.onSites(() => {
-      if(!F.site || !FL.siteList.includes(F.site)){ if(!editId) F.site = FL.siteList[0] || ""; }
+      if(!F.site || !FL.siteList.includes(F.site)){ if(!editId) F.site = FL.defSite(); }
       const a = document.activeElement; if(!(a && a.closest && a.closest("#v-w") && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) renderForm();
       renderList();
     });
