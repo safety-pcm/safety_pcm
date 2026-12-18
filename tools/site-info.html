@@ -56,6 +56,7 @@ FL.start({
         <div class="hint" style="margin:0 0 8px">한 번 입력하면 계속 쓰이며, 선임 현황 대장의 선임서·지정서·선임 보고서 출력에 그대로 들어갑니다. 공사기간·금액·발주자는 비워 두면 산업안전보건관리비 기본정보 값을 따라갑니다.</div>
         ${showSel ? `<div class="row2"><div><label class="first">현장</label><select id="cSite">${FL.siteList.map(n => `<option${n === site ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></div></div>` : ""}
         <h3>현장 개요</h3>
+        ${f("fullName", "현장명 (정식 명칭 — 모든 출력물에 이 이름으로 표시)", "text", "예) 정읍 ○○ 신축공사 (비우면 등록된 현장명 그대로)")}
         <div class="row2">${f("openNo", "사업개시번호")}${f("mgr", "현장소장 성명")}</div>
         <div class="row2">${f("siteTel", "현장 전화번호")}${f("headcount", "상시근로자 수(명)")}</div>
         ${f("siteAddr", "현장 소재지")}
