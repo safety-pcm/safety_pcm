@@ -293,16 +293,16 @@ FL.start({
 
     /* 지정서·선임서(5-2-3·4·6 원본 양식 구조): 제목 박스 + 큰 테두리(항목/본문/수행업무 표/날짜·서명), A4 한 장 */
     function letter(o){
-      const k = o.k || 1, f = n => (n * k).toFixed(1) + "pt", B = "1px solid #000";
+      const k = o.k || 1, f = n => (n * k).toFixed(1) + "pt", B = "1px solid #000", X = "border:0;white-space:normal;word-break:normal;-webkit-print-color-adjust:exact;print-color-adjust:exact;";
       return `<div class="fm" style="font-size:${f(13)}"><div style="height:262mm;display:flex;flex-direction:column;gap:7mm">
         <div style="border:1.5px solid #000;text-align:center;font-size:${f(25)};padding:${f(20)} 0;letter-spacing:${f(2)};white-space:nowrap">${o.title}</div>
-        <div style="flex:1;border:2.5px solid #000;display:flex;flex-direction:column">
-          <div style="padding:${f(10)} ${f(10)};line-height:2.2;font-size:${f(14.5)};font-weight:700;border-bottom:${B}">${o.rows.map(([a, b]) => `○ ${a}: ${E(b)}`).join("<br>")}</div>
-          <div style="padding:${f(12)} ${f(14)};text-align:center;line-height:2;font-weight:700;font-size:${f(14)};border-bottom:${B}">${o.body}</div>
-          <div style="flex:1;display:flex;border-bottom:${B}"><div style="width:15%;background:#f0f0f0;border-right:${B};display:flex;align-items:center;justify-content:center;font-weight:700;font-size:${f(14)}">${o.dutyTitle || "수행업무"}</div>
-            <div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:${f(8)} ${f(10)};line-height:${o.lh || 2.1};font-size:${f(13.5)}">${o.duties}</div></div>
-          <div style="padding:${f(14)} 0 ${f(10)};text-align:center;font-weight:700;font-size:${f(15)}"><div style="margin-bottom:${f(10)}">${o.date}</div>${o.signs.map(([a, b, stamp]) => `<div style="margin:${f(8)} 0">${a}&nbsp;성명: ${E(b)}&emsp;&emsp;<span style="position:relative;display:inline-block">(인)${stamp ? `<img src="${stamp}" alt="" style="position:absolute;left:50%;top:50%;height:${f(46)};transform:translate(-50%,-50%);mix-blend-mode:multiply;pointer-events:none">` : ""}</span></div>`).join("")}</div>
-        </div></div></div>`;
+        <div style="flex:1;min-height:0"><table style="width:100%;height:100%;margin:0;border-collapse:collapse;table-layout:fixed;border:2.5px solid #000"><colgroup><col style="width:15%"><col></colgroup>
+          <tr style="height:1px"><td colspan="2" style="${X}border-bottom:${B};text-align:left;padding:${f(10)};line-height:2.2;font-size:${f(14.5)};font-weight:700">${o.rows.map(([a, b]) => `○ ${a}: ${E(b)}`).join("<br>")}</td></tr>
+          <tr style="height:1px"><td colspan="2" style="${X}border-bottom:${B};text-align:center;padding:${f(12)} ${f(14)};line-height:2;font-weight:700;font-size:${f(14)}">${o.body}</td></tr>
+          <tr style="height:100%"><td style="${X}width:15%;background:#f0f0f0;border-right:${B};border-bottom:${B};text-align:center;vertical-align:middle;font-weight:700;font-size:${f(14)}">${o.dutyTitle || "수행업무"}</td>
+            <td style="${X}border-bottom:${B};vertical-align:middle;text-align:left;padding:${f(8)} ${f(10)};line-height:${o.lh || 2.1};font-size:${f(13.5)}">${o.duties}</td></tr>
+          <tr style="height:1px"><td colspan="2" style="${X}padding:${f(14)} 0 ${f(10)};text-align:center;font-weight:700;font-size:${f(15)}"><div style="margin-bottom:${f(10)}">${o.date}</div>${o.signs.map(([a, b, stamp]) => `<div style="margin:${f(8)} 0">${a}&nbsp;성명: ${E(b)}&emsp;&emsp;<span style="position:relative;display:inline-block">(인)${stamp ? `<img src="${stamp}" alt="" style="position:absolute;left:50%;top:50%;height:${f(62)};transform:translate(-50%,-50%);mix-blend-mode:multiply;pointer-events:none">` : ""}</span></div>`).join("")}</td></tr>
+        </table></div></div></div>`;
     }
     const li = a => a.map(x => `<div>${x}</div>`).join("");
     const DUTY = {
