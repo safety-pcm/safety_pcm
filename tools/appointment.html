@@ -238,6 +238,7 @@ FL.start({
     }
 
     /* ---------- 출력 ---------- */
+    const cm = v => { const t = String(v == null ? "" : v).trim(); return /^[\d,]+(\.\d+)?$/.test(t) ? FL.num(t).toLocaleString("ko-KR", { maximumFractionDigits: 2 }) : t; };
     function siteDoc(site){
       const act = siteRecs(site).filter(isActive).sort((x, y) => (x.appointDate || "").localeCompare(y.appointDate || ""));
       const isCo = r => r.org === "협력업체";
@@ -252,7 +253,7 @@ FL.start({
       const tbl = g => {
         const rows = g[1].concat(Array.from({ length: Math.max(0, g[2] - g[1].length) }, () => null));
         return `<div class="sec">${esc(g[0])}</div><table><tr>${heads.map((h, i) => `<th style="width:${W[i] || "auto"}">${h}</th>`).join("")}</tr>
-        ${rows.map((r, i) => `<tr>${(r ? [i + 1, esc(r.company || r.dept || ""), esc(r.period), esc(r.amount), esc(r.name), d(r.appointDate), d(lastEduDate(r) || r.eduDate), esc(([["안전관리자", "보건관리자"].includes(r.role) ? r.role : "", ["관리감독자", "안전보건조정자", "기타"].includes(r.role) ? r.role : "", (r.role === "안전보건관리책임자" && !isCo(r)) ? "원청" : "", r.scope || r.note].filter(Boolean)).join(" · "))] : [i + 1, "", "", "", "", "", "", ""]).map((x, j) => `<td class="${j === 1 ? "" : "c"}" style="height:21pt">${x}</td>`).join("")}</tr>`).join("")}</table>`;
+        ${rows.map((r, i) => `<tr>${(r ? [i + 1, esc(r.company || r.dept || ""), esc(r.period), esc(cm(r.amount)), esc(r.name), d(r.appointDate), d(lastEduDate(r) || r.eduDate), esc(([["안전관리자", "보건관리자"].includes(r.role) ? r.role : "", ["관리감독자", "안전보건조정자", "기타"].includes(r.role) ? r.role : "", (r.role === "안전보건관리책임자" && !isCo(r)) ? "원청" : "", r.scope || r.note].filter(Boolean)).join(" · "))] : [i + 1, "", "", "", "", "", "", ""]).map((x, j) => `<td class="${j === 1 ? "" : "c"}" style="height:21pt">${x}</td>`).join("")}</tr>`).join("")}</table>`;
       };
       return `<div class="fm"><h1 style="font-size:17pt;letter-spacing:2pt">안전보건 관계자 선임 현황표</h1>
         <div class="meta"><div>■ 현장명 : <b>${esc(site)}</b><br>■ 기준일 : ${esc(FL.today().replace(/-/g, ". "))}</div>${FL.signBox(["작성", "검토", "승인"])}</div>
