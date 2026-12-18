@@ -16,16 +16,17 @@
   const spacer = `<div style="flex:1"></div>`;
   /* 도장: 현장 기본정보 > 본사 공통정보에 올린 도장을 우리 회사(본사 사업장명과 같은 업체) 선임계에만 찍음 */
   const nm = s => String(s || "").replace(/㈜|\(주\)|\s/g, "");
-  const stampOf = co => { const h = D.hq || {}; return h.stamp && h.name && nm(h.name) === nm(co.name) ? `<img src="${h.stamp}" alt="" style="position:absolute;left:50%;top:50%;height:62pt;transform:translate(-50%,-58%);mix-blend-mode:multiply;pointer-events:none">` : ""; };
+  const isOwn = co => { const h = D.hq || {}; return [h.name].concat(D.own || []).some(n => n && nm(n) === nm(co.name)); };
+  const stampOf = co => { const h = D.hq || {}; return h.stamp && isOwn(co) ? `<img src="${h.stamp}" alt="" style="position:absolute;left:50%;top:50%;height:62pt;transform:translate(-50%,-58%);mix-blend-mode:multiply;pointer-events:none">` : ""; };
   const D = {
-    CSS, hq: {},
+    CSS, hq: {}, own: ["대라수건설(주)"],
     agent(site, d, co){ // 사업주 대리인 선임계 (현장명 칸 없음: 원본과 동일)
       return `<div class="pb pgfill">${T("사업주 대리인 선임계", 3, 24)}
         <table style="${TB}"><tr>${th("공 사 명", "24%", 44)}<td style="padding-left:10pt;font-size:12.5pt">${esc(d.proj || site)}</td></tr>
         <tr>${th("대리인<br>(총괄책임자)", "24%", 52)}<td style="padding-left:10pt;font-size:12.5pt">소속 : ${esc(co.name)}　　직책 : ${esc(co.agentTitle || "")}　　성명 : <b>${esc(co.agentName || "")}</b></td></tr></table>
         ${stmt("상기인을 당 현장의 노사협의체<br>사업주 대리인으로 선임 합니다.", 21, 90)}
         ${spacer}
-        <div style="text-align:center;font-weight:700;font-size:21pt;letter-spacing:2pt;margin-bottom:70pt">${dot(d.date)}</div>
+        <div style="text-align:center;font-weight:700;font-size:21pt;letter-spacing:2pt;margin-bottom:70pt">${dot(co.apDate || d.date)}</div>
         <div style="text-align:center;font-weight:700;font-size:21pt;letter-spacing:1pt;margin-bottom:120pt;word-spacing:4pt">${esc(co.name)}<br><span style="display:inline-block;margin-top:18pt">${esc(co.ceo || "")}　　<span style="position:relative;display:inline-block">(인)${stampOf(co)}</span></span></div></div>`;
     },
     elect(site, d, co, workers){ // 근로자대표 선출 동의서
@@ -43,7 +44,7 @@
         ${sub({ name: r.name, birth: r.birth, org: co.name, trade: r.trade })}
         <div style="text-align:center;font-size:16pt;line-height:2;margin-top:60pt">상기인을 산업안전보건법 시행령 제64조에 의거<br>노사협의체 근로자 대표로 위촉(지명)합니다.</div>
         ${spacer}
-        <div style="text-align:center;font-weight:700;font-size:15pt;margin-bottom:34pt">${dot(d.date)}</div>
+        <div style="text-align:center;font-weight:700;font-size:15pt;margin-bottom:34pt">${dot(co.repDate || d.date)}</div>
         <div style="text-align:center;font-size:14pt;line-height:2.2">${esc(co.name)}　${esc(site)}<br>사업주 대리인　<b>${esc(co.agentName || "")}</b>　(인)</div>
         <div style="text-align:center;font-size:14pt;line-height:2.2;margin:34pt 0 80pt">상기 근로자 위원 위촉(지명)에 동의합니다<br>근로자 위원　<b>${esc(r.name)}</b>　(인)</div></div>`;
     },
@@ -55,11 +56,14 @@
         <tr>${th("사 유", "", 190)}<td colspan="3" class="t" style="padding:10pt;font-size:12.5pt">${esc(site)} 노사협의체 사업주 대리인 업무</td></tr></table>
         <div style="font-size:11pt;margin-top:8pt">위 위임하는사람은 위 위임받는 사람에게 모든 권리와 의무를 위임합니다.</div>
         ${spacer}
-        <div style="text-align:right;font-size:13pt;line-height:2.4;margin-bottom:90pt">${dot(d.date)}<br>위임하는 사람　<b>${esc(co.ceo || "")}</b>　　(서명 또는 인)</div></div>`;
+        <div style="text-align:right;font-size:13pt;line-height:2.4;margin-bottom:90pt">${dot(co.apDate || d.date)}<br>위임하는 사람　<b>${esc(co.ceo || "")}</b>　　(서명 또는 인)</div></div>`;
     },
     all(site, d, workers){ // 업체별로 선임계 → 위촉장 → 선출 동의서 (회의 출력 첨부용)
       return CSS + (d.cos || []).map(co => D.agent(site, d, co) + D.appoint(site, d, co, workers) + D.elect(site, d, co, workers)).join("");
     }
   };
+  /* 본사 도장: 위원 명단·회의 화면이 낡은 캐시여도 서류 쪽에서 직접 읽어 옴(로그인 전이면 몇 번 재시도) */
+  let tries = 0; const loadHq = () => { try{ window.firebase.firestore().collection("ap_records").doc("_config").onSnapshot(s => { if(s.exists) D.hq = s.data().hq || {}; }, () => { if(++tries < 6) setTimeout(loadHq, 2500); }); }catch(e){ if(++tries < 6) setTimeout(loadHq, 2500); } };
+  loadHq();
   window.CDOC = D;
 })();
