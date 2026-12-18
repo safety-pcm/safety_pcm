@@ -301,6 +301,8 @@ FL.bindSeg = (root, getState, onChange) => {
 
 /* ---------------- 시작 ---------------- */
 FL.siteList = [];
+/* 기본 현장 — 왼쪽 메뉴에서 고른 현장(주소의 site 값)이 목록에 있으면 그 현장, 없으면 목록의 첫 번째 */
+FL.defSite = () => { const p = new URLSearchParams(location.search).get("site") || ""; return FL.siteList.includes(p) ? p : (FL.siteList[0] || ""); };
 const siteCbs = [];
 FL.onSites = cb => { siteCbs.push(cb); cb(FL.siteList); };
 FL.fillSite = (sel, includeAll) => {
