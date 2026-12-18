@@ -49,7 +49,7 @@ FL.start({
         <h3>재발방지 대책 이행</h3>${F.measures.map((m, i) => `<div class="row4" data-i="${i}" style="margin-bottom:6px"><input data-m="item" value="${esc(m.item)}" placeholder="대책"><input data-m="owner" value="${esc(m.owner)}" placeholder="담당"><input data-m="due" type="date" value="${esc(m.due)}"><label style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" data-m="done"${m.done ? " checked" : ""}>완료 <button class="sbtn" type="button" data-act="rmM">삭제</button></label></div>`).join("")}
         <div class="btns"><button class="sbtn" type="button" data-act="addM">대책 추가</button></div>${ta("note", "비고")}
         <button class="primary" type="button" data-act="save">저장</button>`;
-      FL.fillSite($("fSite")); if(!F.site && $("fSite").options.length) F.site = $("fSite").options[0].value; $("fSite").value = F.site;
+      FL.fillSite($("fSite")); if(!F.site && $("fSite").options.length) F.site = $("fSite").value; $("fSite").value = F.site;
       if(!ctx.canWrite()) $("fForm").querySelectorAll("input,select,textarea,button").forEach(x => x.disabled = true);
     }
     $("fForm").addEventListener("input", e => { const k = e.target.dataset.k, m = e.target.dataset.m; if(k) F[k] = e.target.value; else if(m){ const i = +e.target.closest("[data-i]").dataset.i; F.measures[i][m] = m === "done" ? e.target.checked : e.target.value; } });
@@ -87,7 +87,7 @@ FL.start({
       else if(b.dataset.act === "del"){ if(!ctx.canDelete() || !confirm("이 재해 기록을 삭제할까요? 되돌릴 수 없습니다.")) return; try{ await db.collection("ac_reports").doc(id).delete(); LIST = LIST.filter(x => x.id !== id); renderList(); }catch(err){ FL.onErr(err); } }
     });
     $("lSite").onchange = renderList; $("lSt").onchange = renderList;
-    FL.onSites(() => { FL.fillSite($("lSite"), true); if(!F){ F = blank(); renderForm(); } else { const v = F.site; FL.fillSite($("fSite")); if(!v && $("fSite").options.length) F.site = $("fSite").options[0].value; $("fSite").value = F.site; } });
+    FL.onSites(() => { FL.fillSite($("lSite"), true); if(!F){ F = blank(); renderForm(); } else { const v = F.site; FL.fillSite($("fSite")); if(!v && $("fSite").options.length) F.site = $("fSite").value; $("fSite").value = F.site; } });
     F = blank(); renderForm(); load();
   }
 });
