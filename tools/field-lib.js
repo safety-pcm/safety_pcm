@@ -119,6 +119,7 @@ FL.DOC_CSS = `
 let docLand = false, docHtml = "";
 FL.signBox = labels => { labels = labels || ["작성","검토","승인"]; return `<table class="sign"><tr><th class="v" rowspan="2">결<br>재</th>${labels.map(l => `<th>${esc(l)}</th>`).join("")}</tr><tr>${labels.map(() => "<td></td>").join("")}</tr></table>`; };
 /* ---- 출력용 현장명: 현장 기본정보의 '현장명(정식 명칭)'을 모든 출력물에 자동 반영 ---- */
+const FLBASE = (document.currentScript && document.currentScript.src || "").replace(/[^\/]*$/, "");
 FL.siteFull = {}; let cfgSites = {};
 const rebuildFull = () => { const m = {}; (FL.siteList || []).forEach(n => { const f = ((cfgSites || {})[FL.key(n)] || {}).fullName; if(f && f !== n) m[n] = f; }); FL.siteFull = m; };
 FL.siteTitle = n => FL.siteFull[n] || n;
@@ -153,12 +154,16 @@ function buildFrame(opts){
     <div class="camact"><button class="shot" id="camShot" type="button">촬영</button><button id="camFlip" type="button">전·후면 전환</button><button id="camClose" type="button">완료</button></div>
     <div class="caminfo" id="camInfo"></div></div></div>
   <div class="modal" id="lightbox"><img alt=""></div>
-  <div class="pmodal" id="pModal"><div class="pmbar"><button class="p" id="pmPrint" type="button">인쇄</button><button id="pmWin" type="button">새 창에서 열기</button><button id="pmClose" type="button">닫기</button></div>
-    <div class="pmhint">아래가 인쇄될 문서입니다. [인쇄]가 반응하지 않으면 [새 창에서 열기]로 열어 인쇄하세요.</div><div class="paper fm" id="pmBody"></div></div>
+  <div class="pmodal" id="pModal"><div class="pmbar"><button class="p" id="pmPrint" type="button">인쇄</button><button id="pmXls" type="button">엑셀 저장</button><button id="pmPdf" type="button">PDF 저장</button><button id="pmWin" type="button">새 창에서 열기</button><button id="pmClose" type="button">닫기</button></div>
+    <div class="pmhint">아래가 인쇄될 문서입니다. 현장 비치용으로 [엑셀 저장]·[PDF 저장]으로 파일을 내려받을 수 있습니다. [인쇄]가 반응하지 않으면 [새 창에서 열기]로 열어 인쇄하세요.</div><div class="paper fm" id="pmBody"></div></div>
   <div id="printArea" class="fm"></div>`;
   if(window.self !== window.top){ const bk = document.querySelector(".bar .back"); if(bk) bk.style.display = "none"; }
 
   $("pmClose").onclick = () => $("pModal").classList.remove("show");
+  const loadDX = () => window.DocExport ? Promise.resolve() : new Promise((res, rej) => { const s = document.createElement("script"); s.src = FLBASE + "doc-export.js?t=" + Date.now(); s.onload = res; s.onerror = () => rej(new Error("내보내기 기능을 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.")); document.head.appendChild(s); });
+  const dxRun = (id, fn) => { const b = $(id); b.onclick = async () => { const t = b.textContent; b.disabled = true; b.textContent = "만드는 중…"; try{ await loadDX(); await fn(); }catch(e){ alert((e && e.message) || "저장하지 못했습니다."); } b.disabled = false; b.textContent = t; }; };
+  dxRun("pmXls", () => window.DocExport.xlsx(docHtml, docLand));
+  dxRun("pmPdf", () => window.DocExport.pdf($("pmBody"), docHtml, docLand));
   $("pmPrint").onclick = () => {
     const a = $("printArea"); a.innerHTML = docHtml;
     let ps = document.getElementById("pgStyle"); if(!ps){ ps = document.createElement("style"); ps.id = "pgStyle"; document.head.appendChild(ps); }
