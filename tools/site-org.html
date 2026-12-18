@@ -122,11 +122,11 @@ FL.start({
       rest.forEach(m => { if(m.role === "보건관리자") tm(m.team || "안전팀").hea.push(m); else tm(m.team || (m.role === "안전관리자" ? "안전팀" : m.role === "관리감독자" ? "관리감독자" : (m.role || "기타"))).mem.push(m); });
       const lead = m => /팀장$/.test(m.title || "") ? 0 : 1; teams.forEach(t => { t.mem = t.mem.map((m, i) => [m, i]).sort((a, b) => lead(a[0]) - lead(b[0]) || a[1] - b[1]).map(x => x[0]); });
       teams.forEach(t => { if(!t.mem.length){ t.n = "보건관리자"; t.mem = t.hea; t.hea = []; } });
-      const NB = "border:0;background:#fff;padding:0;", HD = "background:#ffff99;font-weight:700;text-align:center;border:1.5px solid #000;height:20pt;", LN = "border-left:1.3px solid #000";
+      const NB = "border:0;background:#fff;padding:0;", HD = "background:#ffff99;font-weight:700;text-align:center;border:1.5px solid #000;height:20pt;", LN = "border-left:1px solid #000";
       const sp = t => t.length <= 5 ? t.split("").join(" ") : t;
       const mem = m => { const x = (m.cos || []).map(nm).filter(Boolean).join(", "); return `<td class="c" style="height:24pt;font-size:9pt">${esc(m.rank || m.title)}</td><td class="c" style="font-weight:700">${esc(m.name)}${m.rank && m.title && m.title !== "팀원" ? `<br><span style="font-size:7pt;font-weight:400">${esc(m.title)}</span>` : ""}${x ? `<br><span style="font-size:7pt;font-weight:400">담당: ${esc(x)}</span>` : ""}</td>`; };
       const colOf = t => { const c = [{ k: "hdr", t: t.n }, { k: "sub", t: [...new Set(t.mem.map(m => cl(m.role)))].filter(Boolean).join("·") }]; t.mem.forEach(m => c.push({ k: "mem", m })); if(t.hea.length){ c.push({ k: "line" }); c.push({ k: "hdr", t: "보건관리자" }); t.hea.forEach(m => c.push({ k: "mem", m })); } return c; };
-      const cellOf = d => !d ? `<td colspan="2" data-nb style="${NB}"></td>` : d.k === "hdr" ? `<td colspan="2" style="${HD}">${esc(d.t)}</td>` : d.k === "sub" ? `<td colspan="2" class="c" style="font-size:7.5pt;background:#fffde0">${esc(d.t) || "&nbsp;"}</td>` : d.k === "line" ? `<td colspan="2" data-nb style="${NB}position:relative;height:7mm"><div style="position:absolute;left:50%;top:0;bottom:0;${LN}"></div></td>` : mem(d.m);
+      const cellOf = d => !d ? `<td colspan="2" data-nb style="${NB}"></td>` : d.k === "hdr" ? `<td colspan="2" style="${HD}">${esc(d.t)}</td>` : d.k === "sub" ? `<td colspan="2" class="c" style="font-size:7.5pt;background:#fffde0">${esc(d.t) || "&nbsp;"}</td>` : d.k === "line" ? `<td data-nb style="${NB}height:7mm"></td><td data-nb style="${NB}${LN};height:7mm"></td>` : mem(d.m);
       const out = []; const SZ = 5;
       for(let g = 0; g < Math.max(1, Math.ceil(teams.length / SZ)); g++){
         const tg = teams.slice(g * SZ, g * SZ + SZ), N = tg.length, tot = Math.max(N * 3 - 1, 2), gw = (100 - 1.5 * (N - 1)) / Math.max(N, 1);
@@ -140,10 +140,10 @@ FL.start({
           const blk = (m, cap) => { if(cap) rows.push(ctr(0, `<td colspan="${S}" class="c" style="font-size:8pt;background:#fffde0">${esc(cap)}</td>`)); rows.push(ctr(0, S % 2 ? `<td colspan="${S}" class="c" style="height:26pt;font-weight:700;font-size:11pt">${esc(m.rank || m.title)}　${esc(m.name)}</td>` : `<td colspan="${L}" class="c" style="height:26pt">${esc(m.rank || m.title)}</td><td colspan="${S - L}" class="c" style="font-weight:700;font-size:11pt">${esc(m.name)}</td>`)); };
           roots.forEach((m, i) => blk(m, (/\((.+)\)/.exec(m.role || "") || [])[1] || (i ? cl(m.role) : "")));
           mgrs.forEach(m => blk(m, "안전보건관리책임자"));
-          rows.push(`<tr><td colspan="${tot}" data-nb style="${NB}"><div style="position:relative;height:6mm"><div style="position:absolute;left:50%;top:0;bottom:0;${LN}"></div></div></td></tr>`);
+          rows.push(tot % 2 ? `<tr><td colspan="${tot}" data-nb style="${NB}"><div style="position:relative;height:6mm"><div style="position:absolute;left:50%;top:0;bottom:0;${LN}"></div></div></td></tr>` : `<tr>${E0(tot / 2)}<td colspan="${tot / 2}" data-nb style="${NB}${LN};height:6mm"></td></tr>`);
         }
         if(N){
-          if(roots.length || mgrs.length || g > 0) rows.push(`<tr>${tg.map((_, j) => `<td colspan="2" data-nb style="${NB}"><div style="position:relative;height:7mm"><div style="position:absolute;left:50%;top:0;bottom:0;${LN}"></div><div style="position:absolute;top:0;height:0;border-top:1.3px solid #000;left:${j ? 0 : "50%"};right:${j === N - 1 ? "50%" : 0}"></div></div></td>${j < N - 1 ? `<td data-nb style="${NB}"><div style="border-top:1.3px solid #000;height:7mm"></div></td>` : ""}`).join("")}</tr>`);
+          if(roots.length || mgrs.length || g > 0) rows.push(`<tr>${tg.map((_, j) => { const T = "border-top:1px solid #000;"; return `<td data-nb style="${NB}height:7mm;${j ? T : ""}"></td><td data-nb style="${NB}${LN};${j < N - 1 ? T : ""}"></td>${j < N - 1 ? `<td data-nb style="${NB}${T}"></td>` : ""}`; }).join("")}</tr>`);
           const cols = tg.map(colOf), mx = Math.max(...cols.map(c => c.length));
           for(let i = 0; i < mx; i++) rows.push(`<tr>${cols.map((c, j) => cellOf(c[i]) + (j < N - 1 ? `<td data-nb style="${NB}"></td>` : "")).join("")}</tr>`);
         }
