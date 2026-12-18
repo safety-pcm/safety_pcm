@@ -11,6 +11,7 @@
 <script>window.TOOL_KEY = "ds";</script>
 <script src="../auth.js"></script>
 <script src="field-lib.js"></script>
+<script src="drive-lib.js"></script>
 </head>
 <body>
 <script>
@@ -37,12 +38,22 @@ const CAB = [
   ["10-1","재해 발생 보고·조사", ["10-1-1 중대재해 발생 보고","10-1-2 재해조사 결과·재발방지 대책 보고서","10-1-3 산업재해조사표 사본"]]
 ];
 const ST = ["보유", "작성중", "미보유", "해당없음"];
+/* 법정 서류별 이행 관리 — 근거 조문과 이행 단계 안내(정리용). 대상 요건·주기는 법령 원문으로 다시 확인할 것. cycle = 정기 확인 주기(개월, 0이면 정기 확인 없음) */
+const LAW = {
+  "6-2-1": { base: "건설기술진흥법 제62조, 같은 법 시행령 제98조", cycle: 0, items: ["착공 전 안전관리계획서 작성 · 발주자(발주청·인허가기관) 제출", "발주자 승인 (착공 전)", "안전관리계획에 따른 안전점검 실시 · 결과 제출", "공사 중 변경 사유 발생 시 변경 계획 제출 · 승인", "준공 전 안전점검 종합보고서 제출"] },
+  "6-2-2": { base: "산업안전보건법 제42조, 같은 법 시행규칙 제42조~제46조", cycle: 6, note: "공사 중 이행 확인 주기(기본 6개월)는 법령 원문으로 한 번 더 확인해 주세요.", items: ["착공 전 유해위험방지계획서 작성 · 제출 (제출 대상 여부 확인)", "심사 결과 확인 및 보완·조치", "공사 중 계획서 이행 확인 (정기)", "계획 변경 시 변경 내용 보완 · 제출"] },
+  "6-2-3": { base: "산업안전보건법 제67조, 같은 법 시행규칙 제86조, 고용노동부 고시(건설공사 안전보건대장의 작성 등에 관한 고시)", cycle: 0, note: "대상 공사 요건과 이행 확인 주기는 법령 원문으로 확인해 주세요.", items: ["기본안전보건대장 확인 (발주자 작성)", "설계안전보건대장 확인 (설계자 작성)", "공사안전보건대장 작성 (시공자)", "발주자의 공사안전보건대장 이행 여부 확인"] },
+  "6-2-4": { base: "산업안전보건법 제34조 (위반 시 제175조 과태료)", cycle: 0, items: ["법령 요지를 근로자가 쉽게 볼 수 있는 장소에 게시·비치", "법령 개정 시 최신 내용으로 갱신"] },
+  "6-2-5": { base: "산업안전보건법 제25조·제26조, 같은 법 시행규칙 별표", cycle: 0, items: ["작성 대상 여부 확인 (시행규칙 기준)", "안전보건관리규정 작성", "근로자대표 동의 (작성·변경 시)", "근로자가 쉽게 볼 수 있는 장소에 게시·비치 (제34조)", "변경 사유 발생 시 변경 및 재동의"] }
+};
+const pad2 = n => String(n).padStart(2, "0");
+const addMonths = (d, m) => { const [y, mo, da] = d.split("-").map(Number), t = new Date(y, mo - 1 + m, da); return t.getFullYear() + "-" + pad2(t.getMonth() + 1) + "-" + pad2(t.getDate()); };
 FL.start({
   key: "ds", title: "현장 서류 현황",
   tabs: [["s", "서류 현황"]],
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc;
-    let SITE = "", REC = {}, VAULT = {};
+    let SITE = "", REC = {}, VAULT = {}, VF = {};
     const code = n => String(n).split(" ")[0];
     const docId = c => FL.key(SITE) + "_" + c;
     const pre = decodeURIComponent(location.hash.replace("#", "")).trim();
@@ -57,15 +68,22 @@ FL.start({
 
     const dueOver = r => r && r.status !== "해당없음" && r.due && r.due < FL.today();
     async function load(){
-      if(!SITE){ REC = {}; VAULT = {}; render(); return; }
+      if(!SITE){ REC = {}; VAULT = {}; VF = {}; render(); return; }
       try{
         const [a, b] = await Promise.all([db.collection("ds_docs").where("site", "==", SITE).limit(500).get(), db.collection("dv_files").where("site", "==", SITE).limit(1000).get()]);
         REC = {}; a.docs.forEach(d => { REC[d.data().code] = { id: d.id, ...d.data() }; });
-        VAULT = {}; b.docs.forEach(d => { const c = code(d.data().docType || ""); VAULT[c] = (VAULT[c] || 0) + 1; });
+        VAULT = {}; VF = {}; b.docs.forEach(d => { const x = d.data(), c = code(x.docType || ""); VAULT[c] = (VAULT[c] || 0) + 1; (VF[c] = VF[c] || []).push({ id: d.id, fileName: x.fileName || "파일", link: x.driveLink || "", at: x.createdAt || "" }); });
         FL.banner("");
       }catch(e){ FL.onErr(e); }
       render();
     }
+    const filesHtml = (k, cab) => (VF[k] || []).length ? `<div style="margin-top:4px;font-size:12.5px">${VF[k].map(f => f.link ? `<a href="${esc(f.link)}" target="_blank" rel="noopener" style="margin-right:10px">📎 ${esc(f.fileName)}</a>` : `<a href="doc-vault.html?site=${encodeURIComponent(SITE)}#${esc(cab)}" style="margin-right:10px">📎 ${esc(f.fileName)}</a>`).join("")}</div>` : "";
+    const lawHtml = (k, r, ro, inp) => { const L = LAW[k]; if(!L) return ""; const chk = r.chk || {}, n = L.items.length, done = L.items.filter((_, i) => chk[i]).length, cyc = r.cycle != null ? r.cycle : L.cycle, nxt = cyc > 0 && r.last ? addMonths(r.last, cyc) : "";
+      return `<details style="margin-top:8px"${done ? "" : ""}><summary style="cursor:pointer;font-size:13px;font-weight:700">이행 현황 ${done}/${n}${nxt ? ` · 다음 확인 ${esc(nxt)}` : ""}</summary>
+        <div style="margin-top:6px;font-size:12.5px;color:var(--ink-soft)">근거: ${esc(L.base)}${L.note ? `<br>※ ${esc(L.note)}` : ""}</div>
+        ${L.items.map((t, i) => `<div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap"><input type="date" data-lw="chk" data-i="${i}" value="${esc(chk[i] || "")}" title="이행(완료)일" style="${inp};width:150px" ${ro ? "disabled" : ""}><span style="flex:1;min-width:180px;font-size:13px">${esc(t)}</span></div>`).join("")}
+        <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap;font-size:13px">정기 확인 주기 <input type="number" min="0" max="60" data-lw="cycle" value="${cyc}" style="${inp};width:64px" ${ro ? "disabled" : ""}> 개월 (0이면 정기 확인 없음) · 최근 확인일 <input type="date" data-lw="last" value="${esc(r.last || "")}" style="${inp};width:150px" ${ro ? "disabled" : ""}> ${nxt ? `→ 다음 확인 <b>${esc(nxt)}</b>` : ""}</div>
+        <div style="font-size:12px;color:var(--ink-soft);margin-top:4px">이행일을 입력하면 위 '갱신 예정일'은 다음 확인일로 자동 갱신됩니다.</div></details>`; };
     function list(){ const cab = $("sCab").value; return CAB.filter(c => !cab || c[0] === cab); }
     function render(){
       $("sVault").href = "doc-vault.html" + (SITE ? "?site=" + encodeURIComponent(SITE) : "") + ($("sCab").value ? "#" + $("sCab").value : "");
@@ -76,17 +94,36 @@ FL.start({
       const ro = !ctx.canWrite(), inp = "padding:5px 6px;font-size:13px";
       $("sBody").innerHTML = list().map(c => `<div class="card"><h2>${esc(c[0] + " " + c[1])}</h2>${c[2].map(n => { const k = code(n), r = REC[k] || {}, s = r.status || "미보유", v = VAULT[k] || 0;
         return `<div style="border-top:1px solid var(--line);padding:8px 0" data-code="${esc(k)}"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="flex:1;min-width:200px">${esc(n)}</b>
-          ${dueOver(r) ? `<span class="tag bad">갱신 경과</span>` : ""}<a class="sbtn" style="text-decoration:none" href="doc-vault.html?site=${encodeURIComponent(SITE)}#${esc(c[0])}">파일 ${v}개</a></div>
+          ${dueOver(r) ? `<span class="tag bad">갱신 경과</span>` : ""}${ro ? "" : `<label class="sbtn" style="cursor:pointer" data-att="${esc(k)}">+ 파일 첨부<input type="file" data-att="${esc(k)}" accept="image/*,application/pdf,.hwp,.hwpx,.xlsx,.xls,.docx" multiple hidden></label>`}<span class="hint" style="margin:0">첨부 ${v}개</span></div>
+          ${filesHtml(k, c[0])}
           <div class="row4" style="margin-top:6px"><div><select data-f="status" style="${inp}" ${ro ? "disabled" : ""}>${ST.map(x => `<option${x === s ? " selected" : ""}>${x}</option>`).join("")}</select></div>
           <div><input type="date" data-f="date" value="${esc(r.date || "")}" title="작성·개정일" style="${inp}" ${ro ? "disabled" : ""}></div>
           <div><input type="date" data-f="due" value="${esc(r.due || "")}" title="갱신 예정일" style="${inp}" ${ro ? "disabled" : ""}></div>
-          <div><input data-f="owner" value="${esc(r.owner || "")}" placeholder="담당·메모" style="${inp}" ${ro ? "disabled" : ""}></div></div></div>`; }).join("")}</div>`).join("");
+          <div><input data-f="owner" value="${esc(r.owner || "")}" placeholder="담당·메모" style="${inp}" ${ro ? "disabled" : ""}></div></div>${lawHtml(k, r, ro, inp)}</div>`; }).join("")}</div>`).join("");
     }
     $("sBody").addEventListener("change", async e => {
       const f = e.target.dataset.f; if(!f || !ctx.canWrite()) return; const row = e.target.closest("[data-code]"), k = row.dataset.code;
       const g = x => row.querySelector(`[data-f="${x}"]`).value;
       const o = { site: SITE, code: k, status: g("status"), date: g("date"), due: g("due"), owner: g("owner").trim(), updatedAt: FL.iso(), updatedByName: ctx.name };
       try{ await db.collection("ds_docs").doc(docId(k)).set(o, { merge: true }); REC[k] = { ...(REC[k] || {}), ...o }; FL.banner(""); render(); }catch(err){ FL.onErr(err); }
+    });
+    $("sBody").addEventListener("change", async e => {
+      const t = e.target, lw = t.dataset && t.dataset.lw; if(!lw || !ctx.canWrite()) return; const row = t.closest("[data-code]"), k = row.dataset.code, L = LAW[k]; if(!L) return;
+      const cur = REC[k] || {}, chk = { ...(cur.chk || {}) }; let cycle = cur.cycle != null ? cur.cycle : L.cycle, last = cur.last || "";
+      if(lw === "chk"){ if(t.value) chk[t.dataset.i] = t.value; else delete chk[t.dataset.i]; } else if(lw === "cycle") cycle = Math.max(0, parseInt(t.value, 10) || 0); else if(lw === "last") last = t.value;
+      const o = { site: SITE, code: k, chk, cycle, last, updatedAt: FL.iso(), updatedByName: ctx.name };
+      if(cycle > 0 && last) o.due = addMonths(last, cycle);
+      try{ await db.collection("ds_docs").doc(docId(k)).set(o, { merge: true }); REC[k] = { ...cur, ...o }; FL.banner(""); const open = [...document.querySelectorAll("#sBody details[open]")].map(d => d.closest("[data-code]").dataset.code); render(); open.forEach(c => { const d = document.querySelector(`#sBody [data-code="${c}"] details`); if(d) d.open = true; }); }catch(err){ FL.onErr(err); }
+    });
+    /* 파일 첨부 — 로그인 창은 클릭 안에서 먼저 띄워야 브라우저가 막지 않음 */
+    $("sBody").addEventListener("click", e => { const lb = e.target.closest && e.target.closest("label[data-att]"); if(!lb || !FL.drive || !FL.drive.hasToken || FL.drive.hasToken()) return; e.preventDefault(); FL.drive.ensureToken().then(() => alert("구글 드라이브 로그인이 되었습니다.\n파일 첨부 버튼을 한 번 더 눌러 주세요."), err => alert(err.message || "구글 로그인에 실패했습니다.")); }, true);
+    let attBusy = false;
+    $("sBody").addEventListener("change", async e => {
+      const inp = e.target; if(!(inp.dataset && inp.dataset.att && inp.type === "file") || !ctx.canWrite() || attBusy) return; const fs = [...inp.files], k = inp.dataset.att; inp.value = ""; if(!fs.length) return;
+      const cabCode = k.split("-").slice(0, 2).join("-"), full = CAB.flatMap(c => c[2]).find(n => code(n) === k) || k; attBusy = true; FL.banner("드라이브에 올리는 중…");
+      try{ await FL.drive.ensureToken(); for(const f of fs){ const d = await FL.drive.upload(f, { site: SITE, cab: cabCode }); await db.collection("dv_files").doc().set({ site: SITE, cab: cabCode, docType: full, title: "", date: FL.today(), note: "", fileName: d.name, mime: d.mime, size: d.bytes, driveId: d.id, driveLink: d.link, createdAt: FL.iso(), createdByName: ctx.name }); }
+        FL.banner(""); await load(); }catch(err){ FL.banner(""); if(err && err.code) FL.onErr(err); else alert((err && err.message) || "첨부하지 못했습니다."); }
+      attBusy = false;
     });
     $("sPrint").onclick = () => {
       if(!SITE) return; const rows = list().flatMap(c => c[2].map(n => { const k = code(n), r = REC[k] || {}; return `<tr><td style="text-align:left">${esc(n)}</td><td class="c">${esc(r.status || "미보유")}</td><td class="c">${esc(r.date || "")}</td><td class="c">${esc(r.due || "")}</td><td class="c">${VAULT[k] || 0}</td><td style="text-align:left">${esc(r.owner || "")}</td></tr>`; }));
