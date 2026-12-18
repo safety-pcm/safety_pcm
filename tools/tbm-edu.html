@@ -40,7 +40,7 @@ FL.start({
 
     /* =============================== TBM =============================== */
     const tbBlank = () => ({
-      site: FL.siteList[0] || "", at: FL.nowInput(), company: "", trade: "", leader: ctx.name || "",
+      site: FL.defSite(), at: FL.nowInput(), company: "", trade: "", leader: ctx.name || "",
       works: [{ place:"", detail:"", count:"", who:"" }, { place:"", detail:"", count:"", who:"" }],
       risks: [0, 1, 2, 3].map(() => ({ hazard:"", measure:"", key:"", today:"" })),
       riskNos: "", method: "", done: [true, true, true, false, false, false]
@@ -194,7 +194,7 @@ FL.start({
 
     /* =============================== 교육일지 =============================== */
     const edBlank = () => ({
-      site: FL.siteList[0] || "", date: FL.today(), kind: "", kindEtc: "",
+      site: FL.defSite(), date: FL.today(), kind: "", kindEtc: "",
       target: "", cntAll: "", cntDone: "", cntNot: "", male: "", female: "",
       instructor: "", time: "", place: "", method: "", material: "", content: "",
       roster: "", pDate: "", pPlace: "", pDesc: ""
@@ -317,8 +317,8 @@ FL.start({
     /* ---------- 시작 ---------- */
     tbForm(); edForm(); tbList(); edList();
     FL.onSites(() => {
-      if(!tbId && !FL.siteList.includes(T.site)) T.site = FL.siteList[0] || "";
-      if(!edId && !FL.siteList.includes(E.site)) E.site = FL.siteList[0] || "";
+      if(!tbId && !FL.siteList.includes(T.site)) T.site = FL.defSite();
+      if(!edId && !FL.siteList.includes(E.site)) E.site = FL.defSite();
       const a = document.activeElement, typing = a && a.closest && a.closest("#app") && /INPUT|TEXTAREA|SELECT/.test(a.tagName);
       if(!typing){ tbForm(); edForm(); }
       tbList(); edList();
