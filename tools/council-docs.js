@@ -59,7 +59,7 @@
         <div style="text-align:right;font-size:13pt;line-height:2.4;margin-bottom:90pt">${dot(co.apDate || d.date)}<br>위임하는 사람　<b>${esc(co.ceo || "")}</b>　　(서명 또는 인)</div></div>`;
     },
     all(site, d, workers){ // 업체별로 선임계 → 위촉장 → 선출 동의서 (회의 출력 첨부용)
-      return CSS + (d.cos || []).map(co => D.agent(site, d, co) + D.appoint(site, d, co, workers) + D.elect(site, d, co, workers)).join("");
+      return CSS + (d.cos || []).map(co => (co.noAgent ? "" : D.agent(site, d, co)) + (co.noRep ? "" : D.appoint(site, d, co, workers) + D.elect(site, d, co, workers))).join("");
     }
   };
   /* 본사 도장: 위원 명단·회의 화면이 낡은 캐시여도 서류 쪽에서 직접 읽어 옴(로그인 전이면 몇 번 재시도) */
