@@ -33,7 +33,7 @@ FL.start({
     db.collection("ap_records").doc("_config").onSnapshot(s => { if(s.exists) CDOC.hq = s.data().hq || {}; }, () => {});
     const roster = site => { const r = (CFG.roster || {})[FL.key(site)] || {}; const dc = r.docs || {}, cos = dc.cos || [], by = n => cos.find(c => c.name && c.name === n) || {};
       return { users: (r.users || []).map(x => ({ ...x, ceo: x.ceo != null ? x.ceo : (by(x.org).ceo || "") })), workers: (r.workers || []).map(x => ({ ...x, birth: x.birth != null ? x.birth : (by(x.org).repBirth || ""), trade: x.trade != null ? x.trade : (by(x.org).repTrade || "") })), docs: { proj: dc.proj || "", date: dc.date || "" } }; };
-    const blankM = () => ({ id: uid(), org: "", title: "", name: "", ceo: "", birth: "", trade: "" });
+    const blankM = () => ({ id: uid(), org: "", title: "", name: "", ceo: "", birth: "", trade: "", apDate: "" });
     const pad = (list, n) => { const a = list.slice(); while(a.length < n) a.push({ org: "", title: "", name: "" }); return a; };
     /* 현장 조직도(site-org.html)의 공사금액 20억 이상 협력업체·원청 소장/안전/보건관리자를 명단에 자동 반영(저장 전). 이미 명단에 있는 소속은 건드리지 않음 */
     /* 실공사 완료일이 지난 협력업체 중 아직 명단에 있는 소속 */
@@ -41,7 +41,7 @@ FL.start({
     const autoMerge = r => {
       const oc = (CFG.orgchart || {})[FL.key(r.site)]; if(!oc) return [];
       const has = org => r.users.concat(r.workers).some(m => m.org === org), added = [], co0 = oc.company || "대라수건설(주)";
-      (oc.own || []).filter(m => /^(현장소장|안전관리자|보건관리자)/.test(m.role) && m.name).forEach(m => { if(!r.users.some(u => u.org === co0 && u.name === m.name)){ r.users.push({ id: uid(), org: co0, title: m.title || m.role.replace(/\(.*\)/, ""), name: m.name, ceo: "", birth: "", trade: "" }); added.push(co0 + " " + m.name); } });
+      (oc.own || []).filter(m => /^(현장소장|안전관리자|보건관리자)/.test(m.role) && m.name).forEach(m => { if(!r.users.some(u => u.org === co0 && u.name === m.name)){ r.users.push({ id: uid(), org: co0, title: m.title || m.role.replace(/\(.*\)/, ""), name: m.name, ceo: "", birth: "", trade: "", apDate: "" }); added.push(co0 + " " + m.name); } });
       if(!r.workers.some(w => w.org === co0) && r.users.some(u => u.org === co0)) r.workers.push({ id: uid(), org: co0, title: "근로자대표", name: "", ceo: "", birth: "", trade: "" });
       (oc.cos || []).filter(c => c.name && !String(c.kind || "").startsWith("분리") && !(c.aEnd && c.aEnd <= FL.today()) && parseFloat(c.amount) >= 20 && !has(c.name)).forEach(c => {
         r.users.push({ id: uid(), org: c.name, title: c.mgrTitle || "현장대리인", name: c.mgrName || "", ceo: c.ceo || "", birth: "", trade: "" });
@@ -57,28 +57,34 @@ FL.start({
       if(!R || R.site !== SITE){ R = { site: SITE, ...roster(SITE) }; R.auto = autoMerge(R); R.done = doneOrgs(R); }
       const isU = k => k === "users";
       const rows = (k, label) => `<h2 style="margin-top:14px">${label}</h2>` + R[k].map((m, i) => `<div style="border-top:1px solid var(--line);padding-top:6px;margin-top:6px"><div class="row3" style="align-items:end"><div><label class="first">${i ? "" : "소속(업체명)"}</label>${FL.inp(k + "." + i + ".org", m.org)}</div><div><label class="first">${i ? "" : "직책"}</label>${FL.inp(k + "." + i + ".title", m.title)}</div><div><label class="first">${i ? "" : "성명"}</label>${FL.inp(k + "." + i + ".name", m.name)}</div>${ro ? "" : `<div><button class="sbtn danger" type="button" data-a="rdel" data-k="${k}" data-i="${i}">빼기</button></div>`}</div>
-        <div class="row3" style="align-items:end;margin-top:2px">${isU(k) ? `<div><label class="first">대표자(선임계에 그대로 표시 · 예: 대표이사 선종현)</label>${FL.inp(k + "." + i + ".ceo", m.ceo, { ph: "예: 대표이사 선종현" })}</div><div></div>` : `<div><label class="first">생년월일</label>${FL.inp(k + "." + i + ".birth", m.birth, { ph: "1980.01.01" })}</div><div><label class="first">공종</label>${FL.inp(k + "." + i + ".trade", m.trade)}</div>`}<div class="btns" style="margin:0">${(isU(k) ? [["agent", "선임계"], ["proxy", "위임장"]] : [["appoint", "위촉장"], ["elect", "선출동의서"]]).map(([w, t]) => `<button class="sbtn" type="button" data-a="mdoc" data-w="${w}" data-k="${k}" data-i="${i}">${t}</button>`).join("")}</div></div></div>`).join("") + (ro ? "" : `<div class="btns"><button class="sbtn" type="button" data-a="radd" data-k="${k}">+ ${label.replace("위원", "")} 위원 추가</button></div>`);
+        <div class="row3" style="align-items:end;margin-top:2px">${isU(k) ? `<div><label class="first">대표자(선임계에 그대로 표시 · 예: 대표이사 선종현)</label>${FL.inp(k + "." + i + ".ceo", m.ceo, { ph: "예: 대표이사 선종현" })}</div><div><label class="first">선임일(선임계 일자)</label>${FL.inp(k + "." + i + ".apDate", m.apDate, { type: "date" })}</div>` : `<div><label class="first">생년월일</label>${FL.inp(k + "." + i + ".birth", m.birth, { ph: "1980.01.01" })}</div><div><label class="first">공종</label>${FL.inp(k + "." + i + ".trade", m.trade)}</div>`}<div class="btns" style="margin:0">${(isU(k) ? [["agent", "선임계"], ["proxy", "위임장"]] : [["appoint", "위촉장"], ["elect", "선출동의서"]]).map(([w, t]) => `<button class="sbtn" type="button" data-a="mdoc" data-w="${w}" data-k="${k}" data-i="${i}">${t}</button>`).join("")}</div>${isU(k) ? "" : `<div class="row3" style="margin-top:2px"><div><label class="first">위촉일(위촉장 일자)</label>${FL.inp(k + "." + i + ".apDate", m.apDate, { type: "date" })}</div></div>`}</div>`).join("") + (ro ? "" : `<div class="btns"><button class="sbtn" type="button" data-a="radd" data-k="${k}">+ ${label.replace("위원", "")} 위원 추가</button></div>`);
       host.innerHTML = `<div class="card"><h2>위원 명단 — ${esc(SITE || "(현장 없음)")}</h2>
         <label class="first">현장</label><select id="rSite">${FL.siteList.map(n => `<option${n === SITE ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
         <div class="hint">위원 옆의 서류 버튼으로 업체별 <b>사업주 대리인 선임계·위임장</b>(사용자위원), <b>근로자대표 위촉장·선출 동의서</b>(근로자위원)를 바로 출력합니다. 같은 업체명끼리 자동으로 묶이고, 회의 출력에 첨부됩니다. 현장별로 한 번만 등록하면 노사협의체 회의 작성의 조직도·참석자·의결결과에 자동으로 들어갑니다. 사용자위원과 근로자위원은 같은 수로 구성하세요. 위원이 바뀌면 여기서 고친 뒤 새 회의부터 적용됩니다(이미 저장한 회의는 그때 명단으로 출력).</div>
         ${(R.done || []).length ? `<div class="hint" style="color:#b91c1c;font-weight:700">공사 완료된 업체가 명단에 남아 있습니다: ${R.done.map(esc).join(", ")} <button class="sbtn" type="button" data-a="rdone">완료 업체 명단에서 제외</button> (제외 후 저장)</div>` : ""}
         ${(R.auto || []).length ? `<div class="hint" style="color:#b45309;font-weight:700">현장 조직도에서 자동 반영: ${R.auto.map(esc).join(", ")} — 근로자위원 성명 등을 채우고 반드시 저장하세요.</div>` : ""}
         <div class="row2" style="margin-top:8px"><div><label class="first">공사명 (서류용)</label>${FL.inp("docs.proj", R.docs.proj, { ph: "비우면 현장명" })}</div><div><label class="first">서류 작성일</label>${FL.inp("docs.date", R.docs.date, { type: "date" })}</div></div>
+        ${SITE ? `<h2 style="margin-top:14px">선임계 현황</h2><div id="rStat">${statTbl()}</div>` : ""}
         <div id="rBody">${SITE ? rows("users", "사용자위원") + rows("workers", "근로자위원") : `<div class="empty">현장을 먼저 선택해 주세요.</div>`}</div>
         ${ro || !SITE ? "" : `<button class="primary" type="button" data-a="rsave">위원 명단 저장</button>`}
         ${SITE ? `<div class="btns"><button class="sbtn" type="button" data-a="rprint">조직도 출력</button><button class="sbtn" type="button" data-a="call">업체별 서류 전체 출력(선임계·위촉장·선출동의서)</button><a class="sbtn" href="site-org.html?site=${encodeURIComponent(SITE)}" style="text-decoration:none">← 현장 조직도·협력업체</a><a class="sbtn" href="council.html?site=${encodeURIComponent(SITE)}" style="text-decoration:none">노사협의체 회의 작성 →</a></div>` : ""}</div>`;
       if($("rSite")) $("rSite").onchange = e => { SITE = e.target.value; R = null; renderRoster(); };
     }
+    /* 선임계 현황: 조직도처럼 사용자위원 | 근로자위원을 나란히, 선임일(위촉일)이 있으면 ○, 없으면 ×(미작성) */
+    const dk = d => d ? d.replace(/^(\d{4})-(\d\d)-(\d\d)$/, "$1.$2.$3") : "";
+    const statTbl = () => { const t = (l, lab) => { const rows = l.filter(m => m.org || m.name); const ok = rows.filter(m => m.apDate).length;
+      return `<div style="flex:1;min-width:300px"><div style="font-weight:700;text-align:center;margin-bottom:4px">${lab} <span style="font-weight:400;font-size:12px">(${ok}/${rows.length})</span></div><table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="background:#f1f5f9">${["소속", "직책", "성명", lab === "사용자위원" ? "선임계" : "위촉장"].map(h => `<th style="border:1px solid #cbd5e1;padding:4px">${h}</th>`).join("")}</tr>${rows.length ? rows.map(m => `<tr><td style="border:1px solid #cbd5e1;padding:4px">${esc(m.org)}</td><td style="border:1px solid #cbd5e1;padding:4px">${esc(m.title)}</td><td style="border:1px solid #cbd5e1;padding:4px">${esc(m.name)}</td><td style="border:1px solid #cbd5e1;padding:4px;text-align:center;font-weight:700;color:${m.apDate ? "#15803d" : "#b91c1c"}">${m.apDate ? "○ " + dk(m.apDate) : "× 미작성"}</td></tr>`).join("") : `<tr><td colspan="4" style="padding:6px;text-align:center;color:#64748b">없음</td></tr>`}</table></div>`; };
+      return `<div style="display:flex;gap:10px;flex-wrap:wrap">${t(R.users, "사용자위원")}${t(R.workers, "근로자위원")}</div>`; };
     function bindRoster(){
       const host = $("v-r");
-      FL.bind(host, () => R, null);
+      FL.bind(host, () => R, () => { const s = $("rStat"); if(s && R) s.innerHTML = statTbl(); });
       const onClick = async e => {
         const b = e.target.closest("[data-a]"); if(!b || !ctx.canWrite()) return; const a = b.dataset.a;
         if(a === "rdone"){ const d = new Set(R.done || []); R.users = R.users.filter(m => !d.has(m.org)); R.workers = R.workers.filter(m => !d.has(m.org)); R.done = []; renderRoster(); }
         else if(a === "radd"){ R[b.dataset.k].push(blankM()); renderRoster(); }
         else if(a === "rdel"){ R[b.dataset.k].splice(+b.dataset.i, 1); renderRoster(); }
         else if(a === "rsave"){
-          const clean = l => l.map(m => { const o = { id: m.id }; ["org", "title", "name", "ceo", "birth", "trade"].forEach(k => o[k] = (m[k] || "").trim()); return o; }).filter(m => m.org || m.title || m.name);
+          const clean = l => l.map(m => { const o = { id: m.id }; ["org", "title", "name", "ceo", "birth", "trade", "apDate"].forEach(k => o[k] = (m[k] || "").trim()); return o; }).filter(m => m.org || m.title || m.name);
           const u = clean(R.users), w = clean(R.workers);
           if(u.length !== w.length && !confirm(`사용자위원 ${u.length}명, 근로자위원 ${w.length}명입니다. 노사협의체는 같은 수로 구성해야 합니다. 그대로 저장할까요?`)) return;
           try{ const dc = { proj: (R.docs.proj || "").trim(), date: R.docs.date || "", cos: cosOf(u, w) };
@@ -99,7 +105,7 @@ FL.start({
     }
     $("v-r").addEventListener("click", e => { const b = e.target.closest('[data-a="rprint"]'); if(b && SITE) FL.showDoc(orgDoc(SITE), false); });
     /* 위원 행 → 서류용 업체 정보. 같은 소속(업체명)의 사용자위원=사업주 대리인, 근로자위원=근로자대표 */
-    const coFrom = (name, U, W, pu, pw) => { const u = pu || U.find(x => x.org && x.org === name) || {}, w = pw || W.find(x => x.org && x.org === name) || {}; return { id: u.id || w.id || name, name, ceo: u.ceo || "", agentTitle: u.title || "", agentName: u.name || "", repName: w.name || "", repBirth: w.birth || "", repTrade: w.trade || "" }; };
+    const coFrom = (name, U, W, pu, pw) => { const u = pu || U.find(x => x.org && x.org === name) || {}, w = pw || W.find(x => x.org && x.org === name) || {}; return { id: u.id || w.id || name, name, apDate: u.apDate || "", repDate: w.apDate || "", ceo: u.ceo || "", agentTitle: u.title || "", agentName: u.name || "", repName: w.name || "", repBirth: w.birth || "", repTrade: w.trade || "" }; };
     const cosOf = (U, W) => { const names = []; U.concat(W).forEach(m => { if(m.org && !names.includes(m.org)) names.push(m.org); }); return names.map(n => coFrom(n, U, W)); };
     $("v-r").addEventListener("click", e => {
       const b = e.target.closest('[data-a="mdoc"],[data-a="call"]'); if(!b || !R) return; const d = R.docs, W = R.workers, U = R.users;
