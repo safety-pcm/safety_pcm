@@ -26,6 +26,8 @@ FL.start({
   tabs: [["o", "현장 조직도·협력업체"], ["r", "최초·정기 위험성평가 접수"]],
   hashMap: {},
   onReady(ctx){
+    /* 왼쪽 메뉴에 두 화면이 따로 있으므로, 툴박스 안에서는 위쪽 탭을 숨김 */
+    if(window.top !== window && FL.$("tabs")) FL.$("tabs").style.display = "none";
     const { db } = ctx, $ = FL.$, esc = FL.esc, MC = "pc_meetings", q = new URLSearchParams(location.search);
     const LIMIT = 20; /* 억원 — 관계수급인 공사금액 기준(노사협의체 사용자·근로자위원 대상) */
     const ROLES = ["현장소장(안전보건총괄책임자)", "안전보건관리책임자", "안전관리자", "보건관리자", "관리감독자", "명예산업안전감독관", "기타"];
