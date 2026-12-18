@@ -403,8 +403,19 @@ function showDoc(title, clauses, atts){
   showRaw(h, false);
 }
 let curLand = false;
+let NM_CFG = {}, NM_SN = false;
+function nmSN(){ if(NM_SN || !db) return; NM_SN = true; try{ db.collection("ap_records").doc("_config").onSnapshot(d => { NM_CFG = (d.exists && d.data().sites) || {}; }, () => {}); }catch(e){} }
+function nmSub(h){
+  const key = s => String(s || "").replace(/[\/\s.#$\[\]]+/g, "_"), m = {};
+  (S.sites || []).forEach(n => { const f = (NM_CFG[key(n)] || {}).fullName; if(f && f !== n) m[n] = f; });
+  const ks = Object.keys(m); if(!ks.length) return h;
+  const loose = s => String(s).replace(/\s+/g, "").split("").map(c => c.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("[ \\u00a0]?");
+  const pats = Array.from(new Set(Object.values(m))).map(f => ({ re: loose(f), to: f })).concat(ks.map(k => ({ re: loose(k), to: m[k] }))).sort((a, b) => b.re.length - a.re.length);
+  const re = new RegExp(pats.map(p => "(" + p.re + ")").join("|"), "g");
+  return String(h).split(/(<[^>]*>)/).map((t, i) => i % 2 ? t : t.replace(re, (...a) => { const g = a.slice(1, 1 + pats.length), j = g.findIndex(x => x !== undefined); return j < 0 ? a[0] : pats[j].to; })).join("");
+}
 function showRaw(h, land){
-  curDoc = h; curLand = !!land;
+  h = nmSub(h); curDoc = h; curLand = !!land;
   $("pmBody").innerHTML = h; $("pModal").classList.toggle("land", curLand); $("pModal").classList.add("show");
 }
 function pageRule(){ return curLand ? "@page{size:A4 landscape;margin:10mm}" : ""; }
@@ -446,7 +457,7 @@ function renderRk(){
     return `<div style="margin-top:6px;font-size:13px"><b>${esc(l.company)}</b> <span class="hint">(${esc(l.from.slice(5))}~${esc(l.to.slice(5))})</span>` + rows.map(({ r, i }) => `<div style="padding:2px 0">· <b style="color:${r.grade === "상" ? "#b91c1c" : "#b45309"}">[${esc(r.grade)}]</b> ${esc(r.hazard)}${r.place ? " <span class='hint'>(" + esc(r.place) + ")</span>" : ""} <span class="hint">— 오늘 확인: 협력 ${chk("co", i) || "-"}${r.grade === "상" ? " · 관리감독 " + (chk("sup", i) || "-") + " · 안전 " + (chk("sf", i) || "-") : ""}</span></div>`).join("") + `</div>`; }).join("") + `</div>`;
 }
 function fillSites(){
-  const reg = S.sites;
+  nmSN(); const reg = S.sites;
   const empty = "(등록된 현장 없음 — 중대재해 이행점검 도구에서 현장을 먼저 등록하세요)";
   fillSelect($("nmSite"), reg, {emptyLabel: empty});
   fillSelect($("ptSite"), reg, {emptyLabel: empty});
