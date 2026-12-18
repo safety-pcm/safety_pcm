@@ -144,7 +144,7 @@ FL.start({
     function fillSite(t){
       const sel = $("mSite_" + t); if(!sel) return;
       sel.innerHTML = FL.siteList.length ? FL.siteList.map(n => `<option${n === SEL[t] ? " selected" : ""}>${esc(n)}</option>`).join("") : `<option value="">(등록된 현장 없음)</option>`;
-      if(!FL.siteList.includes(SEL[t])) SEL[t] = FL.siteList[0] || "";
+      if(!FL.siteList.includes(SEL[t])) SEL[t] = FL.defSite();
       sel.value = SEL[t];
     }
     function updMeet(t){
@@ -205,7 +205,7 @@ FL.start({
     /* =====================================================================
        의견 접수대장 (5-3-3)
        ===================================================================== */
-    const blankO = () => ({ site: SEL.o || FL.siteList[0] || "", receivedDate: today(), kind: OKIND[0], route: ROUTE.includes(q.get("route")) ? q.get("route") : ROUTE[0], content: "", anon: ANON[0], who: "", actionContent: "", actionDate: "", replied: false, closed: false });
+    const blankO = () => ({ site: SEL.o || FL.defSite(), receivedDate: today(), kind: OKIND[0], route: ROUTE.includes(q.get("route")) ? q.get("route") : ROUTE[0], content: "", anon: ANON[0], who: "", actionContent: "", actionDate: "", replied: false, closed: false });
     let O = blankO(), oEdit = null, oBusy = false;
     const oState = r => r.closed ? "종결" : r.actionDate ? "조치완료" : "미조치";
     const oDays = r => (r.actionDate && r.receivedDate) ? Math.max(0, days(r.actionDate, r.receivedDate)) : null;
@@ -300,8 +300,8 @@ FL.start({
     FL.onSites(() => {
       const pref = q.get("site");
       if(pref && !prefDone && FL.siteList.includes(pref)){ prefDone = true; SEL.m1 = SEL.m2 = SEL.o = pref; if(!oEdit) O.site = pref; }
-      if(!SEL.o && FL.siteList[0]) SEL.o = FL.siteList[0];
-      if(!oEdit && !O.site) O.site = FL.siteList[0] || "";
+      if(!SEL.o && FL.defSite()) SEL.o = FL.defSite();
+      if(!oEdit && !O.site) O.site = FL.defSite();
       ["m1", "m2"].forEach(t => { fillSite(t); updMeet(t); });
       renderO(); if(!oEdit && !O.content) oForm();
     });
