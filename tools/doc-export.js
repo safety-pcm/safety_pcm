@@ -90,7 +90,7 @@ async function fillSheet(wb, ws, items, land){
         const bold = th || /font-weight:\s*(700|800|900|bold)/.test(st);
         const bg = /background(?:-color)?:\s*#([0-9a-f]{6})/i.exec(st);
         for(let i = 0; i < rs; i++) for(let j = 0; j < cs; j++){
-          const x = ws.getCell(r + rr + i, cc + 1 + j); x.border = BORDER;
+          const x = ws.getCell(r + rr + i, cc + 1 + j); if(el.hasAttribute("data-nb")) continue; x.border = BORDER;
           if(th) x.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEEEEEE" } };
           if(bg) x.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF" + bg[1].toUpperCase() } };
         }
