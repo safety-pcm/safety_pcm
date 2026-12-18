@@ -301,7 +301,7 @@ FL.start({
           <div style="padding:${f(12)} ${f(14)};text-align:center;line-height:2;font-weight:700;font-size:${f(14)};border-bottom:${B}">${o.body}</div>
           <div style="flex:1;display:flex;border-bottom:${B}"><div style="width:15%;background:#f0f0f0;border-right:${B};display:flex;align-items:center;justify-content:center;font-weight:700;font-size:${f(14)}">${o.dutyTitle || "수행업무"}</div>
             <div style="flex:1;display:flex;flex-direction:column;justify-content:center;padding:${f(8)} ${f(10)};line-height:${o.lh || 2.1};font-size:${f(13.5)}">${o.duties}</div></div>
-          <div style="padding:${f(14)} 0 ${f(10)};text-align:center;font-weight:700;font-size:${f(15)}"><div style="margin-bottom:${f(10)}">${o.date}</div>${o.signs.map(([a, b]) => `<div style="margin:${f(8)} 0">${a}&nbsp;성명: ${E(b)}&emsp;&emsp;서명:&emsp;&emsp;&emsp;&emsp;(인)</div>`).join("")}</div>
+          <div style="padding:${f(14)} 0 ${f(10)};text-align:center;font-weight:700;font-size:${f(15)}"><div style="margin-bottom:${f(10)}">${o.date}</div>${o.signs.map(([a, b, stamp]) => `<div style="margin:${f(8)} 0">${a}&nbsp;성명: ${E(b)}&emsp;&emsp;<span style="position:relative;display:inline-block">(인)${stamp ? `<img src="${stamp}" alt="" style="position:absolute;left:50%;top:50%;height:${f(46)};transform:translate(-50%,-50%);mix-blend-mode:multiply;pointer-events:none">` : ""}</span></div>`).join("")}</div>
         </div></div></div>`;
     }
     const li = a => a.map(x => `<div>${x}</div>`).join("");
@@ -314,8 +314,8 @@ FL.start({
     function letterDoc(r, I){
       const rows = [["현 장 명", r.site], ["소&emsp;&emsp;속", r.company], ["직&emsp;&emsp;책", r.dept || r.role], ["성&emsp;&emsp;명", r.name]];
       const boss = I.signer.n, st = I.signer.t, date = kd(r.appointDate);
-      if(r.role === "안전보건총괄책임자") return letter({ title: "안전보건총괄책임자 지정서", rows, body: "위 사람을 산업안전보건법 제62조에 의거 도급인의 근로자와 관계수급인 근로자의 산업재해를 예방하기 위한 안전·보건 업무를 총괄하여 관리하는 안전보건총괄책임자로 지정합니다.", duties: DUTY.tot, date, signs: [[st, boss]] });
-      if(r.role === "안전보건관리책임자") return letter({ title: "안전보건관리책임자 선임서", rows, body: "위 사람을 산업안전보건법 제15조에 의거 안전·보건 업무를 총괄하여 관리하는 안전보건관리책임자로 선임합니다.", k: 0.95, lh: 1.9, duties: DUTY.mgr, date, signs: [[st, boss]] });
+      if(r.role === "안전보건총괄책임자") return letter({ title: "안전보건총괄책임자 지정서", rows, body: "위 사람을 산업안전보건법 제62조에 의거 도급인의 근로자와 관계수급인 근로자의 산업재해를 예방하기 위한 안전·보건 업무를 총괄하여 관리하는 안전보건총괄책임자로 지정합니다.", duties: DUTY.tot, date, signs: [[st, boss, I.signer.stamp]] });
+      if(r.role === "안전보건관리책임자") return letter({ title: "안전보건관리책임자 선임서", rows, body: "위 사람을 산업안전보건법 제15조에 의거 안전·보건 업무를 총괄하여 관리하는 안전보건관리책임자로 선임합니다.", k: 0.95, lh: 1.9, duties: DUTY.mgr, date, signs: [[st, boss, I.signer.stamp]] });
       if(r.role === "관리감독자") return letter({ title: "관리감독자 지정서", rows, body: "위 사람을 산업안전보건법 제16조 및 시행령 제15조에 의거 사업장 안전보건에 대한 업무를 수행하기 위한 관리감독자로 지정합니다." + (r.scope ? `<br>담당 업무·관리 범위 : <b>${E(r.scope)}</b>` : ""), k: 0.82, lh: 1.6, duties: DUTY.sup, date, signs: [["현장소장", I.mgr], ["관리감독자", r.name]] });
       /* 안전보건조정자 지정서 (원본: 얇은 단일 테두리, 굵은 제목, 서술형) */
       return `<div class="fm" style="font-size:13pt"><div style="height:269mm;box-sizing:border-box;border:1.5px solid #000;padding:16mm 12mm 12mm;display:flex;flex-direction:column;justify-content:space-between">
@@ -387,7 +387,7 @@ FL.start({
         try{ const q = await db.collection("ct_partners").where("name", "==", r.company || "").limit(1).get(); if(!q.empty){ const d = q.docs[0].data(); return { t: "대표", n: d.boss || "" }; } }catch(e){}
         return { t: "대표", n: "" };
       }
-      return { t: "CSO", n: (CFG.hq || {}).cso || "" };
+      return { t: "CSO", n: (CFG.hq || {}).cso || "", stamp: (CFG.hq || {}).stamp || "" };
     }
     async function eduDoc(r){
       const L = eduSorted(r), st = eduStatus(r), imgs = [];
