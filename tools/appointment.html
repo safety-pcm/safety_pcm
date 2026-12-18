@@ -426,7 +426,7 @@ FL.start({
 
     /* ---------- 출력용 기본정보 탭 ---------- */
     function renderCfg(){
-      const host = $("v-c"), ro = !ctx.canWrite(), site = (host.querySelector("#cSite") || {}).value || FL.siteList[0] || "", s = (CFG.sites && CFG.sites[FL.key(site)]) || {};
+      const host = $("v-c"), ro = !ctx.canWrite(), site = (host.querySelector("#cSite") || {}).value || ((p => FL.siteList.includes(p) ? p : "")(new URLSearchParams(location.search).get("site") || FL.site)) || FL.siteList[0] || "", s = (CFG.sites && CFG.sites[FL.key(site)]) || {};
       const f = (id, k, l, v, t) => `<div><label>${l}</label><input id="${id}" data-c="${k}" type="${t || "text"}" value="${esc(v || "")}" ${ro ? "readonly" : ""}></div>`;
       host.innerHTML = `<div class="card"><h2>출력용 기본정보</h2><div class="hint" style="margin:0 0 8px">선임서·지정서·선임 보고서 출력에 들어가는 회사·현장 정보입니다. 한 번 입력하면 계속 쓰이며, 공사기간·금액·발주자는 비워 두면 산업안전보건관리비 기본정보 값을 따라갑니다.</div>
         <h3>본사</h3><div class="row2">${HQ_F.slice(0, 2).map(([k, l]) => f("h_" + k, "hq." + k, l, (CFG.hq || {})[k])).join("")}</div><div class="row3">${HQ_F.slice(2, 5).map(([k, l]) => f("h_" + k, "hq." + k, l, (CFG.hq || {})[k])).join("")}</div>${f("h_addr", "hq.addr", "소재지", (CFG.hq || {}).addr)}
