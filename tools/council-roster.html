@@ -108,7 +108,7 @@ FL.start({
       FL.showDoc(`<div class="fm">${CDOC.CSS}${CDOC[b.dataset.w](SITE, d, co, W).replace('class="pb pgfill"', 'class="pgfill"')}</div>`, false);
     });
     bindRoster();
-    FL.onSites(l => { if(!SITE || !l.includes(SITE)) SITE = l[0] || ""; R = null; renderRoster(); });
+    FL.onSites(l => { if(!SITE || !l.includes(SITE)) SITE = FL.defSite(); R = null; renderRoster(); });
     db.collection(MC).doc("_config").onSnapshot(s => { CFG = s.exists ? s.data() : {}; R = null; renderRoster(); }, FL.onErr);
   }
 });
