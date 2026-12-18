@@ -349,7 +349,8 @@ const MODES = {
        docs : 그 파일철에 들어갈 서류 목록('준비 중' 화면에 표시) — 도구가 만들어지면 url 을 추가하고 docs 는 지워도 됩니다. */
     groups: [
       { label: "", items: [
-        { id:"site.home", title:"대시보드", icon:"dash", home:true, key:"dev" } ] },
+        { id:"site.home", title:"대시보드", icon:"dash", home:true, key:"dev" },
+        { id:"site.info", title:"현장 기본정보", icon:"building", key:"ap", url:"tools/site-info.html" } ] },
       { label: "5-2 · 5-3  조직·협의", items: [
         { id:"site.org", title:"선임 현황 대장(5-2)", icon:"idcard", key:"ap", url:"tools/appointment.html", cab:"현장 5-2",
           docs:["5-2-1 방침 및 목표 사진","5-2-2 현장 안전관리조직도","5-2-3 안전보건총괄책임자 지정서","5-2-4 안전보건관리책임자 선임서","5-2-5 안전관리자·보건관리자 선임서","5-2-6 관리감독자 지정서","5-2-7 업무분장표","5-2-8 안전보건조정자 선임(지정)서"] },
