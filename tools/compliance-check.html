@@ -41,7 +41,7 @@ FL.start({
     const { db } = ctx, $ = FL.$, esc = FL.esc, COL = "cl_checks";
     const st = document.createElement("style"); st.textContent = ".seg button.on.w{background:var(--hazard-soft);color:var(--hazard)}.cl-row{border-top:1px solid var(--line);padding:9px 0}.cl-x{white-space:pre-line;font-size:13px;line-height:1.5}.cl-m{white-space:pre-line;font-size:11.5px;color:var(--ink-faint);margin-top:3px}.cl-sub{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}.cl-sub button{flex:1;min-width:84px}"; document.head.appendChild(st);
     const thisYear = () => FL.today().slice(0, 4), halfNow = () => (+FL.today().slice(5, 7) <= 6 ? "상반기" : "하반기");
-    const blank = () => ({ site: FL.siteList[0] || "", year: thisYear(), half: halfNow(), date: FL.today(),
+    const blank = () => ({ site: FL.defSite(), year: thisYear(), half: halfNow(), date: FL.today(),
       info: { period: "", client: "", amount: "", contract: "", plan: "", approved: "", spent: "", rate: "", progress: "", headcount: "", accident: "", sales: "", work: "",
         manager: "", lead: "", safety: "", org: "", tLead: "", tMember: "" },
       sc: {}, memo: {}, fld: [{ area: "", issue: "", req: "" }, { area: "", issue: "", req: "" }, { area: "", issue: "", req: "" }],
@@ -262,7 +262,7 @@ FL.start({
     /* ---------- 시작 ---------- */
     renderForm(); renderList();
     FL.onSites(() => {
-      if(!F.site || !FL.siteList.includes(F.site)){ if(!editId) F.site = FL.siteList[0] || ""; }
+      if(!F.site || !FL.siteList.includes(F.site)){ if(!editId) F.site = FL.defSite(); }
       const a = document.activeElement; if(!(a && a.closest && a.closest("#v-w") && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) renderForm();
       renderList();
     });
