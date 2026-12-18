@@ -14,8 +14,11 @@
   const sub = ob => `<table style="width:100%;margin:0;font-size:11.5pt"><tr>${th("성 명", "22%", 28)}${th("생 년 월 일", "28%")}${th("소 속(업체명)", "28%")}${th("공 종")}</tr><tr><td class="c" style="height:46pt;font-size:12.5pt">${esc(ob.name)}</td><td class="c">${esc(ob.birth)}</td><td class="c">${esc(ob.org)}</td><td class="c">${esc(ob.trade)}</td></tr></table>`;
   const stmt = (html, fs, mt) => `<div style="text-align:center;font-size:${fs}pt;font-weight:700;line-height:1.75;margin-top:${mt || 70}pt">${html}</div>`;
   const spacer = `<div style="flex:1"></div>`;
+  /* 도장: 현장 기본정보 > 본사 공통정보에 올린 도장을 우리 회사(본사 사업장명과 같은 업체) 선임계에만 찍음 */
+  const nm = s => String(s || "").replace(/㈜|\(주\)|\s/g, "");
+  const stampOf = co => { const h = D.hq || {}; return h.stamp && h.name && nm(h.name) === nm(co.name) ? `<img src="${h.stamp}" alt="" style="position:absolute;left:50%;top:50%;height:62pt;transform:translate(-50%,-58%);mix-blend-mode:multiply;pointer-events:none">` : ""; };
   const D = {
-    CSS,
+    CSS, hq: {},
     agent(site, d, co){ // 사업주 대리인 선임계 (현장명 칸 없음: 원본과 동일)
       return `<div class="pb pgfill">${T("사업주 대리인 선임계", 3, 24)}
         <table style="${TB}"><tr>${th("공 사 명", "24%", 44)}<td style="padding-left:10pt;font-size:12.5pt">${esc(d.proj || site)}</td></tr>
@@ -23,7 +26,7 @@
         ${stmt("상기인을 당 현장의 노사협의체<br>사업주 대리인으로 선임 합니다.", 21, 90)}
         ${spacer}
         <div style="text-align:center;font-weight:700;font-size:21pt;letter-spacing:2pt;margin-bottom:70pt">${dot(d.date)}</div>
-        <div style="text-align:center;font-weight:700;font-size:21pt;letter-spacing:1pt;margin-bottom:120pt;word-spacing:4pt">${esc(co.name)}<br><span style="display:inline-block;margin-top:18pt">대 표　${esc(co.ceo || "")}　　(인)</span></div></div>`;
+        <div style="text-align:center;font-weight:700;font-size:21pt;letter-spacing:1pt;margin-bottom:120pt;word-spacing:4pt">${esc(co.name)}<br><span style="display:inline-block;margin-top:18pt">${esc(co.ceo || "")}　　<span style="position:relative;display:inline-block">(인)${stampOf(co)}</span></span></div></div>`;
     },
     elect(site, d, co, workers){ // 근로자대표 선출 동의서
       const r = rep(co, workers), rows = []; for(let i = 0; i < 10; i++) rows.push(`<tr><td class="c" style="height:38pt"></td><td></td><td class="c"></td><td></td></tr>`);
