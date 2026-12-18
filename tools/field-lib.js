@@ -335,13 +335,15 @@ FL.start = async opts => {
   const go = async () => {
     buildFrame(opts);
     /* 왼쪽 메뉴의 '현장 선택'이 있으므로, 화면 안에 또 나오는 '현장' 선택칸은 숨김 (값은 그대로 유지) */
-    const hideDupSite = () => document.querySelectorAll("label.first").forEach(l => {
-      const n = l.nextElementSibling;
-      if(l.textContent.trim() !== "현장" || !n || n.tagName !== "SELECT" || n.dataset.dup) return;
-      const op = [...n.options].map(o => o.value || o.text);
-      if(!op.length || op.some(v => !FL.siteList.includes(v))) return;
-      n.dataset.dup = "1"; l.style.display = "none"; n.style.display = "none";
-    });
+    const siteOnly = n => { const op = [...n.options].map(o => o.value || o.text); return op.length && FL.siteList.length && !op.some(v => !FL.siteList.includes(v)); };
+    const hideDupSite = () => {
+      document.querySelectorAll("label.first").forEach(l => {
+        const n = l.nextElementSibling;
+        if(l.textContent.trim() !== "현장" || !n || n.tagName !== "SELECT" || n.dataset.dup || !siteOnly(n)) return;
+        n.dataset.dup = "1"; l.style.display = "none"; n.style.display = "none";
+      });
+      document.querySelectorAll(".filters > select").forEach(n => { if(!n.dataset.dup && siteOnly(n)){ n.dataset.dup = "1"; n.style.display = "none"; } });
+    };
     new MutationObserver(hideDupSite).observe(document.body, { childList: true, subtree: true }); hideDupSite();
     if(!SA || !SA.configured() || !SA.boot()){ FL.banner("Firebase 설정이 없어 이 도구를 사용할 수 없습니다. (firebase-config.js 확인)"); return; }
     const user = await new Promise(res => { const off = SA.auth.onAuthStateChanged(u => { off(); res(u); }); });
