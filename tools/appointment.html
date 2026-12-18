@@ -213,8 +213,9 @@ FL.start({
       FL.fillSite($("lSite"), true);
       const site = $("lSite").value, hist = $("lHist").checked;
       /* 보고 기한 경고 (전 현장) */
-      const od = recs.filter(overdue), pd = recs.filter(pending);
-      const ed = recs.map(r => ({ r, s: eduStatus(r) })).filter(x => x.s && x.s.c !== "good");
+      const rv = site ? recs.filter(r => r.site === site) : recs; /* 선택 현장만 */
+      const od = rv.filter(overdue), pd = recs.filter(pending);
+      const ed = rv.map(r => ({ r, s: eduStatus(r) })).filter(x => x.s && x.s.c !== "good");
       const edHtml = ed.length ? `<div class="card"><h2>법정 직무교육 확인 필요</h2>${ed.map(x => `<div style="margin:4px 0"><span class="tag ${x.s.c}">${x.s.c === "bad" ? "기한 경과" : "확인"}</span> ${esc(x.r.site)} · ${esc(x.r.role)} ${esc(x.r.name)} — ${esc(x.s.t)}</div>`).join("")}</div>` : "";
       $("alertBox").innerHTML = edHtml + ((od.length || pd.length) ? `<div class="card"><h2>선임 보고 확인 필요</h2>${od.map(r => `<div style="margin:4px 0"><span class="tag bad">기한 경과</span> ${esc(r.site)} · ${esc(r.role)} ${esc(r.name)} — 선임 ${esc(r.appointDate)}, 보고기한 ${esc(due(r))}</div>`).join("")}${pd.map(r => `<div style="margin:4px 0"><span class="tag warn">보고 대기</span> ${esc(r.site)} · ${esc(r.role)} ${esc(r.name)} — 보고기한 ${esc(due(r))}</div>`).join("")}</div>` : "");
       const sites = site ? [site] : FL.siteList.filter(s => recs.some(r => r.site === s) || true);
