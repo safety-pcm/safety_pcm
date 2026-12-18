@@ -35,7 +35,7 @@ FL.start({
     ];
     const RN = ROLES.map(r => r[0]), REPORT = r => (ROLES.find(x => x[0] === r) || [])[2];
     const ORG = ["원청(본사·현장)", "협력업체", "발주처", "기타"];
-    const blank = () => ({ site: FL.defSite(), role: RN[0], name: "", org: ORG[0], dept: "", appointDate: FL.today(),
+    const blank = () => ({ site: FL.defSite(), role: RN[0], name: "", org: ORG[0], dept: "", jobTitle: "", appointDate: FL.today(),
       dismissDate: "", cert: "", reportDate: "", scope: "", note: "", company: "", period: "", amount: "", eduDate: "",
       birth: "", tel: "", email: "", signTitle: "", signName: "", duty: "전담", school: "", major: "", career: "", edu: [], eduNA: false });
     let F = blank(), editId = null, recs = [], lastSite = "";
@@ -116,6 +116,7 @@ FL.start({
         <div class="row2"><div><label>회사명</label>${FL.inp("company", F.company, {ph:"예: 대라수건설(주) / ○○건설(협력업체)", ro})}</div><div><label>교육일자 (직무교육 이수일)</label>${FL.inp("eduDate", F.eduDate, {type:"date", ro})}</div></div>
         <div class="row2"><div><label>공사기간 (협력업체 공사)</label>${FL.inp("period", F.period, {ph:"예: 2026.03.01 ~ 2027.02.28", ro})}</div><div><label>공사금액 (원)</label>${FL.inp("amount", F.amount, {ph:"예: 2,500,000,000", ro})}</div></div>
         <div class="row2"><div><label>직위·부서(협력업체명 등)</label>${FL.inp("dept", F.dept, {ph:"예: 대라수건설 / 철근콘크리트 협력업체", ro})}</div><div><label>자격·교육 이수</label>${FL.inp("cert", F.cert, {ph:"예: 건설안전기사, 신규교육 이수", ro})}</div></div>
+        <div class="row2"><div><label>직책 (지정서·선임서 '직책' 칸에 표시)</label>${FL.inp("jobTitle", F.jobTitle, {ph:"비우면 조직도의 직책 → 없으면 현장소장", ro})}</div><div></div></div>
         <div class="row2"><div><label>선임(지정)일</label>${FL.inp("appointDate", F.appointDate, {type:"date", ro})}</div><div><label>해임·교체일 (재직 중이면 비움)</label>${FL.inp("dismissDate", F.dismissDate, {type:"date", ro})}</div></div>
         ${rep ? `<div class="row2"><div><label>고용노동관서 보고일 (선임 후 14일 이내)</label>${FL.inp("reportDate", F.reportDate, {type:"date", ro})}</div><div><label>보고 기한</label><input readonly value="${esc(due(F) || "")}"></div></div>` : ""}
         ${["안전보건총괄책임자", "안전보건관리책임자"].includes(F.role) ? `<div class="row2"><div><label>선임권자 직책 (선임서 서명란)</label>${FL.inp("signTitle", F.signTitle, {ph: F.org === "협력업체" ? "비우면 협력업체 관리 정보 사용(대표)" : "비우면 CSO", ro})}</div><div><label>선임권자 성명</label>${FL.inp("signName", F.signName, {ph: F.org === "협력업체" ? "비우면 협력업체 관리의 대표자" : "비우면 기본정보의 CSO 성명", ro})}</div></div>` : ""}
@@ -281,7 +282,10 @@ FL.start({
     }
 
     /* ---------- 선임서·지정서·보고서 출력 (파일철 5-2-3 ~ 5-2-8 양식) ---------- */
-    let CFG = { hq: {}, sites: {} };
+    let CFG = { hq: {}, sites: {} }, PCO = {};
+    db.collection("pc_meetings").doc("_config").onSnapshot(x => { PCO = x.exists ? (x.data().orgchart || {}) : {}; }, () => {});
+    /* 지정서·선임서 직책: 직접 입력 > 현장 조직도의 같은 이름 직책 > 기본(현장소장) */
+    const jobTitleOf = r => { if(r.jobTitle) return r.jobTitle; const o = (PCO[FL.key(r.site || "")] || {}).own || [], m = o.find(x => x.name && x.name === r.name && x.title); if(m) return m.title; if(r.role === "안전보건총괄책임자") return "현장소장"; if(r.role === "안전보건관리책임자") return r.org === "협력업체" ? "현장대리인" : "현장소장"; return r.dept || ""; };
     const kd = v => { if(!v) return "&nbsp;&nbsp;&nbsp;&nbsp;.&nbsp;&nbsp;&nbsp;.&nbsp;&nbsp;&nbsp;."; const [y, m, d] = String(v).split("-"); return `${y}. ${+m}. ${+d}.`; };
     const kd2 = v => v ? String(v).replace(/-/g, ".") : "";
     const won = v => { const n = FL.num(v); return n ? n.toLocaleString() + "원" : ""; };
@@ -320,7 +324,7 @@ FL.start({
       coo: li(["1. 법 제68조제1항에 따라 같은 장소에서 이루어지는 각각의 공사 간에 혼재된 작업의 파악", "2. 제1호에 따른 혼재된 작업으로 인한 산업재해 발생의 위험성 파악", "3. 제1호에 따른 혼재된 작업으로 인한 산업재해를 예방하기 위한 작업의 시기·내용 및 안전보건 조치 등의 조정", "4. 각각의 공사 도급인의 안전보건관리책임자 간 작업 내용에 관한 정보 공유 여부의 확인"])
     };
     function letterDoc(r, I){
-      const rows = [["현 장 명", r.site], ["소&emsp;&emsp;속", r.company], ["직&emsp;&emsp;책", r.dept || r.role], ["성&emsp;&emsp;명", r.name]];
+      const rows = [["현 장 명", r.site], ["소&emsp;&emsp;속", r.company], ["직&emsp;&emsp;책", jobTitleOf(r)], ["성&emsp;&emsp;명", r.name]];
       const boss = I.signer.n, st = I.signer.t, date = kd(r.appointDate);
       if(r.role === "안전보건총괄책임자") return letter({ title: "안전보건총괄책임자 지정서", rows, body: "위 사람을 산업안전보건법 제62조에 의거 도급인의 근로자와 관계수급인 근로자의 산업재해를 예방하기 위한 안전·보건 업무를 총괄하여 관리하는 안전보건총괄책임자로 지정합니다.", duties: DUTY.tot, date, signs: [[st, boss, I.signer.stamp]] });
       if(r.role === "안전보건관리책임자") return letter({ title: "안전보건관리책임자 선임서", rows, body: "위 사람을 산업안전보건법 제15조에 의거 안전·보건 업무를 총괄하여 관리하는 안전보건관리책임자로 선임합니다.", k: 0.95, lh: 1.9, duties: DUTY.mgr, date, signs: [[st, boss, I.signer.stamp]] });
@@ -328,7 +332,7 @@ FL.start({
       /* 안전보건조정자 지정서 (원본: 얇은 단일 테두리, 굵은 제목, 서술형) */
       return `<div class="fm" style="font-size:13pt"><div style="height:262mm;box-sizing:border-box;border:1.5px solid #000;padding:16mm 12mm 12mm;display:flex;flex-direction:column;justify-content:space-between">
         <div style="text-align:center;font-size:23pt;font-weight:800;margin:0">안전보건조정자 지정서</div>
-        <div style="line-height:2.3;font-size:15pt;font-weight:700">소&emsp;속 : ${E(r.company)}<br>직&emsp;책 : ${E(r.dept || r.role)}<br>성&emsp;명 : ${E(r.name)}</div>
+        <div style="line-height:2.3;font-size:15pt;font-weight:700">소&emsp;속 : ${E(r.company)}<br>직&emsp;책 : ${E(jobTitleOf(r))}<br>성&emsp;명 : ${E(r.name)}</div>
         <div style="line-height:2;font-size:14.5pt;padding-left:10pt">위 사람을 산업안전보건법 제68조에 의거 “<b>${E(r.site)}</b>”의 안전보건관리에 대한 업무를 수행하기 위하여 안전보건조정자로 지정합니다.</div>
         <div style="font-size:12.5pt;line-height:1.85"><div style="font-weight:700;margin-bottom:4pt">※ 안전보건조정자의 업무 (시행령 제57조)</div>${DUTY.coo}<div style="margin-top:8pt">발주자는 안전보건조정자에게 업무를 수행할 수 있도록 필요한 권한을 부여하고 시설ㆍ장비ㆍ예산 기타 업무수행에 필요한 지원을 하도록 한다.</div></div>
         <div style="text-align:center;font-size:15pt">${kd(r.appointDate)}</div>
