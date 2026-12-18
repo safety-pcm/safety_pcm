@@ -104,9 +104,31 @@ FL.start({
         <div class="row2">${f("name", HQ_F[0][1])}${f("boss", HQ_F[1][1])}</div>
         <div class="row3">${f("cso", HQ_F[2][1])}${f("bizNo", HQ_F[3][1])}${f("tel", HQ_F[4][1])}</div>
         ${f("addr", HQ_F[5][1])}
-        ${ro ? "" : `<button class="primary" id="hSave" type="button">저장</button>`}</div>`;
+        <div style="margin-top:10px"><label>CSO 도장 이미지 (PNG) — 지정서·선임서의 (인) 위에 겹쳐 인쇄됩니다</label>
+          <div style="display:flex;align-items:center;gap:12px;margin-top:4px"><div style="width:90px;height:90px;border:1px dashed #bbb;display:flex;align-items:center;justify-content:center;background:#fff">${h.stamp ? `<img src="${h.stamp}" alt="도장" style="max-width:86px;max-height:86px">` : `<span class="hint">없음</span>`}</div>
+          ${ro ? "" : `<div><input type="file" id="stampFile" accept="image/png,image/*"> <button type="button" id="stampDel"${h.stamp ? "" : " disabled"}>도장 삭제</button><div class="hint" style="margin-top:4px">배경이 투명한 PNG를 올리면 가장 깔끔합니다. 선택하면 바로 저장됩니다.</div></div>`}</div></div>
+        ${ro ? "" : `<button class="primary" id="hSave" type="button" style="margin-top:10px">저장</button>`}</div>`;
     }
+    async function saveStamp(data){
+      try{ await db.collection(COL).doc("_config").set({ hq: { stamp: data }, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); FL.banner(""); }
+      catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
+    }
+    $("v-h").addEventListener("change", e => {
+      if(e.target.id !== "stampFile" || !ctx.canWrite()) return;
+      const file = e.target.files[0]; if(!file) return;
+      if(!/^image\//.test(file.type)){ alert("이미지 파일을 선택해 주세요."); return; }
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        const m = 300, r = Math.min(1, m / Math.max(img.width, img.height)), c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(img.width * r)); c.height = Math.max(1, Math.round(img.height * r));
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        saveStamp(c.toDataURL("image/png"));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); alert("이미지를 읽지 못했습니다."); };
+      img.src = url;
+    });
     $("v-h").addEventListener("click", async e => {
+      if(e.target.id === "stampDel" && ctx.canWrite()){ if(confirm("도장 이미지를 삭제할까요?")) saveStamp(""); return; }
       if(e.target.id !== "hSave" || !ctx.canWrite()) return;
       const hq = {}; $("v-h").querySelectorAll("[data-c]").forEach(el => { hq[el.dataset.c] = el.value.trim(); });
       try{ await db.collection(COL).doc("_config").set({ hq, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); FL.banner(""); alert("저장했습니다."); }
