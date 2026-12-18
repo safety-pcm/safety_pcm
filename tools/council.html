@@ -189,7 +189,7 @@ FL.start({
     function renderAll(){ renderW(); }
     skeleton();
     function skeleton(){ bindW(); }
-    FL.onSites(l => { if(!SITE || !l.includes(SITE)){ SITE = l.includes(SITE) ? SITE : (l[0] || ""); } if(!C && SITE) C = blankC(SITE); renderAll(); });
+    FL.onSites(l => { if(!SITE || !l.includes(SITE)){ SITE = FL.defSite(); } if(!C && SITE) C = blankC(SITE); renderAll(); });
     db.collection(MC).doc("_config").onSnapshot(s => { CFG = s.exists ? s.data() : {}; if(C && !EDIT){ const t = blankC(SITE); const keep = {}; Object.keys(t.att).forEach(k => keep[k] = C.att[k] !== undefined ? C.att[k] : t.att[k]); C.att = keep; } renderAll(); }, FL.onErr);
     db.collection(MC).orderBy("date", "desc").limit(1000).onSnapshot(s => { meets = s.docs.filter(d => d.id !== "_config").map(d => ({ id: d.id, ...d.data() })); FL.banner(""); renderW(); }, FL.onErr);
   }
