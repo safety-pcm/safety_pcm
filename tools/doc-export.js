@@ -129,15 +129,24 @@ async function xlsx(html, land){
 
 async function pdf(el, html, land){
   await load(CDN_PDF);
-  if(!el) throw new Error("저장할 문서가 없습니다.");
-  await window.html2pdf().set({
-    margin: [8, 8, 8, 8], filename: fname(html, "pdf"), image: { type: "jpeg", quality: 0.96 },
-    html2canvas: { scale: 2.5, useCORS: true, backgroundColor: "#ffffff", scrollY: 0,
-      /* 화면 캡처는 선이 굵게 나오므로 복제본의 테두리를 가늘게(인쇄와 같은 굵기) 맞춤 */
-      onclone: d => { const w = d.defaultView; d.querySelectorAll("*").forEach(e => { const c = w.getComputedStyle(e); ["Top", "Right", "Bottom", "Left"].forEach(k => { if(parseFloat(c["border" + k + "Width"]) > 0 && c["border" + k + "Style"] !== "none") e.style["border" + k + "Width"] = "0.6px"; }); }); } },
-    jsPDF: { unit: "mm", format: "a4", orientation: land ? "landscape" : "portrait" },
-    pagebreak: { mode: ["css", "legacy"], before: ".pb", avoid: ["tr", "img"] }
-  }).from(el).save();
+  if(!el && !html) throw new Error("저장할 문서가 없습니다.");
+  /* 화면(모달) 크기가 아니라 인쇄와 같은 A4 폭의 별도 화면을 만들어 캡처 → 선·글자 위치가 인쇄와 같아짐 */
+  const W = land ? 277 : 186, M = land ? 10 : 12, PX = Math.round(W * 96 / 25.4);
+  const box = document.createElement("div");
+  box.className = "fm";
+  box.style.cssText = "position:fixed;left:-20000px;top:0;background:#fff;width:" + W + "mm";
+  if(html) box.innerHTML = html; else box.appendChild(el.cloneNode(true));
+  document.body.appendChild(box);
+  try{
+    await Promise.all([...box.querySelectorAll("img")].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
+    await new Promise(r => setTimeout(r, 150));
+    await window.html2pdf().set({
+      margin: [M, M, M, M], filename: fname(html || el.innerHTML, "pdf"), image: { type: "jpeg", quality: 0.98 },
+      html2canvas: { scale: 2.5, useCORS: true, backgroundColor: "#ffffff", scrollX: 0, scrollY: 0, windowWidth: PX },
+      jsPDF: { unit: "mm", format: "a4", orientation: land ? "landscape" : "portrait" },
+      pagebreak: { mode: ["css", "legacy"], before: ".pb", avoid: ["tr", "img"] }
+    }).from(box).save();
+  } finally { box.remove(); }
 }
 
 /* 출력 화면 버튼 연결 (공통): 버튼 id 로 연결 */
