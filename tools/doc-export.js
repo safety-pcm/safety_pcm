@@ -132,7 +132,9 @@ async function pdf(el, html, land){
   if(!el) throw new Error("저장할 문서가 없습니다.");
   await window.html2pdf().set({
     margin: [8, 8, 8, 8], filename: fname(html, "pdf"), image: { type: "jpeg", quality: 0.96 },
-    html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff", scrollY: 0 },
+    html2canvas: { scale: 2.5, useCORS: true, backgroundColor: "#ffffff", scrollY: 0,
+      /* 화면 캡처는 선이 굵게 나오므로 복제본의 테두리를 가늘게(인쇄와 같은 굵기) 맞춤 */
+      onclone: d => { const w = d.defaultView; d.querySelectorAll("*").forEach(e => { const c = w.getComputedStyle(e); ["Top", "Right", "Bottom", "Left"].forEach(k => { if(parseFloat(c["border" + k + "Width"]) > 0 && c["border" + k + "Style"] !== "none") e.style["border" + k + "Width"] = "0.6px"; }); }); } },
     jsPDF: { unit: "mm", format: "a4", orientation: land ? "landscape" : "portrait" },
     pagebreak: { mode: ["css", "legacy"], before: ".pb", avoid: ["tr", "img"] }
   }).from(el).save();
