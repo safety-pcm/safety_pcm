@@ -206,7 +206,7 @@ FL.start({
     $("v-o").addEventListener("click", onClick); $("v-r").addEventListener("click", onClick);
     FL.bind($("v-o"), () => R, null);
     try{ FL.drive.preload(); }catch(_){}
-    FL.onSites(l => { if(!SITE || !l.includes(SITE)) SITE = l[0] || ""; R = null; render(); });
+    FL.onSites(l => { if(!SITE || !l.includes(SITE)) SITE = FL.defSite(); R = null; render(); });
     db.collection(MC).doc("_config").onSnapshot(s => { CFG = s.exists ? s.data() : {}; R = null; render(); }, FL.onErr);
   }
 });
