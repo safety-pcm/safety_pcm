@@ -32,7 +32,7 @@ FL.start({
     const blankRole = () => ({ name: "", days: {} });  /* days["i_d"] = "○" | "×" */
     const blank = () => {
       const from = FL.today();
-      return { site: FL.siteList[0] || "", company: "", round: "", from, to: FL.addDays(from, 13),
+      return { site: FL.defSite(), company: "", round: "", from, to: FL.addDays(from, 13),
         risks: [blankRisk("상"), blankRisk("상"), blankRisk("중")], co: blankRole(), sup: blankRole(), sf: blankRole(), role: "co" };
     };
     let F = blank(), editId = null, picker = null, docs = [];
@@ -79,7 +79,7 @@ FL.start({
     const roleTargets = (l, role) => (l.risks || []).map((r, i) => ({ r, i })).filter(x => (x.r.hazard || x.r.measure) && (role === "co" || x.r.grade === "상"));
     function renderToday(){
       const host = $("v-t"); if(!host) return; const ro = !ctx.canWrite(), d = TODAYS();
-      if(!TS || !FL.siteList.includes(TS)) TS = FL.siteList[0] || "";
+      if(!TS || !FL.siteList.includes(TS)) TS = FL.defSite();
       const cur = docs.filter(l => l.site === TS && cover(l, d)), act = activeCos(TS);
       const noDoc = act.filter(c => !cur.some(l => l.company === c.name)), soon = cur.filter(l => { const left = Math.round((new Date(l.to) - new Date(d)) / 864e5); return left <= 2; });
       let todo = 0, done = 0, bad = 0;
@@ -240,7 +240,7 @@ FL.start({
     db.collection("pc_meetings").doc("_config").onSnapshot(sn => { CFG = sn.exists ? sn.data() : {}; renderToday(); const a = document.activeElement; if(!(a && a.closest && a.closest("#v-w") && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) renderForm(); }, () => {});
     FL.onSites(() => {
       renderToday();
-      if(!editId && !FL.siteList.includes(F.site)) F.site = FL.siteList[0] || "";
+      if(!editId && !FL.siteList.includes(F.site)) F.site = FL.defSite();
       const a = document.activeElement; if(!(a && a.closest && a.closest("#v-w") && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) renderForm();
       renderList();
     });
