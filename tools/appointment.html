@@ -90,15 +90,17 @@ FL.start({
       }catch(err){ FL.onErr(err); }
     }
     function eduForm(ro){
-      const h = EDU_HRS[F.role] || [0, 0], rows = (F.edu || []).map((e, i) => `<div class="edurow" style="border-top:1px solid var(--line);padding:8px 0">
+      const h = EDU_HRS[F.role] || [0, 0];
+      if(!ro && !F.eduNA && !(F.edu || []).length){ F.edu = [{ id: uid(), kind: "신규", date: "", hours: String(h[0]), org: "", fileId: "", fileName: "", mime: "", driveLink: "" }]; }
+      const rows = (F.edu || []).map((e, i) => `<div class="edurow" style="border-top:1px solid var(--line);padding:8px 0">
         <div class="row3"><div><label class="first">구분</label><select data-edu="${i}.kind" ${ro ? "disabled" : ""}>${["신규", "보수"].map(k => `<option${k === e.kind ? " selected" : ""}>${k}</option>`).join("")}</select></div>
         <div><label class="first">이수일</label><input type="date" data-edu="${i}.date" value="${esc(e.date)}" ${ro ? "readonly" : ""}></div>
         <div><label class="first">교육시간</label><input type="number" min="0" data-edu="${i}.hours" value="${esc(e.hours)}" ${ro ? "readonly" : ""}></div></div>
         <label>교육기관</label><input data-edu="${i}.org" value="${esc(e.org)}" placeholder="예: 대한산업안전협회, 한국산업안전보건공단" ${ro ? "readonly" : ""}>
         <div class="btns" style="margin-top:6px">${e.fileId || eduFiles[e.id] ? `<span class="tag good">수료증 ${esc(e.fileName || "첨부됨")}</span> <button class="sbtn" type="button" data-edu-act="view" data-i="${i}">보기</button>` : `<span class="tag warn">수료증 미첨부</span>`}
         ${ro ? "" : `<button class="sbtn" type="button" data-edu-act="file" data-i="${i}">${e.fileId || eduFiles[e.id] ? "파일 바꾸기" : "수료증 사진·PDF 첨부"}</button> <button class="sbtn danger" type="button" data-edu-act="del" data-i="${i}">이 줄 삭제</button>`}</div></div>`).join("");
-      return `<div style="margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-radius:8px"><h3 style="margin:0 0 4px">법정 직무교육 이수 · 수료증</h3>
-        <div class="hint" style="margin:0 0 6px">기본 기준: 신규교육 ${h[0]}시간(선임 후 3개월 이내) · 보수교육 ${h[1]}시간(2년마다). 시간·기관은 실제 이수 내용대로 고쳐 쓰세요. 수료증은 구글 드라이브(안전관리 툴박스/현장/5-2)에 저장되고 서류 보관함 5-2에 연결됩니다.</div>
+      return `<div id="eduCard" style="margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-radius:8px"><h3 style="margin:0 0 4px">법정 직무교육 이수 · 수료증</h3>
+        <div class="hint" style="margin:0 0 6px">기본 기준: 신규교육 ${h[0]}시간(선임 후 3개월 이내) · 보수교육 ${h[1]}시간(2년마다). 시간·기관은 실제 이수 내용대로 고쳐 쓰세요. 수료증은 외부 기관에서 받은 사진·PDF를 [수료증 사진·PDF 첨부]로 올리세요. 서류 보관함 5-2에 연결되고(구글 드라이브 허용 시 드라이브에도 저장), [교육·수료증 출력]에 사진이 함께 인쇄됩니다.</div>
         <label style="display:flex;align-items:center;gap:6px;margin:0 0 4px"><input type="checkbox" data-edu="na" style="width:auto" ${F.eduNA ? "checked" : ""} ${ro ? "disabled" : ""}> 직무교육 해당 없음 (면제 등)</label>
         ${F.eduNA ? "" : rows + (ro ? "" : `<div class="btns"><button class="sbtn" type="button" data-edu-act="add">+ 교육 이력 추가</button></div>`)}
         <input type="file" id="eduFile" accept="image/*,application/pdf" style="display:none"></div>`;
@@ -163,20 +165,25 @@ FL.start({
       if(isEdu(F) && !F.eduNA){ const bad = (F.edu || []).findIndex(x => !x.date && (x.fileId || eduFiles[x.id] || x.org)); if(bad >= 0){ alert("교육 이력 " + (bad + 1) + "번째 줄의 이수일을 입력해 주세요."); return; } }
       const btn = $("btnSave"); btn.disabled = true; btn.textContent = "저장 중…";
       try{
-        if(isEdu(F) && Object.keys(eduFiles).length) await FL.drive.ensureToken();
+        let driveOk = true, note = "";
+        if(isEdu(F) && Object.keys(eduFiles).length){ try{ await FL.drive.ensureToken(); }catch(e){ driveOk = false; note = "\n(구글 드라이브 연결이 되지 않아 수료증은 이 앱 안에만 저장했습니다. 인쇄에는 그대로 나옵니다.)"; } }
         if(isEdu(F)){
           F.edu = (F.edu || []).filter(x => x.date || x.fileId || eduFiles[x.id]);
           for(const x of F.edu){ const f = eduFiles[x.id]; if(!f) continue;
-            const d = await FL.drive.upload(f, { site: F.site, cab: "5-2" }), ref = db.collection("dv_files").doc();
-            await ref.set({ site: F.site, cab: "5-2", docType: "기타", title: `[직무교육 수료증] ${F.name.trim()} ${F.role} ${x.kind}교육`, date: x.date || "", note: "선임 현황 대장에서 등록", fileName: d.name, mime: d.mime, size: d.bytes, driveId: d.id, driveLink: d.link, createdAt: FL.iso(), createdByName: ctx.name });
-            x.fileId = ref.id; x.fileName = d.name; x.mime = d.mime; x.driveLink = d.link; delete eduFiles[x.id]; }
+            let d = null, blob = null;
+            if(driveOk){ try{ d = await FL.drive.upload(f, { site: F.site, cab: "5-2" }); }catch(e){ d = null; note = "\n(구글 드라이브 저장에 실패해 수료증은 이 앱 안에만 저장했습니다. 인쇄에는 그대로 나옵니다.)"; } }
+            try{ blob = await toData(f); }catch(e){ if(!d) throw e; }
+            const ref = db.collection("dv_files").doc();
+            await ref.set({ site: F.site, cab: "5-2", docType: "기타", title: `[직무교육 수료증] ${F.name.trim()} ${F.role} ${x.kind}교육`, date: x.date || "", note: "선임 현황 대장에서 등록", fileName: d ? d.name : blob.name, mime: d ? d.mime : blob.type, size: d ? d.bytes : blob.data.length, driveId: d ? d.id : "", driveLink: d ? d.link : "", createdAt: FL.iso(), createdByName: ctx.name });
+            if(blob){ try{ await db.collection("dv_blobs").doc(ref.id).set({ data: blob.data }); }catch(e){ if(!d){ await ref.delete().catch(() => {}); throw new Error("수료증 파일을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요."); } } }
+            x.fileId = ref.id; x.fileName = d ? d.name : blob.name; x.mime = d ? d.mime : blob.type; x.driveLink = d ? d.link : ""; delete eduFiles[x.id]; }
           const le = lastEduDate(F); if(le) F.eduDate = le;
         } else { F.edu = []; F.eduNA = false; }
         const data = { ...FL.clone(F), name: F.name.trim(), updatedAt: FL.iso(), updatedByName: ctx.name };
         if(editId){ await db.collection(COL).doc(editId).set(data, { merge: true }); }
         else { data.createdAt = FL.iso(); data.createdByName = ctx.name; await db.collection(COL).add(data); }
         lastSite = F.site; const s = F.site; F = blank(); F.site = s; editId = null; FL.banner(""); renderForm(); FL.show("l"); renderList();
-        alert("저장했습니다.");
+        alert("저장했습니다." + note);
       }catch(e){ if(e && e.code) FL.onErr(e); alert((e && !e.code && e.message) ? e.message : "저장하지 못했습니다. 잠시 후 다시 시도해 주세요."); btn.disabled = false; btn.textContent = editId ? "수정 저장" : "등록"; }
     }
     function edit(id){
@@ -201,6 +208,7 @@ FL.start({
           const b = e.target.closest("[data-act]"); if(!b) return;
           const a = b.dataset.act, id = b.dataset.id;
           if(a === "edit") edit(id);
+          else if(a === "cert"){ edit(id); setTimeout(() => { const c = $("eduCard"); if(c) c.scrollIntoView({ block: "center" }); }, 60); }
           else if(a === "del"){
             if(!confirm("이 기록을 삭제할까요? 되돌릴 수 없습니다. (담당자 교체라면 삭제 대신 해임·교체일을 입력하세요.)")) return;
             try{ await db.collection(COL).doc(id).delete(); }catch(err){ FL.onErr(err); alert("삭제하지 못했습니다."); }
@@ -229,7 +237,7 @@ FL.start({
         const status = hold.length ? "" : (must ? `<span class="tag bad">미선임</span>` : `<span class="tag">해당 시</span>`);
         const line = (r, gone) => `<div style="margin:3px 0;${gone ? "color:var(--ink-faint)" : ""}">${gone ? "(해임) " : ""}<b>${esc(r.name)}</b> <span style="font-size:12.5px">${esc(r.company || r.org)}${r.dept ? " · " + esc(r.dept) : ""} · 선임 ${fmt(r.appointDate)}${r.dismissDate ? " ~ " + esc(r.dismissDate) : ""}</span>
           ${overdue(r) ? `<span class="tag bad">보고 기한 경과</span>` : pending(r) ? `<span class="tag warn">보고 대기(~${esc(due(r))})</span>` : r.reportDate ? `<span class="tag good">보고 ${esc(r.reportDate)}</span>` : ""}
-          ${eduTag(r)}${prBtns(r)}${ctx.canWrite() ? ` <button class="sbtn" data-act="edit" data-id="${esc(r.id)}">수정</button>` : ""}${ctx.canDelete() ? ` <button class="sbtn danger" data-act="del" data-id="${esc(r.id)}">삭제</button>` : ""}</div>`;
+          ${eduTag(r)}${prBtns(r)}${ctx.canWrite() && isEdu(r) && !gone ? ` <button class="sbtn" data-act="cert" data-id="${esc(r.id)}">수료증 첨부</button>` : ""}${ctx.canWrite() ? ` <button class="sbtn" data-act="edit" data-id="${esc(r.id)}">수정</button>` : ""}${ctx.canDelete() ? ` <button class="sbtn danger" data-act="del" data-id="${esc(r.id)}">삭제</button>` : ""}</div>`;
         return `<tr><td style="white-space:nowrap;vertical-align:top;padding:6px 8px;border-top:1px solid var(--line)"><b>${esc(role)}</b>${must ? "" : ""}</td><td style="padding:6px 8px;border-top:1px solid var(--line)">${hold.map(r => line(r, false)).join("")}${old.map(r => line(r, true)).join("")}${status}</td></tr>`;
       }).join("");
       const miss = ROLES.filter(([role, must]) => must && !act.some(r => r.role === role)).length;
@@ -394,8 +402,9 @@ FL.start({
     }
     async function eduDoc(r){
       const L = eduSorted(r), st = eduStatus(r), imgs = [];
-      for(const x of L){ if(!x.fileId || x.driveLink || !/^image\//.test(x.mime || "image/")) continue; try{ const data = await blobOf(x.fileId); if(data) imgs.push({ x, data }); }catch(err){} }
-      const row = x => `<tr><td style="text-align:center">${esc(x.kind)}</td><td style="text-align:center">${esc(x.date)}</td><td style="text-align:center">${esc(x.hours)}${x.hours ? "시간" : ""}</td><td>${esc(x.org)}</td><td style="text-align:center">${x.fileId ? (x.driveLink ? "첨부(드라이브 5-2)" : /^image\//.test(x.mime || "image/") ? "첨부(다음 쪽)" : "PDF 첨부(5-2 보관)") : "미첨부"}</td></tr>`;
+      for(const x of L){ if(!x.fileId || !/^image\//.test(x.mime || "image/")) continue; try{ const data = await blobOf(x.fileId); if(data) imgs.push({ x, data }); }catch(err){} }
+      const inImg = new Set(imgs.map(i => i.x.fileId));
+      const row = x => `<tr><td style="text-align:center">${esc(x.kind)}</td><td style="text-align:center">${esc(x.date)}</td><td style="text-align:center">${esc(x.hours)}${x.hours ? "시간" : ""}</td><td>${esc(x.org)}</td><td style="text-align:center">${x.fileId ? (inImg.has(x.fileId) ? "첨부(다음 쪽)" : x.driveLink ? "첨부(드라이브 5-2)" : "PDF 첨부(5-2 보관)") : "미첨부"}</td></tr>`;
       const nx = L.length && L.some(x => x.kind === "신규") ? addMonths(L[L.length - 1].date, 24) : "";
       return `<div class="fm"><h1 style="font-size:17pt;letter-spacing:2pt">법정 직무교육 이수 내역</h1>
         <table style="margin:10px 0"><tr><th style="width:18%">현장</th><td>${esc(r.site)}</td><th style="width:18%">직책</th><td>${esc(r.role)}</td></tr>
