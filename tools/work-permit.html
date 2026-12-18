@@ -43,7 +43,7 @@ FL.start({
     const { db } = ctx, $ = FL.$, esc = FL.esc, COL = "wp_permits";
     const items = n => Array.from({ length: n }, () => ({ ap: "", ok: "", note: "" }));
     const blank = () => {
-      const o = { site: FL.siteList[0] || "", no: "", name: "", place: "", company: "", leader: "", date: FL.today(), start: "", end: "", count: "", content: "",
+      const o = { site: FL.defSite(), no: "", name: "", place: "", company: "", leader: "", date: FL.today(), start: "", end: "", count: "", content: "",
         gen: items(GEN.length), attach: {}, supp: {}, signs: SIGNS.map(() => ({ org: "", title: "", name: "", at: "" })), status: "신청" };
       Object.keys(SUPP).forEach(k => { o.supp[k] = { items: items(SUPP[k].items.length), info: ["", "", "", ""], gas: [0, 1, 2, 3].map(() => ({ t: "", o2: "", co2: "", co: "", h2s: "", lel: "", who: "" })), entrants: [0, 1, 2, 3, 4].map(() => ({ name: "", in: "", out: "", sign: "" })) }; });
       return o;
@@ -181,7 +181,7 @@ FL.start({
 
     renderForm(); renderList();
     FL.onSites(() => {
-      if(!editId && !FL.siteList.includes(P.site)) P.site = FL.siteList[0] || "";
+      if(!editId && !FL.siteList.includes(P.site)) P.site = FL.defSite();
       const a = document.activeElement; if(!(a && a.closest && a.closest("#v-w") && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) renderForm();
       renderList();
     });
