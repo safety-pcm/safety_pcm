@@ -14,6 +14,10 @@
   const sub = ob => `<table style="width:100%;margin:0;font-size:11.5pt"><tr>${th("성 명", "22%", 28)}${th("생 년 월 일", "28%")}${th("소 속(업체명)", "28%")}${th("공 종")}</tr><tr><td class="c" style="height:46pt;font-size:12.5pt">${esc(ob.name)}</td><td class="c">${esc(ob.birth)}</td><td class="c">${esc(ob.org)}</td><td class="c">${esc(ob.trade)}</td></tr></table>`;
   const stmt = (html, fs, mt) => `<div style="text-align:center;font-size:${fs}pt;font-weight:700;line-height:1.75;margin-top:${mt || 70}pt">${html}</div>`;
   const spacer = `<div style="flex:1"></div>`;
+  /* 근로자대표 선출 근거: 선출일·선출방법·투표 참여 인원 (비어 있으면 손으로 쓰도록 빈칸/체크칸으로 인쇄) */
+  const elInfo = co => { const M = ["거수", "비밀투표", "기타"], box = m => `${co.elMethod === m ? "☑" : "☐"} ${m}`, u = (v, w) => v ? `<b>${esc(v)}</b>` : "&emsp;".repeat(w || 2);
+    return `<table style="width:100%;margin:6pt 0 0;font-size:11.5pt"><tr>${th("선 출 일", "16%", 30)}<td class="c" style="width:22%">${co.elDate ? dot(co.elDate) : "20　　.　　.　　."}</td>${th("선 출 방 법", "16%")}<td class="c">${M.map(box).join("　")}</td></tr>
+      <tr>${th("투표(동의) 참여", "", 30)}<td colspan="3" class="c">전체 근로자 ${u(co.elTotal, 3)}명 중 ${u(co.elJoin, 3)}명 참여 (과반수 ${co.elTotal && co.elJoin ? (+co.elJoin * 2 > +co.elTotal ? "충족" : "미달") : "확인"})</td></tr></table>`; };
   /* 도장: 현장 기본정보 > 본사 공통정보에 올린 도장을 우리 회사(본사 사업장명과 같은 업체) 선임계에만 찍음 */
   const nm = s => String(s || "").replace(/㈜|\(주\)|\s/g, "");
   const isOwn = co => { const h = D.hq || {}; return [h.name].concat(D.own || []).some(n => n && nm(n) === nm(co.name)); };
@@ -30,11 +34,12 @@
         <div style="text-align:center;font-weight:700;font-size:21pt;letter-spacing:1pt;margin-bottom:120pt;word-spacing:4pt">${esc(co.name)}<br><span style="display:inline-block;margin-top:18pt">${esc(co.ceo || "")}　　<span style="position:relative;display:inline-block">(인)${stampOf(co)}</span></span></div></div>`;
     },
     elect(site, d, co, workers){ // 근로자대표 선출 동의서
-      const r = rep(co, workers), rows = []; for(let i = 0; i < 10; i++) rows.push(`<tr><td class="c" style="height:38pt"></td><td></td><td class="c"></td><td></td></tr>`);
+      const r = rep(co, workers), rows = []; for(let i = 0; i < 10; i++) rows.push(`<tr><td class="c" style="height:28pt"></td><td></td><td class="c"></td><td></td></tr>`);
       return `<div class="pb pgfill">${T("전체 근로자 대표 선출 동의서", 2, 22)}
         ${sub({ name: r.name, birth: r.birth, org: co.name, trade: r.trade })}
-        ${stmt("상기인을 당 현장의 노사협의체 근로자 대표로<br>선출하는데 동의 합니다.", 17, 40)}
-        <table style="margin-top:34pt;font-size:11.5pt;flex:1"><tr>${th("성 명", "", 26)}${th("서 명")}${th("성 명")}${th("서 명")}</tr>${rows.join("")}</table>
+        ${elInfo(co)}
+        ${stmt("상기인을 당 현장의 노사협의체 근로자 대표로<br>선출하는데 동의 합니다.", 17, 18)}
+        <table style="margin-top:20pt;font-size:11.5pt;flex:1"><tr>${th("성 명", "", 26)}${th("서 명")}${th("성 명")}${th("서 명")}</tr>${rows.join("")}</table>
         <div style="font-size:9pt;margin-top:6pt">※ 현장 : ${esc(site)} · 업체 : ${esc(co.name)} — 노사협의체 진행 시 각 협력사별로 근로자대표를 선출합니다.</div></div>`;
     },
     appoint(site, d, co, workers){ // 근로자 위촉장 (노사협의체)
