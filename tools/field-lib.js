@@ -102,7 +102,7 @@ html.lv-read .wr{display:none!important}
 
 /* 출력용(양식) 스타일 — 화면 미리보기·인쇄·새 창에서 같이 사용 */
 FL.DOC_CSS = `
-.fm{color:#000;background:#fff;font-family:'Noto Sans KR','Malgun Gothic',sans-serif;font-size:9.5pt;line-height:1.4}
+.fm{-webkit-print-color-adjust:exact;print-color-adjust:exact;color:#000;background:#fff;font-family:'Noto Sans KR','Malgun Gothic',sans-serif;font-size:9.5pt;line-height:1.4}
 .fm h1{font-size:19pt;font-weight:900;text-align:center;letter-spacing:5pt;margin:0 0 8pt}
 .fm .meta{display:flex;justify-content:space-between;align-items:flex-end;gap:10pt;margin-bottom:5pt;font-size:10pt}
 .fm table{width:100%;border-collapse:collapse;table-layout:fixed;margin-bottom:6pt}
@@ -123,7 +123,7 @@ FL.showDoc = (html, land) => {
   $("pmBody").innerHTML = html;
   $("pModal").classList.toggle("land", docLand); $("pModal").classList.add("show");
 };
-const pageRule = () => `@page{margin:12mm}${docLand ? "@page{size:A4 landscape;margin:10mm}" : ""}`;
+const pageRule = () => `@page{size:A4;margin:12mm}${docLand ? "@page{size:A4 landscape;margin:10mm}" : ""}`;
 
 /* ---------------- 화면 뼈대 ---------------- */
 function buildFrame(opts){
