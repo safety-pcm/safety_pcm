@@ -118,7 +118,20 @@ FL.DOC_CSS = `
 `;
 let docLand = false, docHtml = "";
 FL.signBox = labels => { labels = labels || ["작성","검토","승인"]; return `<table class="sign"><tr><th class="v" rowspan="2">결<br>재</th>${labels.map(l => `<th>${esc(l)}</th>`).join("")}</tr><tr>${labels.map(() => "<td></td>").join("")}</tr></table>`; };
+/* ---- 출력용 현장명: 현장 기본정보의 '현장명(정식 명칭)'을 모든 출력물에 자동 반영 ---- */
+FL.siteFull = {}; let cfgSites = {};
+const rebuildFull = () => { const m = {}; (FL.siteList || []).forEach(n => { const f = ((cfgSites || {})[FL.key(n)] || {}).fullName; if(f && f !== n) m[n] = f; }); FL.siteFull = m; };
+FL.siteTitle = n => FL.siteFull[n] || n;
+FL.subSite = html => {
+  const m = FL.siteFull, ks = Object.keys(m); if(!ks.length || !html) return html;
+  const loose = s => String(s).replace(/\s+/g, "").split("").map(c => c.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("[ \\u00a0]?");
+  const fulls = Array.from(new Set(Object.values(m)));
+  const pats = fulls.map(f => ({ re: loose(f), to: f })).concat(ks.map(k => ({ re: loose(k), to: m[k] }))).sort((a, b) => b.re.length - a.re.length);
+  const re = new RegExp(pats.map(p => "(" + p.re + ")").join("|"), "g");
+  return String(html).split(/(<[^>]*>)/).map((t, i) => i % 2 ? t : t.replace(re, (...a) => { const g = a.slice(1, 1 + pats.length), j = g.findIndex(x => x !== undefined); return j < 0 ? a[0] : pats[j].to; })).join("");
+};
 FL.showDoc = (html, land) => {
+  html = FL.subSite(html);
   docHtml = html; docLand = !!land;
   $("pmBody").innerHTML = html;
   $("pModal").classList.toggle("land", docLand); $("pModal").classList.add("show");
@@ -333,9 +346,10 @@ FL.start = async opts => {
     };
     $("roleBadge").textContent = (SA.ROLE_LABELS[role] || "") + (lv === "read" ? " · 조회 전용" : "");
     db.collection("siteRegistry").orderBy("order").onSnapshot(s => {
-      FL.siteList = s.docs.map(d => d.data().name).filter(Boolean);
+      FL.siteList = s.docs.map(d => d.data().name).filter(Boolean); rebuildFull();
       siteCbs.forEach(cb => cb(FL.siteList));
     }, FL.onErr);
+    db.collection("ap_records").doc("_config").onSnapshot(d => { cfgSites = (d.exists && d.data().sites) || {}; rebuildFull(); }, () => {});
     opts.onReady(ctx);
   };
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", go); else go();
