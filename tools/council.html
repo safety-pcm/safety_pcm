@@ -41,6 +41,7 @@ FL.start({
     const dKo = d => d ? d.replace(/^(\d{4})-(\d\d)-(\d\d)$/, (_, y, m, dd) => `${y}년 ${m}월 ${dd}일`) : "";
 
     let CFG = {}, meets = [], SITE = q.get("site") || "", C = null, EDIT = null, busy = false, phPath = "";
+    db.collection("ap_records").doc("_config").onSnapshot(s => { if(s.exists) CDOC.hq = s.data().hq || {}; }, () => {});
     const roster = site => { const r = (CFG.roster || {})[FL.key(site)] || {}; return { users: (r.users || []).map(x => ({ ...x })), workers: (r.workers || []).map(x => ({ ...x })) }; };
     const blankM = () => ({ id: uid(), org: "", title: "", name: "" });
     const blankC = site => {
