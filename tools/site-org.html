@@ -28,6 +28,13 @@ FL.start({
   onReady(ctx){
     /* 왼쪽 메뉴에 두 화면이 따로 있으므로, 툴박스 안에서는 위쪽 탭을 숨김 */
     if(window.top !== window && FL.$("tabs")) FL.$("tabs").style.display = "none";
+    /* 파일 선택창이 닫힌 뒤에는 브라우저가 구글 로그인 창을 막으므로, 로그인이 안 된 상태면 먼저 로그인부터 받고 다시 누르게 함 */
+    document.addEventListener("click", e => {
+      const lb = e.target.closest && e.target.closest("label"), inp = lb && lb.querySelector('input[type="file"][data-a="radd"],input[type="file"][data-a="fadd"]');
+      if(!inp || !FL.drive || FL.drive.hasToken()) return;
+      e.preventDefault();
+      FL.drive.ensureToken().then(() => alert("구글 드라이브 로그인이 되었습니다.\n파일 선택 버튼을 한 번 더 눌러 주세요."), err => alert(err.message || "구글 로그인에 실패했습니다."));
+    }, true);
     const { db } = ctx, $ = FL.$, esc = FL.esc, MC = "pc_meetings", q = new URLSearchParams(location.search);
     const LIMIT = 20; /* 억원 — 관계수급인 공사금액 기준(노사협의체 사용자·근로자위원 대상) */
     const ROLES = ["현장소장(안전보건총괄책임자)", "안전보건관리책임자", "안전관리자", "보건관리자", "관리감독자", "명예산업안전감독관", "기타"];
