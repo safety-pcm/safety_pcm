@@ -32,7 +32,7 @@ FL.start({
     const DRILL = ["비상대비대응훈련", "기타대비대응훈련(밀폐공간, 재난발생 등)"];
     const curMonth = () => FL.today().slice(0, 7);
     const blank = () => ({
-      site: FL.siteList[0] || "", month: curMonth(),
+      site: FL.defSite(), month: curMonth(),
       acc: { major: { n: "", days: "", note: "" }, minor: { n: "", days: "", note: "" } },
       edu: EDU.map(() => ({ n: "", people: "", note: "" })),
       insp: INSP.map(() => ({ n: "", issues: "", done: "", note: "" })),
@@ -270,7 +270,7 @@ FL.start({
     /* ---------- 시작 ---------- */
     renderForm(); renderList();
     FL.onSites(() => {
-      if(!F.site || !FL.siteList.includes(F.site)){ if(!editId) F.site = FL.siteList[0] || ""; }
+      if(!F.site || !FL.siteList.includes(F.site)){ if(!editId) F.site = FL.defSite(); }
       const a = document.activeElement; if(!(a && a.closest && a.closest("#v-w") && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) renderForm();
       renderList();
     });
