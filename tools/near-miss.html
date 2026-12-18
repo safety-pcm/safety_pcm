@@ -237,7 +237,7 @@
 
 <!-- 출력 미리보기 -->
 <div class="pmodal" id="pModal">
-  <div class="pmbar"><button class="p" id="pmPrint" type="button">인쇄</button><button id="pmWin" type="button">새 창에서 열기</button><button id="pmClose" type="button">닫기</button></div>
+  <div class="pmbar"><button class="p" id="pmPrint" type="button">인쇄</button><button id="pmXls" type="button">엑셀 저장</button><button id="pmPdf" type="button">PDF 저장</button><button id="pmWin" type="button">새 창에서 열기</button><button id="pmClose" type="button">닫기</button></div>
   <div class="pmhint">아래가 인쇄될 문서입니다. [인쇄]가 반응하지 않으면 [새 창에서 열기]로 열어 인쇄하세요.</div>
   <div class="paper doc" id="pmBody"></div>
 </div>
@@ -420,6 +420,11 @@ function showRaw(h, land){
 }
 function pageRule(){ return curLand ? "@page{size:A4 landscape;margin:10mm}" : ""; }
 $("pmClose").onclick = () => $("pModal").classList.remove("show");
+function nmDX(id, fn){ const b = $(id); b.onclick = async () => { const t = b.textContent; b.disabled = true; b.textContent = "만드는 중…"; try{
+  if(!window.DocExport) await new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "doc-export.js?t=" + Date.now(); sc.onload = res; sc.onerror = () => rej(new Error("내보내기 기능을 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.")); document.head.appendChild(sc); });
+  await fn(); }catch(e){ alert((e && e.message) || "저장하지 못했습니다."); } b.disabled = false; b.textContent = t; }; }
+nmDX("pmXls", () => window.DocExport.xlsx(curDoc, curLand));
+nmDX("pmPdf", () => window.DocExport.pdf($("pmBody"), curDoc, curLand));
 $("pmPrint").onclick = () => {
   const a = $("printArea"); a.innerHTML = curDoc;
   let ps = document.getElementById("pgStyle"); if(!ps){ ps = document.createElement("style"); ps.id = "pgStyle"; document.head.appendChild(ps); }
