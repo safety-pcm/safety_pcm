@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>현장 기본정보</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "ap";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* ==========================================================================
+   현장 기본정보
+   - 현장별 기본정보(사업 개요·사업규모·공사 개요·발주자)와 본사 공통정보를 한 곳에서 관리합니다.
+   - 저장 위치: ap_records/_config 문서 (hq / sites 필드) — 선임 현황 대장의 선임서·지정서·선임 보고서 출력이
+     이 값을 그대로 읽습니다. (선임 현황 대장의 '출력용 기본정보' 탭에서 옮겨 온 화면)
+   - 권한 키는 선임 현황 대장과 같은 "ap" 입니다.
+   ========================================================================== */
+FL.start({
+  key: "ap", title: "현장 기본정보",
+  tabs: [["s", "현장 기본정보"], ["h", "본사 공통정보"]],
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc, COL = "ap_records";
+    let CFG = { hq: {}, sites: {} }, SC = {}, SITE = "", scFor = "";
+
+    const HQ_F = [["name", "사업장명(본사)"], ["boss", "대표이사(사업주·선임 보고서 보고인)"], ["cso", "CSO 성명(대라수 선임서·지정서 서명인)"], ["bizNo", "사업자등록번호"], ["tel", "전화번호"], ["addr", "소재지"]];
+    const HAZ = ["지상높이 31미터 이상 건축물 또는 인공구조물 건설 등", "연면적 5천제곱미터 이상인 문화 및 집회시설 등 건설 등", "최대 지간 길이 50미터 이상인 다리 건설 등", "다목적댐 등 댐 건설 등", "유해위험방지계획서 제출 대상 아님",
+      "연면적 3만제곱미터 이상인 건축물 건설 등", "연면적 5천제곱미터 이상인 냉동ㆍ냉장 창고시설의 설비공사 및 단열공사", "터널의 건설등 공사", "깊이 10미터 이상인 굴착공사"];
+    const NO_HAZ = 4; /* '제출 대상 아님' — 다른 항목과 함께 선택할 수 없음 */
+    const CTYPE = ["공공-정부", "공공-지방자치단체", "공공-공공기관", "공공-지방공기업", "공공-기타 국가기관", "민간-기업", "민간-개인"];
+
+    const pref = () => new URLSearchParams(location.search).get("site") || "";
+    const inFrame = window.top !== window;
+    const curSite = () => { const L = FL.siteList; if(SITE && L.includes(SITE)) return SITE; const p = pref(); if(p && L.includes(p)) return p; return L[0] || ""; };
+    const hazOf = s => Array.isArray(s.hazs) ? s.hazs.map(Number) : (s.haz != null && s.haz !== "" ? [Number(s.haz)] : []);
+    const editing = () => { const a = document.activeElement; return !!(a && a.closest && a.closest("#app") && /INPUT|TEXTAREA|SELECT/.test(a.tagName)); };
+
+    /* 입력칸 한 개 */
+    const fld = (ro, id, k, l, v, t, ph) => `<div><label>${l}</label><input id="${id}" data-c="${k}" type="${t || "text"}" value="${esc(v || "")}"${ph ? ` placeholder="${esc(ph)}"` : ""}${ro ? " readonly" : ""}></div>`;
+
+    /* ---------- 현장 기본정보 ---------- */
+    function renderSite(){
+      const host = $("v-s"), ro = !ctx.canWrite(), site = curSite(), s = (CFG.sites && CFG.sites[FL.key(site)]) || {}, hz = hazOf(s);
+      if(site !== scFor){
+        scFor = site; SC = {};
+        if(site) db.collection("sc_sites").doc(FL.key(site)).get().then(d => { if(scFor === site){ SC = d.exists ? d.data() : {}; if(!editing()) renderSite(); } }).catch(() => {});
+      }
+      const f = (k, l, t, ph) => fld(ro, "s_" + k, "" + k, l, s[k], t, ph);
+      const showSel = !(inFrame && pref() && FL.siteList.includes(pref()));
+      host.innerHTML = `<div class="card"><h2>${showSel ? "현장 기본정보" : esc(site || "현장") + " 기본정보"}</h2>
+        <div class="hint" style="margin:0 0 8px">한 번 입력하면 계속 쓰이며, 선임 현황 대장의 선임서·지정서·선임 보고서 출력에 그대로 들어갑니다. 공사기간·금액·발주자는 비워 두면 산업안전보건관리비 기본정보 값을 따라갑니다.</div>
+        ${showSel ? `<div class="row2"><div><label class="first">현장</label><select id="cSite">${FL.siteList.map(n => `<option${n === site ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></div></div>` : ""}
+        <h3>현장 개요</h3>
+        <div class="row2">${f("openNo", "사업개시번호")}${f("mgr", "현장소장 성명")}</div>
+        <div class="row2">${f("siteTel", "현장 전화번호")}${f("headcount", "상시근로자 수(명)")}</div>
+        ${f("siteAddr", "현장 소재지")}
+        <h3>사업 개요 <span class="hint" style="margin:0">(사업계획승인 기준)</span></h3>
+        <div class="row2">${f("approvalNo", "사업계획승인번호", "", "예) 2023-건축과-주택건설사업계획승인-4")}${f("approvalDate", "최초 사업계획승인일", "date")}</div>
+        ${f("landAddr", "대지위치(지번)")}
+        <div class="row2">${f("owner", "사업주체(시행사)")}${f("builder", "시공사")}</div>
+        <h3>사업 규모</h3>
+        <div class="row2">${f("scaleBldg", "건축물 용도·동수", "", "예) 공동주택 3동, 업무시설 1동")}${f("floors", "층수", "", "예) 지하3층~지상26층")}</div>
+        <div class="row3">${f("grossArea", "연면적(㎡)")}${f("households", "세대·호수", "", "예) 517(373세대, 144호)")}${f("parking", "주차대수(대)")}</div>
+        <div><label>사업계획 변경승인 이력</label><textarea id="s_changeLog" data-c="changeLog" placeholder="예) 4차 변경승인(2026.12.20.): 공사기간 변경 — 기존 2026.12.1.~2030.4.1. → 변경 2026.12.24.~2030.4.24."${ro ? " readonly" : ""}>${esc(s.changeLog || "")}</textarea></div>
+        <h3>공사 개요</h3>
+        <div class="row3">${f("start", "공사 시작일", "date")}${f("end", "공사 종료일", "date")}${f("amount", "공사금액(원)", "", SC.amount ? "산안비 기본정보: " + SC.amount : "")}</div>
+        <h3>발주자(도급인)</h3>
+        <div class="row2">${f("client", "발주자(도급인)명", "", SC.client ? "산안비 기본정보: " + SC.client : "")}${f("clientBoss", "발주자 대표자")}</div>
+        <div class="row3">${f("clientBizNo", "발주자 법인·사업자등록번호")}${f("clientAddr", "발주자 주소")}${f("clientTel", "발주자 연락처")}</div>
+        <div class="row2"><div><label>발주자 유형</label><select id="s_ctype" data-c="ctype"${ro ? " disabled" : ""}><option value=""></option>${CTYPE.map(x => `<option${x === s.ctype ? " selected" : ""}>${x}</option>`).join("")}</select></div><div></div></div>
+        <h3>유해위험방지계획서 대상 분류 <span class="hint" style="margin:0">(해당되는 것을 모두 선택)</span></h3>
+        ${HAZ.map((x, i) => `<label class="chk"><input type="checkbox" data-haz="${i}"${hz.includes(i) ? " checked" : ""}${ro ? " disabled" : ""}><span>${esc(x)}</span></label>`).join("")}
+        ${ro ? "" : `<button class="primary" id="sSave" type="button">저장</button>`}</div>`;
+    }
+    $("v-s").addEventListener("change", e => {
+      const t = e.target;
+      if(t.id === "cSite"){ SITE = t.value; renderSite(); return; }
+      if(t.dataset && t.dataset.haz !== undefined && t.checked){
+        const i = +t.dataset.haz;
+        $("v-s").querySelectorAll("[data-haz]").forEach(x => { const j = +x.dataset.haz; if(j !== i && (i === NO_HAZ || j === NO_HAZ)) x.checked = false; });
+      }
+    });
+    $("v-s").addEventListener("click", async e => {
+      if(e.target.id !== "sSave" || !ctx.canWrite()) return;
+      const site = curSite(); if(!site){ alert("현장을 선택해 주세요."); return; }
+      const st = {}; $("v-s").querySelectorAll("[data-c]").forEach(el => { st[el.dataset.c] = el.value.trim(); });
+      const hazs = Array.from($("v-s").querySelectorAll("[data-haz]")).filter(x => x.checked).map(x => +x.dataset.haz);
+      st.hazs = hazs; st.haz = hazs.length ? hazs[0] : "";
+      try{ await db.collection(COL).doc("_config").set({ sites: { [FL.key(site)]: st }, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); FL.banner(""); alert("저장했습니다."); }
+      catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
+    });
+
+    /* ---------- 본사 공통정보 ---------- */
+    function renderHq(){
+      const host = $("v-h"), ro = !ctx.canWrite(), h = CFG.hq || {};
+      const f = (k, l) => fld(ro, "h_" + k, k, l, h[k]);
+      host.innerHTML = `<div class="card"><h2>본사 공통정보</h2>
+        <div class="hint" style="margin:0 0 8px">모든 현장의 선임서·지정서·선임 보고서에 공통으로 들어가는 회사 정보입니다.</div>
+        <div class="row2">${f("name", HQ_F[0][1])}${f("boss", HQ_F[1][1])}</div>
+        <div class="row3">${f("cso", HQ_F[2][1])}${f("bizNo", HQ_F[3][1])}${f("tel", HQ_F[4][1])}</div>
+        ${f("addr", HQ_F[5][1])}
+        ${ro ? "" : `<button class="primary" id="hSave" type="button">저장</button>`}</div>`;
+    }
+    $("v-h").addEventListener("click", async e => {
+      if(e.target.id !== "hSave" || !ctx.canWrite()) return;
+      const hq = {}; $("v-h").querySelectorAll("[data-c]").forEach(el => { hq[el.dataset.c] = el.value.trim(); });
+      try{ await db.collection(COL).doc("_config").set({ hq, updatedAt: FL.iso(), updatedByName: ctx.name }, { merge: true }); FL.banner(""); alert("저장했습니다."); }
+      catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
+    });
+
+    /* ---------- 시작 ---------- */
+    const renderAll = () => { if(!editing()){ renderSite(); renderHq(); } };
+    db.collection(COL).doc("_config").onSnapshot(s => { if(s.exists){ CFG = { hq: s.data().hq || {}, sites: s.data().sites || {} }; } renderAll(); }, FL.onErr);
+    FL.onSites(renderAll);
+  }
+});
+</script>
+</body>
+</html>
