@@ -303,7 +303,7 @@ FL.start({
           <tr style="height:1px"><td colspan="2" style="${X}padding:${f(14)} 0 ${f(24)};text-align:center;font-weight:700;font-size:${f(15)}"><div style="margin-bottom:${f(10)}">${o.date}</div>${o.signs.map(([a, b, stamp]) => `<div style="margin:${f(8)} 0">${a}&nbsp;성명: ${E(b)}&emsp;&emsp;<span style="position:relative;display:inline-block">(인)${stamp ? `<img src="${stamp}" alt="" style="position:absolute;left:50%;top:50%;height:${f(62)};transform:translate(-50%,-58%);mix-blend-mode:multiply;pointer-events:none">` : ""}</span></div>`).join("")}</td></tr>
         </table></div></div></div>`;
     }
-    const li = a => a.map(x => `<div>${x}</div>`).join("");
+    const li = a => a.map(x => { const m = /^(\d+\.)\s*([\s\S]*)$/.exec(x); return m ? `<div style="display:flex;align-items:flex-start"><span style="flex:none;margin-right:.4em">${m[1]}</span><span>${m[2]}</span></div>` : `<div>${x}</div>`; }).join("");
     const DUTY = {
       tot: li(["1. 법 36조에 따른 위험성평가의 실시에 관한 사항", "2. 법 제51조 및 제54조에 따른 작업의 중지", "3. 법 제64조에 따른 도급 시 산업 재해 예방 조치", "4. 법 제72조제1항에 따른 산업안전보건관리비의 관계수급인 간의 사용에 관한 협의·조정 및 그 집행의 감독", "5. 안전인증대상기계등과 자율안전확인대상기계등의 사용 여부 확인"]),
       mgr: li(["1. 사업장의 산업재해 예방계획의 수립에 관한 사항", "2. 제25조 및 제26조에 따른 안전보건관리규정의 작성 및 변경에 관한 사항", "3. 제29조에 따른 안전보건교육에 관한 사항", "4. 작업환경측정 등 작업환경의 점검 및 개선에 관한 사항", "5. 제129조부터 제132조까지에 따른 근로자의 건강진단 등 건강관리에 관한 사항", "6. 산업재해의 원인 조사 및 재발 방지대책 수립에 관한 사항", "7. 산업재해에 관한 통계의 기록 및 유지에 관한 사항", "8. 안전장치 및 보호구 구입 시 적격품 여부 확인에 관한 사항", "9. 그 밖에 근로자의 유해위험 방지조치에 관한 사항으로서 고용노동부령으로 정하는 사항"]),
