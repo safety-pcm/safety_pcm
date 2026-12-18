@@ -142,7 +142,8 @@ async function pdf(el, html, land){
     await new Promise(r => setTimeout(r, 150));
     await window.html2pdf().set({
       margin: [M, M, M, M], filename: fname(html || el.innerHTML, "pdf"), image: { type: "jpeg", quality: 0.98 },
-      html2canvas: { scale: 2.5, useCORS: true, backgroundColor: "#ffffff", scrollX: 0, scrollY: 0 },
+      html2canvas: { scale: 2.5, useCORS: true, backgroundColor: "#ffffff", scrollX: 0, scrollY: 0,
+        onclone: d => { d.querySelectorAll("table,th,td").forEach(e => { const c = d.defaultView.getComputedStyle(e); ["Top","Right","Bottom","Left"].forEach(x => { const w = parseFloat(c["border"+x+"Width"]); if (w > 0.6) e.style["border"+x+"Width"] = "0.6px"; }); }); } },
       jsPDF: { unit: "mm", format: "a4", orientation: land ? "landscape" : "portrait" },
       pagebreak: { mode: ["css", "legacy"], before: ".pb", avoid: ["tr", "img"] }
     }).from(box).save();
