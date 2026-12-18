@@ -35,7 +35,7 @@ FL.start({
     ];
     const RN = ROLES.map(r => r[0]), REPORT = r => (ROLES.find(x => x[0] === r) || [])[2];
     const ORG = ["원청(본사·현장)", "협력업체", "발주처", "기타"];
-    const blank = () => ({ site: FL.siteList[0] || "", role: RN[0], name: "", org: ORG[0], dept: "", appointDate: FL.today(),
+    const blank = () => ({ site: FL.defSite(), role: RN[0], name: "", org: ORG[0], dept: "", appointDate: FL.today(),
       dismissDate: "", cert: "", reportDate: "", scope: "", note: "", company: "", period: "", amount: "", eduDate: "",
       birth: "", tel: "", email: "", signTitle: "", signName: "", duty: "전담", school: "", major: "", career: "", edu: [], eduNA: false });
     let F = blank(), editId = null, recs = [], lastSite = "";
@@ -424,7 +424,7 @@ FL.start({
     /* ---------- 시작 ---------- */
     renderForm(); renderList();
     FL.onSites(() => {
-      if(!F.site || !FL.siteList.includes(F.site)){ if(!editId) F.site = FL.siteList[0] || ""; }
+      if(!F.site || !FL.siteList.includes(F.site)){ if(!editId) F.site = FL.defSite(); }
       const a = document.activeElement; if(!(a && a.closest && a.closest("#v-w") && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) renderForm();
       renderList();
     });
