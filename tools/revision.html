@@ -102,14 +102,30 @@ FL.start({
         ${fld("distDate", "배포일", inp("distDate", D(v.distDate), "date"))}
         ${fld("note", "비고", inp("note", v.note), "w3")}
         </div>
-        <p class="hint">상태를 '배포 완료'로 저장하면 개정번호·CSO 승인일·배포일이 필요하고, 해당 문서의 현재 개정번호·개정일자가 자동으로 바뀝니다. 연결한 법규의 반영 상태도 함께 바뀝니다.</p>
+        <p class="hint">상태를 '배포 완료'로 바꾸면 개정번호가 자동 제안되고(현재 번호 + 1, 같은 승인일에 배포한 건은 같은 번호), 개정번호·CSO 승인일·배포일이 필요하며, 해당 문서의 현재 개정번호·개정일자가 자동으로 바뀝니다. 연결한 법규의 반영 상태도 함께 바뀝니다.</p>
         <div class="btns"><button class="sbtn pri" data-act="revSave">저장</button><button class="sbtn" data-act="closeP">닫기</button></div></div>`;
+    }
+    /* 개정번호 제안: 문서의 현재 개정번호 + 1. 같은 문서를 같은 CSO 승인일에 이미 배포 완료한 건이 있으면 그 번호를 같이 씁니다. */
+    const pad2 = n => String(n).padStart(2, "0");
+    function suggestRevNo(docNo, csoDate, selfId){
+      const d = docBy(docNo), cur = parseInt(d && d.rev, 10); const base = isNaN(cur) ? 0 : cur;
+      const mate = REVS.find(r => r.id !== selfId && r.docNo === docNo && r.status === "배포 완료" && r.revNo && csoDate && D(r.csoDate) === D(csoDate));
+      return mate ? mate.revNo : pad2(base + 1);
+    }
+    function revNoProblem(v, selfId){
+      const d = docBy(v.docNo), cur = parseInt(d && d.rev, 10), n = parseInt(v.revNo, 10); if(isNaN(n)) return "개정번호는 숫자(예: 01)로 입력하세요.";
+      const mate = REVS.some(r => r.id !== selfId && r.docNo === v.docNo && r.status === "배포 완료" && String(r.revNo) === String(v.revNo) && D(r.csoDate) === D(v.csoDate));
+      if(mate) return null;
+      const alreadyDone = selfId && (REVS.find(r => r.id === selfId) || {}).status === "배포 완료";
+      if(!isNaN(cur) && !alreadyDone){ if(n <= cur) return `이 문서의 현재 개정번호가 ${d.rev}인데 ${v.revNo}는 같거나 낮은 번호입니다.`; if(n > cur + 1) return `현재 개정번호 ${d.rev} 다음은 ${pad2(cur + 1)}인데 ${v.revNo}로 건너뜁니다.`; }
+      return null;
     }
     async function saveRev(){
       const v = readPanel();
       if(!v.docNo){ alert("문서번호를 선택하세요."); return; }
       if(!v.summary){ alert("개정 내용 요약을 입력하세요."); return; }
       if(v.status === "배포 완료" && (!v.revNo || !v.csoDate || !v.distDate)){ alert("'배포 완료'로 저장하려면 개정번호, CSO 승인일, 배포일을 모두 입력하세요."); return; }
+      if(v.status === "배포 완료"){ const pr = revNoProblem(v, EDIT.id); if(pr && !confirm(pr + "\n\n그래도 저장할까요?")) return; }
       if(v.lawNo && !v.basis){ const l = LAWS.find(x => String(x.no) === String(v.lawNo)); if(l) v.basis = l.name; }
       const data = Object.assign({}, v);
       try{
@@ -498,6 +514,8 @@ FL.start({
       else if(t.id === "lSt"){ LF.st = t.value; renderLaw(); }
       else if(t.id === "bDoc"){ BF.no = t.value; renderDist(); }
       else if(t.dataset.k === "lawNo" && EDIT && EDIT.tab === "r"){ const l = LAWS.find(x => String(x.no) === String(t.value)); const bs = document.querySelector(".pnh [data-k=basis]"), tg = document.querySelector(".pnh [data-k=target]"); if(l && bs && !bs.value) bs.value = l.name; if(l && tg && !tg.value) tg.value = D(l.effDate); }
+      else if(EDIT && EDIT.tab === "r" && ["status", "docNo", "csoDate"].includes(t.dataset.k)){ const g = k => document.querySelector(".pnh [data-k=" + k + "]"), st = g("status"), rn = g("revNo"); if(st && rn && st.value === "배포 완료" && g("docNo").value && (!rn.value || rn.dataset.auto === "1")){ rn.value = suggestRevNo(g("docNo").value, g("csoDate").value, EDIT.id); rn.dataset.auto = "1"; } }
+      else if(t.dataset.k === "revNo"){ t.dataset.auto = ""; }
       else if(t.id === "dDoc"){ const d = docBy(t.value), r = document.querySelector(".pnh [data-k=rev]"); if(d && r && !r.value) r.value = d.rev; }
     });
     document.addEventListener("input", e => {
