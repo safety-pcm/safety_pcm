@@ -1,0 +1,25 @@
+name: 법령 개정 확인
+on:
+  schedule:
+    - cron: "0 0 * * 1"   # 매주 월요일 오전 9시(한국시간)
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: 법제처 조회
+        env:
+          LAW_OC: ${{ secrets.LAW_OC }}
+        run: node scripts/law-check.mjs
+      - name: 결과 저장
+        run: |
+          git config user.name "law-check-bot"
+          git config user.email "law-check-bot@users.noreply.github.com"
+          git add data/law-latest.json
+          git diff --cached --quiet || (git commit -m "법령 개정 확인 결과 갱신" && git push)
