@@ -1,0 +1,94 @@
+{
+ "checkedAt": "2026-12-21T01:27:41.381Z",
+ "items": [
+  {
+   "name": "산업안전보건법",
+   "target": "law",
+   "kind": "법률",
+   "promDate": "20260407",
+   "effDate": "20261208",
+   "no": "21534",
+   "type": "타법개정",
+   "status": "현행",
+   "link": "https://www.law.go.kr/법령/%EC%82%B0%EC%97%85%EC%95%88%EC%A0%84%EB%B3%B4%EA%B1%B4%EB%B2%95"
+  },
+  {
+   "name": "산업안전보건법 시행령",
+   "target": "law",
+   "kind": "대통령령",
+   "promDate": "20261207",
+   "effDate": "20261208",
+   "no": "36905",
+   "type": "타법개정",
+   "status": "현행",
+   "link": "https://www.law.go.kr/법령/%EC%82%B0%EC%97%85%EC%95%88%EC%A0%84%EB%B3%B4%EA%B1%B4%EB%B2%95%20%EC%8B%9C%ED%96%89%EB%A0%B9"
+  },
+  {
+   "name": "산업안전보건법 시행규칙",
+   "target": "law",
+   "kind": "고용노동부령",
+   "promDate": "20261208",
+   "effDate": "20261208",
+   "no": "00490",
+   "type": "타법개정",
+   "status": "현행",
+   "link": "https://www.law.go.kr/법령/%EC%82%B0%EC%97%85%EC%95%88%EC%A0%84%EB%B3%B4%EA%B1%B4%EB%B2%95%20%EC%8B%9C%ED%96%89%EA%B7%9C%EC%B9%99"
+  },
+  {
+   "name": "산업안전보건기준에 관한 규칙",
+   "target": "law",
+   "kind": "고용노동부령",
+   "promDate": "20250901",
+   "effDate": "20260302",
+   "no": "00450",
+   "type": "일부개정",
+   "status": "현행",
+   "link": "https://www.law.go.kr/법령/%EC%82%B0%EC%97%85%EC%95%88%EC%A0%84%EB%B3%B4%EA%B1%B4%EA%B8%B0%EC%A4%80%EC%97%90%20%EA%B4%80%ED%95%9C%20%EA%B7%9C%EC%B9%99"
+  },
+  {
+   "name": "중대재해 처벌 등에 관한 법률",
+   "target": "law",
+   "kind": "법률",
+   "promDate": "20210126",
+   "effDate": "20220127",
+   "no": "17907",
+   "type": "제정",
+   "status": "현행",
+   "link": "https://www.law.go.kr/법령/%EC%A4%91%EB%8C%80%EC%9E%AC%ED%95%B4%20%EC%B2%98%EB%B2%8C%20%EB%93%B1%EC%97%90%20%EA%B4%80%ED%95%9C%20%EB%B2%95%EB%A5%A0"
+  },
+  {
+   "name": "중대재해 처벌 등에 관한 법률 시행령",
+   "target": "law",
+   "kind": "대통령령",
+   "promDate": "20251001",
+   "effDate": "20251001",
+   "no": "35805",
+   "type": "타법개정",
+   "status": "현행",
+   "link": "https://www.law.go.kr/법령/%EC%A4%91%EB%8C%80%EC%9E%AC%ED%95%B4%20%EC%B2%98%EB%B2%8C%20%EB%93%B1%EC%97%90%20%EA%B4%80%ED%95%9C%20%EB%B2%95%EB%A5%A0%20%EC%8B%9C%ED%96%89%EB%A0%B9"
+  },
+  {
+   "name": "사업장 위험성평가에 관한 지침",
+   "target": "admrul",
+   "kind": "고용노동부고시",
+   "promDate": "20261104",
+   "effDate": "20261104",
+   "no": "2026-73",
+   "type": "전부개정",
+   "status": "현행",
+   "link": "https://www.law.go.kr/행정규칙/%EC%82%AC%EC%97%85%EC%9E%A5%20%EC%9C%84%ED%97%98%EC%84%B1%ED%8F%89%EA%B0%80%EC%97%90%20%EA%B4%80%ED%95%9C%20%EC%A7%80%EC%B9%A8"
+  },
+  {
+   "name": "건설업 산업안전보건관리비 계상 및 사용기준",
+   "target": "admrul",
+   "kind": "고용노동부고시",
+   "promDate": "20250212",
+   "effDate": "20250212",
+   "no": "2025-11",
+   "type": "일부개정",
+   "status": "현행",
+   "link": "https://www.law.go.kr/행정규칙/%EA%B1%B4%EC%84%A4%EC%97%85%20%EC%82%B0%EC%97%85%EC%95%88%EC%A0%84%EB%B3%B4%EA%B1%B4%EA%B4%80%EB%A6%AC%EB%B9%84%20%EA%B3%84%EC%83%81%20%EB%B0%8F%20%EC%82%AC%EC%9A%A9%EA%B8%B0%EC%A4%80"
+  }
+ ],
+ "errors": []
+}
