@@ -132,7 +132,7 @@ FL.start({
       $("rList").innerHTML = `<h2>개정 관리 대장 <span class="sm" style="font-weight:400">DRSC-SHM-P-10 [붙임 2]</span></h2>
         <div>${chip("open", "미완료", REVS.length - n("배포 완료"))}${RS.map(s => chip(s, s, n(s))).join("")}${chip("", "전체", REVS.length)}<button class="cnt${RF.late ? " on" : ""}" data-act="rlate" style="${late ? "color:var(--bad)" : ""}">기한 경과 <b>${late}</b></button></div>
         <div class="filters" style="margin-top:6px"><input id="rQ" placeholder="문서번호·내용 검색" value="${esc(RF.q)}"><select id="rReason">${opt(REASONS, RF.reason, "개정 사유 전체")}</select><span style="flex:1"></span>
-          ${CAN ? `<button class="sbtn" data-act="impP10">P-10 엑셀 가져오기</button><button class="sbtn pri" data-act="revNew">+ 개정 예정 등록</button>` : ""}</div>
+          ${CAN ? `<button class="sbtn" data-act="autoLink">법규 자동 연결</button><button class="sbtn" data-act="impP10">P-10 엑셀 가져오기</button><button class="sbtn pri" data-act="revNew">+ 개정 예정 등록</button>` : ""}</div>
         ${rows.length ? `<div style="overflow-x:auto"><table class="lt"><tr><th>등록일</th><th>문서번호 · 문서명</th><th>조항</th><th style="min-width:260px">개정 내용 요약</th><th>사유</th><th>근거 법령</th><th>목표일</th><th>기한</th><th>상태</th><th>개정번호·승인·배포</th><th>비고</th><th></th></tr>
         ${rows.map(r => { const dl = deadline(r), lw = r.lawNo ? LAWS.find(l => String(l.no) === String(r.lawNo)) : null; return `<tr>
           <td style="white-space:nowrap">${dd(r.regDate)}</td><td><b>${esc(r.docNo)}</b><div class="sm">${esc(docName(r.docNo))}</div></td><td>${esc(r.article)}</td><td style="white-space:pre-wrap">${esc(r.summary)}</td>
@@ -254,6 +254,36 @@ FL.start({
           <td>${CAN ? `<select data-act="dack" data-id="${esc(x.id)}" style="width:auto;padding:3px 4px;font-size:12px">${opt(["미확인", "확인"], x.ack || "미확인")}</select>` : esc(x.ack)}</td><td>${esc(x.note)}</td><td>${ctx.canDelete() ? `<button class="sbtn danger" data-act="distDel" data-id="${esc(x.id)}">삭제</button>` : ""}</td></tr>`).join("")}</table></div>` : `<div class="empty">배포 기록이 없습니다.</div>`}`;
     }
 
+    /* 근거 법령 문구 → 법규대장 연결 (가장 최근 공포된 해당 법령에 연결) */
+    const latestLaw = nm => LAWS.filter(l => l.name === nm).sort((a, b) => D(b.promDate) > D(a.promDate) ? 1 : D(b.promDate) < D(a.promDate) ? -1 : (parseFloat(b.no) || 0) - (parseFloat(a.no) || 0))[0];
+    function guessLaw(basis){
+      const b = String(basis || ""); if(!b.trim() || b === "None") return null;
+      if(/위험성평가에\s*관한\s*지침|고시\s*제\s*2026-73/.test(b)) return { name: "사업장 위험성평가에 관한 지침", tag: "2026-73", why: "고시 제2026-73호" };
+      if(/산안법|산업안전보건법/.test(b) && !/^시행령|^시행규칙/.test(b)) return { name: "산업안전보건법" };
+      if(/시행령/.test(b)) return { name: "산업안전보건법 시행령" };
+      if(/시행규칙/.test(b)) return { name: "산업안전보건법 시행규칙" };
+      if(/안전보건규칙|기준에\s*관한\s*규칙/.test(b)) return { name: "산업안전보건기준에 관한 규칙" };
+      if(/산안비|관리비/.test(b)) return { name: "건설업 산업안전보건관리비 계상 및 사용기준" };
+      if(/중대재해|중처법/.test(b)) return { name: "중대재해 처벌 등에 관한 법률" };
+      return null;
+    }
+    async function autoLink(){
+      if(!LAWS.length){ alert("먼저 법규대장 탭에서 P-06 엑셀을 가져오세요."); return; }
+      const todo = REVS.filter(r => !r.lawNo && r.status !== "배포 완료"), plan = [], none = [], newLaws = {};
+      todo.forEach(r => { const g = guessLaw(r.basis); if(!g){ none.push(r); return; }
+        let law = g.tag ? LAWS.find(l => l.name.includes(g.name) && (l.name + l.note + l.summary).includes(g.tag)) : latestLaw(g.name);
+        if(!law && g.tag){ newLaws[g.tag] = newLaws[g.tag] || { name: `${g.name} (${g.why}, 전부개정)`, tag: g.tag }; plan.push({ r, newTag: g.tag }); return; }
+        if(law) plan.push({ r, law }); else none.push(r); });
+      if(!plan.length){ alert(`자동 연결할 개정 건이 없습니다.\n(법규번호가 비어 있고 근거 법령이 인식되는 건: 0건, 인식 안 됨 ${none.length}건)`); return; }
+      const cnt = {}; plan.forEach(p => { const k = p.law ? `${p.law.no}번 ${p.law.name} (공포 ${dd(p.law.promDate)})` : `새 법규 등록: ${newLaws[p.newTag].name}`; cnt[k] = (cnt[k] || 0) + 1; });
+      if(!confirm(`근거 법령으로 ${plan.length}건을 법규대장에 연결합니다.\n\n${Object.entries(cnt).map(([k, v]) => `· ${k}: ${v}건`).join("\n")}\n\n연결 안 됨: ${none.length}건(근거 법령이 비었거나 인식 불가)\n\n각 법령은 가장 최근 공포된 것에 연결됩니다. 진행할까요?`)) return;
+      try{
+        let seq = Math.max(0, ...LAWS.map(l => parseFloat(l.no) || 0)); const created = {};
+        for(const tag of Object.keys(newLaws)){ const no = String(++seq); created[tag] = no; await db.collection("lw_laws").doc("l_auto_" + hash(tag)).set(Object.assign({ no, name: newLaws[tag].name, kind: "고시", promDate: "", effDate: "", summary: "개정 관리에서 자동 등록 — 공포일·시행일·내용은 P-06 방식으로 보완하세요.", articles: "", affected: [], regDate: FL.today(), source: "개정 관리 자동 등록", note: "" }, stamp()), { merge: true }); }
+        for(let i = 0; i < plan.length; i += 400){ const bt = db.batch(); plan.slice(i, i + 400).forEach(p => bt.set(db.collection("lw_revisions").doc(p.r.id), Object.assign({ lawNo: String(p.law ? p.law.no : created[p.newTag]) }, stamp()), { merge: true })); await bt.commit(); }
+        alert(`${plan.length}건을 연결했습니다. 법규대장 탭에서 영향 문서와 반영 상태를 확인하세요.`);
+      }catch(e){ FL.onErr(e); alert("연결하지 못했습니다."); }
+    }
     /* ============================ 엑셀 가져오기 ============================ */
     const loadXlsx = () => window.XLSX ? Promise.resolve(window.XLSX) : new Promise((res, rej) => { const el = document.createElement("script"); el.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; el.onload = () => res(window.XLSX); el.onerror = () => rej(new Error("엑셀 라이브러리를 불러오지 못했습니다. 네트워크를 확인하세요.")); document.head.appendChild(el); });
     const xDate = v => { if(v == null || v === "") return ""; if(v instanceof Date) return isNaN(v) ? "" : new Date(v.getTime() - v.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); if(typeof v === "number") return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10); const m = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(String(v)); return m ? `${m[1]}-${String(m[2]).padStart(2, "0")}-${String(m[3]).padStart(2, "0")}` : ""; };
@@ -351,6 +381,7 @@ FL.start({
       else if(a === "distNewFor"){ FL.show("b"); openDist(b.dataset.no); }
       else if(a === "distSave") saveDist();
       else if(a === "distDel"){ if(confirm("이 배포 기록을 삭제할까요?")) db.collection("lw_dist").doc(id).delete().catch(FL.onErr); }
+      else if(a === "autoLink") autoLink();
       else if(a === "impP10") pickFile((wb, nm, X) => { const v = parseP10(wb, nm, X); if(!v.revs.length && !v.docs.length){ alert("'개정 관리'·'문서 현황' 시트에서 DRSC 문서번호가 있는 줄을 찾지 못했습니다."); return; } IMP = v; showImp(); });
       else if(a === "impP06") pickFile((wb, nm, X) => parseP06(wb, nm, X));
       else if(a === "impGo") runImport();
