@@ -423,19 +423,24 @@ FL.start({
       renderChk();
     }
     const ymd8 = v => { v = String(v || ""); return v.length === 8 ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6)}` : ""; };
-    const chkState = it => { const same = LAWS.filter(l => l.name === it.name); const hit = same.find(l => D(l.promDate) === ymd8(it.promDate) || (l.amendNo && it.no && String(l.amendNo).replace(/\D/g, "").includes(String(it.no).replace(/\D/g, "")) && D(l.promDate) === ymd8(it.promDate))); const newest = same.map(l => D(l.promDate)).sort().pop() || ""; return hit ? "ok" : (newest && newest > ymd8(it.promDate) ? "older" : "new"); };
+    /* 법규대장의 날짜 후보(개정 공포일, 제정일자)와 법제처 공포일을 비교합니다. 이름은 괄호 설명을 뗀 뒤 비교합니다. */
+    const baseName = n => String(n || "").replace(/\s*\(.*\)\s*$/, "").trim();
+    const dateOf = v => { const m = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(String(v || "")); return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}` : ""; };
+    const chkState = it => { const same = LAWS.filter(l => baseName(l.name) === it.name), pd = ymd8(it.promDate);
+      const hit = same.some(l => D(l.promDate) === pd || dateOf(l.enactDate) === pd || dateOf(l.promDate) === pd);
+      const newest = same.map(l => D(l.promDate) || dateOf(l.enactDate)).sort().pop() || ""; return hit ? "ok" : (newest && newest > pd ? "older" : "new"); };
     function renderChk(){
       const host = $("v-c"); if(!host) return;
       if(!CHK && !CHKERR){ host.innerHTML = `<div class="card"><h2>법령 확인</h2><div class="empty">불러오는 중…</div></div>`; return; }
       if(CHKERR){ host.innerHTML = `<div class="card"><h2>법령 확인</h2><div class="empty">${esc(CHKERR)}</div><div class="btns"><button class="sbtn" data-act="chkReload">다시 불러오기</button></div></div>`; return; }
-      const rows = (CHK.items || []).slice().sort((a, b) => a.name.localeCompare(b.name, "ko") || (b.promDate > a.promDate ? 1 : -1)), st = rows.map(chkState), nNew = st.filter(x => x === "new").length;
+      const rows = (CHK.items || []).slice().sort((a, b) => a.name.localeCompare(b.name, "ko") || (b.promDate > a.promDate ? 1 : -1)), st = rows.map(chkState), nNew = rows.filter((it, i) => st[i] === "new" && it.type !== "타법개정").length, nRef = rows.filter((it, i) => st[i] === "new" && it.type === "타법개정").length;
       host.innerHTML = `<div class="card"><h2>법령 개정 확인 <span class="sm" style="font-weight:400">법제처 국가법령정보 OPEN API · 마지막 확인 ${esc(String(CHK.checkedAt || "").replace("T", " ").slice(0, 16))} (UTC)</span></h2>
         <p class="hint" style="margin-top:0">감시 대상 법령의 현행 공포 정보를 법규대장과 비교합니다. 법규대장에 없는 개정은 '신규 개정'으로 표시되며, [법규대장에 등록]을 누르면 번호를 붙여 등록하고 이전 개정에 연결된 영향 문서를 가져옵니다(공포·시행일은 법제처 값, 주요 개정사항은 개정문을 보고 직접 입력).</p>
-        <div class="filters"><b>신규 개정 ${nNew}건</b><span style="flex:1"></span><button class="sbtn" data-act="chkReload">다시 불러오기</button></div>
+        <div class="filters"><b>신규 개정 ${nNew}건</b><span class="sm">· 타법개정(참고) ${nRef}건 — 다른 법 개정에 따라 조문만 바뀐 것이라 대부분 영향 문서가 없습니다. 필요할 때만 등록하세요.</span><span style="flex:1"></span><button class="sbtn" data-act="chkReload">다시 불러오기</button></div>
         ${(CHK.errors || []).length ? `<p class="hint" style="color:var(--bad)">조회 오류: ${esc(CHK.errors.join(" / "))}</p>` : ""}
         <div style="overflow-x:auto"><table class="lt"><tr><th>법령명</th><th>구분</th><th>제개정</th><th>공포일</th><th>공포번호</th><th>시행일</th><th>법규대장</th><th></th></tr>
         ${rows.map((it, i) => `<tr><td><b>${esc(it.name)}</b></td><td>${esc(it.kind)}</td><td>${esc(it.type)}</td><td style="white-space:nowrap">${dd(ymd8(it.promDate))}</td><td>${esc(it.no)}</td><td style="white-space:nowrap">${dd(ymd8(it.effDate))}</td>
-          <td>${st[i] === "ok" ? tag("반영 완료") : st[i] === "new" ? `<span class="tag bad">신규 개정</span>` : `<span class="tag off">이전 버전</span>`}</td>
+          <td>${st[i] === "ok" ? tag("반영 완료") : st[i] === "new" ? (it.type === "타법개정" ? `<span class="tag warn">타법개정(참고)</span>` : `<span class="tag bad">신규 개정</span>`) : `<span class="tag off">이전 버전</span>`}</td>
           <td style="white-space:nowrap"><a href="${esc(it.link)}" target="_blank" rel="noopener">법제처 보기</a> ${CAN && st[i] === "new" ? `<button class="sbtn pri" data-act="chkReg" data-i="${CHK.items.indexOf(it)}">법규대장에 등록</button>` : ""}</td></tr>`).join("")}</table></div></div>`;
     }
     async function chkRegister(i){
