@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>법규·문서 개정관리</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "lw";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   법규·문서 개정관리 (도구 키: lw)
+   - 법규등록 관리대장(P-06)과 문서관리대장(P-10)을 한 DB 에 두고 서로 연결합니다.
+   - 컬렉션: lw_laws(법규대장) · lw_docs(문서 현황) · lw_revisions(개정 관리, 1건 1행) · lw_dist(배포 기록)
+   - 자동 계산(저장하지 않고 화면에서 계산):
+       · 문서 상태 = 그 문서의 미완료 개정 중 가장 앞선 단계(승인 대기 > 작성 중 > 개정 예정), 없으면 '최신'
+       · 법규 반영 상태 = 그 법규번호에 연결된 개정들의 진행(해당 없음 / 개정 예정 / 진행 중 / 반영 완료)
+       · 기한 = 목표일 기준 N일 남음 / 기한 경과 · 최근 배포일 = 배포 기록의 가장 늦은 날
+   - 개정이 '배포 완료'가 되면 해당 문서의 현재 개정번호·개정일자를 갱신합니다.
+   ========================================================================= */
+FL.start({
+  key: "lw", title: "법규·문서 개정관리",
+  tabs: [["r", "개정 관리"], ["l", "법규대장"], ["d", "문서 현황"], ["b", "배포 기록"]],
+  hashMap: { rev: "r", law: "l", doc: "d", dist: "b" },
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc;
+    document.head.insertAdjacentHTML("beforeend", "<style>main{max-width:1280px!important;margin-left:0!important}.lt{width:100%;border-collapse:collapse;font-size:12.5px}.lt th{background:var(--surface-2);border:1px solid var(--line);padding:6px 7px;white-space:nowrap;text-align:left;font-weight:700}.lt td{border:1px solid var(--line);padding:5px 7px;vertical-align:top}.lt tr.cl{cursor:pointer}.lt tr.cl:hover td{background:var(--surface-2)}.sm{font-size:12px;color:var(--ink-soft)}.chip{display:inline-block;margin:1px 3px 1px 0;padding:0 7px;border:1px solid var(--line);background:var(--surface-2);font-size:11.5px;white-space:nowrap}.cnt{display:inline-block;margin:0 8px 6px 0;padding:5px 11px;border:1px solid var(--line);background:var(--surface);font:600 12.5px var(--font);cursor:pointer}.cnt.on{border-color:var(--accent);background:var(--accent-soft)}.cnt b{font-size:14px}.g2{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}.g2 .w2{grid-column:span 2}.g2 .w3{grid-column:1/-1}.pn{border:2px solid var(--accent)}</style>");
+    const CAN = ctx.canWrite();
+    const RS = ["개정 예정", "작성 중", "승인 대기", "배포 완료"];
+    const REASONS = ["법령 개정", "조직·업무 변경", "내부심사·점검 지적", "사고·부적합 시정조치", "기타"];
+    const KINDS = ["법률", "시행령", "시행규칙", "고시", "규칙", "지침", "기타"];
+    const CATS = ["매뉴얼", "절차서", "지침서", "현장배포"];
+    const METHODS = ["그룹웨어 게시", "공문", "출력본 전달", "메일"];
+    const D = v => String(v || "").slice(0, 10);
+    const dd = v => { const s = D(v); return s ? s.replace(/-/g, ".") : ""; };
+    const tagCls = { "개정 예정": "warn", "작성 중": "", "승인 대기": "", "배포 완료": "good", "최신": "off", "반영 완료": "good", "진행 중": "", "해당 없음": "off" };
+    const tagSty = { "작성 중": "color:#1f6fb2;background:#e4eefa", "승인 대기": "color:#7a3fb0;background:#f0e8f8", "진행 중": "color:#1f6fb2;background:#e4eefa" };
+    const tag = (t, extra) => t ? `<span class="tag ${tagCls[t] || ""}" style="${tagSty[t] || ""}${extra || ""}">${esc(t)}</span>` : "";
+    const hash = s => { let h = 2166136261; for(const c of s){ h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+    const opt = (list, cur, blank) => (blank != null ? `<option value="">${esc(blank)}</option>` : "") + list.map(v => { const [val, lb] = Array.isArray(v) ? v : [v, v]; return `<option value="${esc(val)}"${String(val) === String(cur == null ? "" : cur) ? " selected" : ""}>${esc(lb)}</option>`; }).join("");
+    let DOCS = [], REVS = [], LAWS = [], DISTS = [];
+    const docBy = no => DOCS.find(x => x.no === no);
+    const docName = no => (docBy(no) || {}).name || "";
+
+    /* ---------- 자동 계산 ---------- */
+    const deadline = r => { if(!r.target || r.status === "배포 완료") return null; const d = Math.floor((new Date(D(r.target) + "T00:00:00") - new Date(FL.today() + "T00:00:00")) / 864e5); return d < 0 ? { t: "기한 경과", bad: true } : { t: d + "일 남음", bad: false }; };
+    const docStatus = no => { const o = REVS.filter(r => r.docNo === no && r.status !== "배포 완료"); return o.some(r => r.status === "승인 대기") ? "승인 대기" : o.some(r => r.status === "작성 중") ? "작성 중" : o.length ? "개정 예정" : "최신"; };
+    const docCnt = (no, st) => REVS.filter(r => r.docNo === no && r.status === st).length;
+    const docLastDist = no => DISTS.filter(x => x.docNo === no).map(x => D(x.date)).sort().pop() || "";
+    const lawRevs = l => REVS.filter(r => r.lawNo && String(r.lawNo) === String(l.no));
+    const lawStatus = l => { const rv = lawRevs(l); if(!rv.length) return "해당 없음"; if(rv.every(r => r.status === "배포 완료")) return "반영 완료"; if(rv.every(r => r.status === "개정 예정")) return "개정 예정"; return "진행 중"; };
+    const lawDocs = l => { const s = new Set((l.affected || [])); lawRevs(l).forEach(r => s.add(r.docNo)); return [...s].filter(Boolean).sort(); };
+
+    /* ---------- 데이터 구독 ---------- */
+    const sub = (name, set) => db.collection(name).onSnapshot(s => { set(s.docs.map(d => Object.assign({ id: d.id }, d.data()))); renderLists(); }, FL.onErr);
+    sub("lw_docs", a => { DOCS = a.sort((x, y) => CATS.indexOf(x.cat) - CATS.indexOf(y.cat) || String(x.no).localeCompare(String(y.no), "ko", { numeric: true })); });
+    sub("lw_revisions", a => { REVS = a; });
+    sub("lw_laws", a => { LAWS = a.sort((x, y) => (parseFloat(y.no) || 0) - (parseFloat(x.no) || 0)); });
+    sub("lw_dist", a => { DISTS = a; });
+
+    /* ---------- 공통: 패널(등록·수정 창) ---------- */
+    let EDIT = null;   // {tab, id, v}
+    const fld = (k, label, html, cls) => `<div class="${cls || ""}"><label class="first">${esc(label)}</label>${html}</div>`;
+    const inp = (k, v, type, ph) => `<input data-k="${k}" type="${type || "text"}" value="${esc(v == null ? "" : v)}" ${ph ? `placeholder="${esc(ph)}"` : ""}>`;
+    const panelHost = tab => $("v-" + tab).querySelector(".pnh");
+    function closePanel(){ EDIT = null; document.querySelectorAll(".pnh").forEach(h => h.innerHTML = ""); }
+    const readPanel = () => { const o = {}; document.querySelectorAll(".pnh [data-k]").forEach(e => { o[e.dataset.k] = e.type === "checkbox" ? e.checked : e.value.trim(); }); return o; };
+    const docOpts = cur => DOCS.map(d => [d.no, `${d.no}  ${d.name}`]).concat(cur && !docBy(cur) ? [[cur, cur]] : []);
+    const lawOpts = () => LAWS.map(l => [l.no, `${l.no}. ${l.name}`]);
+    const stamp = () => ({ updatedAt: FL.iso(), updatedByName: ctx.name });
+
+    /* ============================ 개정 관리 ============================ */
+    let RF = { st: "open", q: "", reason: "", late: false };
+    function openRev(id, preset){
+      const base = { regDate: FL.today(), docNo: "", article: "", summary: "", reason: "법령 개정", basis: "", lawNo: "", target: "", status: "개정 예정", workFile: "", compared: "X", revNo: "", csoDate: "", distDate: "", note: "" };
+      const v = id ? Object.assign({}, base, REVS.find(r => r.id === id)) : Object.assign(base, preset || {});
+      EDIT = { tab: "r", id: id || null }; panelHost("r").innerHTML = revPanel(v); panelHost("r").scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+    function revPanel(v){
+      const done = v.status === "배포 완료";
+      return `<div class="card pn"><h2>${EDIT.id ? "개정 수정" : "개정 예정 등록"} <span class="sm" style="font-weight:400">· 개정이 필요하다고 알게 되면 반영 전이라도 바로 '개정 예정'으로 등록합니다(등록일 = 인지일).</span></h2>
+        <div class="g2">
+        ${fld("regDate", "등록일(인지일)", inp("regDate", D(v.regDate), "date"))}
+        ${fld("docNo", "문서번호", `<select data-k="docNo">${opt(docOpts(v.docNo), v.docNo, "선택")}</select>`, "w2")}
+        ${fld("article", "조항", inp("article", v.article, "text", "예: 5.1.7 신설"))}
+        ${fld("summary", "개정 내용 요약", `<textarea data-k="summary">${esc(v.summary)}</textarea>`, "w3")}
+        ${fld("reason", "개정 사유", `<select data-k="reason">${opt(REASONS, v.reason)}</select>`)}
+        ${fld("basis", "근거 법령", inp("basis", v.basis, "text", "예: 산안법 일부개정(2026.10.27 공포)"), "w2")}
+        ${fld("lawNo", "법규대장 번호(연결)", `<select data-k="lawNo">${opt(lawOpts(), v.lawNo, "연결 안 함")}</select>`)}
+        ${fld("target", "목표일(시행일)", inp("target", D(v.target), "date"))}
+        ${fld("status", "상태", `<select data-k="status">${opt(RS, v.status)}</select>`)}
+        ${fld("workFile", "작업 파일", inp("workFile", v.workFile, "text", "예: _PCM"))}
+        ${fld("compared", "신구대비표 반영", `<select data-k="compared">${opt(["X", "O"], v.compared)}</select>`)}
+        ${fld("revNo", "개정번호", inp("revNo", v.revNo, "text", "예: 01"))}
+        ${fld("csoDate", "CSO 승인일", inp("csoDate", D(v.csoDate), "date"))}
+        ${fld("distDate", "배포일", inp("distDate", D(v.distDate), "date"))}
+        ${fld("note", "비고", inp("note", v.note), "w3")}
+        </div>
+        <p class="hint">상태를 '배포 완료'로 저장하면 개정번호·CSO 승인일·배포일이 필요하고, 해당 문서의 현재 개정번호·개정일자가 자동으로 바뀝니다. 연결한 법규의 반영 상태도 함께 바뀝니다.</p>
+        <div class="btns"><button class="sbtn pri" data-act="revSave">저장</button><button class="sbtn" data-act="closeP">닫기</button></div></div>`;
+    }
+    async function saveRev(){
+      const v = readPanel();
+      if(!v.docNo){ alert("문서번호를 선택하세요."); return; }
+      if(!v.summary){ alert("개정 내용 요약을 입력하세요."); return; }
+      if(v.status === "배포 완료" && (!v.revNo || !v.csoDate || !v.distDate)){ alert("'배포 완료'로 저장하려면 개정번호, CSO 승인일, 배포일을 모두 입력하세요."); return; }
+      if(v.lawNo && !v.basis){ const l = LAWS.find(x => String(x.no) === String(v.lawNo)); if(l) v.basis = l.name; }
+      const data = Object.assign({}, v);
+      try{
+        const ref = EDIT.id ? db.collection("lw_revisions").doc(EDIT.id) : db.collection("lw_revisions").doc();
+        await ref.set(Object.assign(data, stamp(), EDIT.id ? {} : { createdAt: FL.iso(), createdByName: ctx.name }), { merge: true });
+        if(v.status === "배포 완료"){ const d = docBy(v.docNo); await db.collection("lw_docs").doc(d ? d.id : FL.key(v.docNo)).set(Object.assign({ no: v.docNo, rev: v.revNo, revDate: v.csoDate || v.distDate }, stamp()), { merge: true }); }
+        closePanel();
+      }catch(e){ FL.onErr(e); alert("저장하지 못했습니다."); }
+    }
+    function renderRev(){
+      const host = $("v-r"); if(!host.querySelector(".pnh")) host.innerHTML = `<div class="pnh"></div><div class="card" id="rList"></div>`;
+      const late = REVS.filter(r => deadline(r) && deadline(r).bad).length, n = st => REVS.filter(r => r.status === st).length;
+      let rows = REVS.slice();
+      if(RF.st === "open") rows = rows.filter(r => r.status !== "배포 완료"); else if(RF.st) rows = rows.filter(r => r.status === RF.st);
+      if(RF.reason) rows = rows.filter(r => r.reason === RF.reason);
+      if(RF.late) rows = rows.filter(r => deadline(r) && deadline(r).bad);
+      if(RF.q) { const q = RF.q.toLowerCase(); rows = rows.filter(r => (r.docNo + " " + docName(r.docNo) + " " + r.summary + " " + r.basis + " " + r.article + " " + r.note).toLowerCase().includes(q)); }
+      rows.sort((a, b) => (D(b.regDate) > D(a.regDate) ? 1 : D(b.regDate) < D(a.regDate) ? -1 : String(a.docNo).localeCompare(String(b.docNo))));
+      const chip = (k, lb, cnt) => `<button class="cnt${RF.st === k ? " on" : ""}" data-act="rf" data-v="${k}">${lb} <b>${cnt}</b></button>`;
+      $("rList").innerHTML = `<h2>개정 관리 대장 <span class="sm" style="font-weight:400">DRSC-SHM-P-10 [붙임 2]</span></h2>
+        <div>${chip("open", "미완료", REVS.length - n("배포 완료"))}${RS.map(s => chip(s, s, n(s))).join("")}${chip("", "전체", REVS.length)}<button class="cnt${RF.late ? " on" : ""}" data-act="rlate" style="${late ? "color:var(--bad)" : ""}">기한 경과 <b>${late}</b></button></div>
+        <div class="filters" style="margin-top:6px"><input id="rQ" placeholder="문서번호·내용 검색" value="${esc(RF.q)}"><select id="rReason">${opt(REASONS, RF.reason, "개정 사유 전체")}</select><span style="flex:1"></span>
+          ${CAN ? `<button class="sbtn" data-act="impP10">P-10 엑셀 가져오기</button><button class="sbtn pri" data-act="revNew">+ 개정 예정 등록</button>` : ""}</div>
+        ${rows.length ? `<div style="overflow-x:auto"><table class="lt"><tr><th>등록일</th><th>문서번호 · 문서명</th><th>조항</th><th style="min-width:260px">개정 내용 요약</th><th>사유</th><th>근거 법령</th><th>목표일</th><th>기한</th><th>상태</th><th>개정번호·승인·배포</th><th>비고</th><th></th></tr>
+        ${rows.map(r => { const dl = deadline(r), lw = r.lawNo ? LAWS.find(l => String(l.no) === String(r.lawNo)) : null; return `<tr>
+          <td style="white-space:nowrap">${dd(r.regDate)}</td><td><b>${esc(r.docNo)}</b><div class="sm">${esc(docName(r.docNo))}</div></td><td>${esc(r.article)}</td><td style="white-space:pre-wrap">${esc(r.summary)}</td>
+          <td style="white-space:nowrap">${esc(r.reason)}</td><td>${esc(r.basis)}${r.lawNo ? `<div class="sm">법규대장 ${esc(r.lawNo)}번${lw ? "" : " (미등록)"}</div>` : ""}</td>
+          <td style="white-space:nowrap">${dd(r.target)}</td><td style="white-space:nowrap;${dl && dl.bad ? "color:var(--bad);font-weight:700" : ""}">${dl ? dl.t : ""}</td>
+          <td style="white-space:nowrap">${CAN ? `<select data-act="rst" data-id="${esc(r.id)}" style="width:auto;padding:3px 4px;font-size:12px">${opt(RS, r.status)}</select>` : tag(r.status)}</td>
+          <td style="white-space:nowrap">${esc(r.revNo)}${r.csoDate ? `<div class="sm">승인 ${dd(r.csoDate)}</div>` : ""}${r.distDate ? `<div class="sm">배포 ${dd(r.distDate)}</div>` : ""}${r.workFile ? `<div class="sm">${esc(r.workFile)}${r.compared === "O" ? " · 신구대비 O" : ""}</div>` : ""}</td>
+          <td>${esc(r.note)}</td><td style="white-space:nowrap">${CAN ? `<button class="sbtn" data-act="revEdit" data-id="${esc(r.id)}">수정</button> ` : ""}${ctx.canDelete() ? `<button class="sbtn danger" data-act="revDel" data-id="${esc(r.id)}">삭제</button>` : ""}</td></tr>`; }).join("")}</table></div>` : `<div class="empty">조건에 맞는 개정 건이 없습니다.</div>`}`;
+    }
+
+    /* ============================ 법규대장 ============================ */
+    function openLaw(id){
+      const base = { no: String(Math.max(0, ...LAWS.map(l => parseFloat(l.no) || 0)) + 1), name: "", kind: "법률", promDate: "", effDate: "", summary: "", articles: "", affected: [], regDate: FL.today(), source: "수동", note: "" };
+      const v = id ? Object.assign({}, base, LAWS.find(l => l.id === id)) : base;
+      EDIT = { tab: "l", id: id || null }; panelHost("l").innerHTML = lawPanel(v); panelHost("l").scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+    function lawPanel(v){
+      const revs = EDIT.id ? lawRevs(v) : [], miss = (v.affected || []).filter(no => !revs.some(r => r.docNo === no));
+      return `<div class="card pn"><h2>${EDIT.id ? "법규 수정" : "법규 등록"} <span class="sm" style="font-weight:400">DRSC-SHM-P-06 [붙임 1]</span></h2><div class="g2">
+        ${fld("no", "번호", inp("no", v.no))}${fld("name", "법령명", inp("name", v.name), "w2")}
+        ${fld("kind", "구분", `<select data-k="kind">${opt(KINDS, v.kind)}</select>`)}${fld("promDate", "공포일", inp("promDate", D(v.promDate), "date"))}${fld("effDate", "시행일", inp("effDate", D(v.effDate), "date"))}
+        ${fld("summary", "주요 개정사항", `<textarea data-k="summary">${esc(v.summary)}</textarea>`, "w3")}
+        ${fld("articles", "관련 조문", inp("articles", v.articles), "w2")}${fld("regDate", "등록일", inp("regDate", D(v.regDate), "date"))}
+        ${fld("affected", "영향 문서 (문서번호, 쉼표로 구분)", `<textarea data-k="affected" style="min-height:44px" placeholder="DRSC-SHM-P-05, DRSC-SHM-M-03">${esc((v.affected || []).join(", "))}</textarea>`, "w3")}
+        ${fld("note", "비고", inp("note", v.note), "w3")}</div>
+        ${EDIT.id ? `<h3>영향 문서 진행 현황</h3>${lawDocs(v).length ? `<table class="lt"><tr><th>문서번호</th><th>문서명</th><th>개정 관리 상태</th></tr>${lawDocs(v).map(no => { const rv = revs.filter(r => r.docNo === no); return `<tr><td>${esc(no)}</td><td>${esc(docName(no))}</td><td>${rv.length ? rv.map(r => tag(r.status)).join(" ") : `<span class="sm">개정 건 미등록</span>`}</td></tr>`; }).join("")}</table>` : `<div class="sm">영향 문서가 없습니다.</div>`}` : ""}
+        <p class="hint">법규대장의 '반영 상태'는 이 번호로 연결된 개정 건의 진행에 따라 자동으로 바뀝니다.</p>
+        <div class="btns"><button class="sbtn pri" data-act="lawSave">저장</button>${EDIT.id && miss.length ? `<button class="sbtn" data-act="lawReg" data-id="${esc(EDIT.id)}">영향 문서 ${miss.length}건 '개정 예정'으로 등록</button>` : ""}<button class="sbtn" data-act="closeP">닫기</button></div></div>`;
+    }
+    async function saveLaw(){
+      const v = readPanel(); if(!v.no || !v.name){ alert("번호와 법령명을 입력하세요."); return; }
+      const dup = LAWS.find(l => String(l.no) === String(v.no) && l.id !== EDIT.id); if(dup && !confirm(`법규 번호 ${v.no} 가 이미 있습니다(${dup.name}). 그래도 저장할까요?`)) return;
+      v.affected = String(v.affected || "").split(/[,\n]+/).map(s => s.trim()).filter(Boolean);
+      try{ const ref = EDIT.id ? db.collection("lw_laws").doc(EDIT.id) : db.collection("lw_laws").doc("l" + Date.now().toString(36));
+        await ref.set(Object.assign(v, stamp()), { merge: true }); closePanel(); }catch(e){ FL.onErr(e); alert("저장하지 못했습니다."); }
+    }
+    async function registerAffected(id){
+      const l = LAWS.find(x => x.id === id); if(!l) return;
+      const miss = (l.affected || []).filter(no => !REVS.some(r => r.docNo === no && String(r.lawNo) === String(l.no)));
+      if(!miss.length) return;
+      if(!confirm(`'${l.name}' 영향 문서 ${miss.length}건을 '개정 예정'으로 등록합니다.\n(등록일 = 오늘, 목표일 = 시행일 ${dd(l.effDate) || "없음"})\n\n${miss.join("\n")}`)) return;
+      const b = db.batch(); miss.forEach(no => b.set(db.collection("lw_revisions").doc(), { regDate: FL.today(), docNo: no, article: "", summary: `${l.name} 개정 반영 (${l.summary ? String(l.summary).slice(0, 60) : "내용 확인 필요"})`, reason: "법령 개정", basis: l.name, lawNo: String(l.no), target: D(l.effDate), status: "개정 예정", workFile: "", compared: "X", revNo: "", csoDate: "", distDate: "", note: "법규대장에서 등록", createdAt: FL.iso(), createdByName: ctx.name }));
+      try{ await b.commit(); alert(`${miss.length}건 등록했습니다. 개정 관리 탭에서 조항·요약을 보완하세요.`); closePanel(); }catch(e){ FL.onErr(e); alert("등록하지 못했습니다."); }
+    }
+    let LF = { q: "", st: "" };
+    function renderLaw(){
+      const host = $("v-l"); if(!host.querySelector(".pnh")) host.innerHTML = `<div class="pnh"></div><div class="card" id="lList"></div>`;
+      let rows = LAWS.slice(); if(LF.st) rows = rows.filter(l => lawStatus(l) === LF.st);
+      if(LF.q){ const q = LF.q.toLowerCase(); rows = rows.filter(l => (l.no + " " + l.name + " " + l.summary + " " + l.articles).toLowerCase().includes(q)); }
+      $("lList").innerHTML = `<h2>법규등록 관리대장 <span class="sm" style="font-weight:400">DRSC-SHM-P-06 [붙임 1] · ${LAWS.length}건</span></h2>
+        <div class="filters"><input id="lQ" placeholder="법령명·개정사항 검색" value="${esc(LF.q)}"><select id="lSt">${opt(["해당 없음", "개정 예정", "진행 중", "반영 완료"], LF.st, "반영 상태 전체")}</select><span style="flex:1"></span>
+          ${CAN ? `<button class="sbtn" data-act="impP06">P-06 엑셀 가져오기</button><button class="sbtn pri" data-act="lawNew">+ 법규 등록</button>` : ""}</div>
+        ${rows.length ? `<div style="overflow-x:auto"><table class="lt"><tr><th>번호</th><th>법령명</th><th>구분</th><th>공포일</th><th>시행일</th><th style="min-width:280px">주요 개정사항</th><th>영향 문서</th><th>반영 상태</th><th>출처</th></tr>
+        ${rows.map(l => { const ds = lawDocs(l); return `<tr class="cl" data-act="lawEdit" data-id="${esc(l.id)}"><td>${esc(l.no)}</td><td><b>${esc(l.name)}</b>${l.articles ? `<div class="sm">${esc(l.articles)}</div>` : ""}${l.amendNo ? `<div class="sm">${esc(l.amendNo)}${l.revNo ? " · 개정번호 " + esc(l.revNo) : ""}</div>` : ""}</td><td>${esc(l.kind)}</td><td style="white-space:nowrap">${dd(l.promDate)}</td><td style="white-space:nowrap">${dd(l.effDate)}</td><td style="white-space:pre-wrap">${esc(l.summary)}</td><td>${ds.slice(0, 4).map(no => `<span class="chip">${esc(no.replace("DRSC-SHM-", ""))}</span>`).join("")}${ds.length > 4 ? `<span class="sm">외 ${ds.length - 4}</span>` : ""}</td><td>${tag(lawStatus(l))}</td><td class="sm">${esc(l.source || "")}</td></tr>`; }).join("")}</table></div>` : `<div class="empty">${LAWS.length ? "조건에 맞는 법규가 없습니다." : "등록된 법규가 없습니다. 'P-06 엑셀 가져오기'로 법규등록 관리대장을 가져오세요."}</div>`}`;
+    }
+
+    /* ============================ 문서 현황 ============================ */
+    let DOPEN = "";
+    function openDoc(id){
+      const base = { cat: "절차서", no: "DRSC-SHM-", name: "", rev: "00", revDate: "", note: "" };
+      const v = id ? Object.assign({}, base, DOCS.find(d => d.id === id)) : base;
+      EDIT = { tab: "d", id: id || null }; panelHost("d").innerHTML = `<div class="card pn"><h2>${id ? "문서 수정" : "문서 추가"}</h2><div class="g2">
+        ${fld("cat", "구분", `<select data-k="cat">${opt(CATS, v.cat)}</select>`)}${fld("no", "문서번호", inp("no", v.no), "w2")}${fld("name", "문서명", inp("name", v.name), "w3")}
+        ${fld("rev", "현재 개정번호", inp("rev", v.rev))}${fld("revDate", "개정일자", inp("revDate", D(v.revDate), "date"))}${fld("note", "비고", inp("note", v.note), "w3")}</div>
+        <p class="hint">개정번호·개정일자는 개정이 '배포 완료'로 처리될 때 자동으로 바뀝니다. 직접 고칠 수도 있습니다.</p>
+        <div class="btns"><button class="sbtn pri" data-act="docSave">저장</button>${id && ctx.canDelete() ? `<button class="sbtn danger" data-act="docDel" data-id="${esc(id)}">삭제</button>` : ""}<button class="sbtn" data-act="closeP">닫기</button></div></div>`;
+      panelHost("d").scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+    async function saveDoc(){
+      const v = readPanel(); if(!v.no || !v.name){ alert("문서번호와 문서명을 입력하세요."); return; }
+      try{ const id = EDIT.id || FL.key(v.no); await db.collection("lw_docs").doc(id).set(Object.assign(v, stamp()), { merge: true }); closePanel(); }catch(e){ FL.onErr(e); alert("저장하지 못했습니다."); }
+    }
+    function renderDoc(){
+      const host = $("v-d"); if(!host.querySelector(".pnh")) host.innerHTML = `<div class="pnh"></div><div class="card" id="dList"></div>`;
+      const pend = DOCS.filter(d => docStatus(d.no) !== "최신").length;
+      $("dList").innerHTML = `<h2>안전보건경영시스템 문서 현황 <span class="sm" style="font-weight:400">${DOCS.length}개 문서 · 개정 진행 중 ${pend}개</span></h2>
+        <div class="filters"><span class="sm" style="align-self:center">개정번호·개정일자는 CSO 승인 후 갱신됩니다. 진행 건수와 상태는 '개정 관리'에서 자동 집계됩니다.</span><span style="flex:1"></span>${CAN ? `<button class="sbtn pri" data-act="docNew">+ 문서 추가</button>` : ""}</div>
+        ${DOCS.length ? `<div style="overflow-x:auto"><table class="lt"><tr><th>구분</th><th>문서번호</th><th>문서명</th><th>현재 개정번호</th><th>개정일자</th><th>개정 예정</th><th>작성 중</th><th>승인 대기</th><th>상태</th><th>최근 배포일</th><th>비고</th></tr>
+        ${DOCS.map(d => { const st = docStatus(d.no); return `<tr class="cl" data-act="docOpen" data-no="${esc(d.no)}"><td>${esc(d.cat)}</td><td><b>${esc(d.no)}</b></td><td>${esc(d.name)}</td><td style="text-align:center">${esc(d.rev)}</td><td style="white-space:nowrap">${dd(d.revDate)}</td>
+          <td style="text-align:center">${docCnt(d.no, "개정 예정") || ""}</td><td style="text-align:center">${docCnt(d.no, "작성 중") || ""}</td><td style="text-align:center">${docCnt(d.no, "승인 대기") || ""}</td><td>${tag(st)}</td><td style="white-space:nowrap">${dd(docLastDist(d.no))}</td><td>${esc(d.note)}</td></tr>
+          ${DOPEN === d.no ? `<tr><td colspan="11" style="background:var(--surface-2)">${docDetail(d)}</td></tr>` : ""}`; }).join("")}</table></div>` : `<div class="empty">문서 현황이 비어 있습니다. '개정 관리' 탭의 'P-10 엑셀 가져오기'로 문서 현황을 가져오세요.</div>`}`;
+    }
+    function docDetail(d){
+      const rv = REVS.filter(r => r.docNo === d.no).sort((a, b) => D(b.regDate) > D(a.regDate) ? 1 : -1), ds = DISTS.filter(x => x.docNo === d.no).sort((a, b) => D(b.date) > D(a.date) ? 1 : -1);
+      const laws = [...new Set(rv.map(r => r.lawNo).filter(Boolean))].map(n => LAWS.find(l => String(l.no) === String(n))).filter(Boolean);
+      return `<div class="btns" style="margin:0 0 8px">${CAN ? `<button class="sbtn" data-act="docEdit" data-id="${esc(d.id)}">문서 정보 수정</button><button class="sbtn pri" data-act="revNewFor" data-no="${esc(d.no)}">이 문서 개정 예정 등록</button><button class="sbtn" data-act="distNewFor" data-no="${esc(d.no)}">배포 기록 추가</button>` : ""}</div>
+        <b class="sm">개정 사유가 된 법령</b> ${laws.length ? laws.map(l => `<span class="chip">${esc(l.no)}. ${esc(l.name)} ${tag(lawStatus(l))}</span>`).join("") : `<span class="sm">없음</span>`}
+        <div style="margin-top:6px"><b class="sm">개정 이력·진행 (${rv.length}건)</b>${rv.length ? `<table class="lt" style="margin-top:3px"><tr><th>등록일</th><th>조항</th><th>개정 내용</th><th>사유</th><th>목표일</th><th>기한</th><th>상태</th><th>개정번호</th></tr>${rv.map(r => { const dl = deadline(r); return `<tr><td>${dd(r.regDate)}</td><td>${esc(r.article)}</td><td style="white-space:pre-wrap">${esc(r.summary)}</td><td>${esc(r.reason)}</td><td>${dd(r.target)}</td><td style="${dl && dl.bad ? "color:var(--bad);font-weight:700" : ""}">${dl ? dl.t : ""}</td><td>${tag(r.status)}</td><td>${esc(r.revNo)}</td></tr>`; }).join("")}</table>` : ` <span class="sm">없음</span>`}</div>
+        <div style="margin-top:6px"><b class="sm">배포 기록 (${ds.length}건)</b>${ds.length ? ds.slice(0, 8).map(x => `<span class="chip">${dd(x.date)} · ${esc(x.rev)}차 · ${esc(x.to)}</span>`).join("") : ` <span class="sm">없음</span>`}</div>`;
+    }
+
+    /* ============================ 배포 기록 ============================ */
+    let BF = { no: "" };
+    function openDist(no){
+      const d = docBy(no || ""), sites = FL.siteList.slice();
+      EDIT = { tab: "b", id: null }; panelHost("b").innerHTML = `<div class="card pn"><h2>배포 기록 추가 <span class="sm" style="font-weight:400">배포처마다 한 줄씩 저장됩니다.</span></h2><div class="g2">
+        ${fld("date", "배포일", inp("date", FL.today(), "date"))}${fld("docNo", "문서번호", `<select data-k="docNo" id="dDoc">${opt(docOpts(no), no || "", "선택")}</select>`, "w2")}${fld("rev", "개정번호", inp("rev", d ? d.rev : ""))}
+        ${fld("method", "배포 방법", `<select data-k="method">${opt(METHODS, "그룹웨어 게시")}</select>`)}${fld("ack", "수령 확인", `<select data-k="ack">${opt(["미확인", "확인"], "미확인")}</select>`)}
+        <div class="w3"><label class="first">배포처 (현장)</label>${sites.length ? sites.map(s => `<label class="chk" style="display:inline-flex;margin-right:14px"><input type="checkbox" class="dsite" value="${esc(s)}"> ${esc(s)}</label>`).join("") : `<span class="sm">등록된 현장이 없습니다.</span>`}</div>
+        ${fld("other", "기타 배포처 (본사 부서 등, 쉼표로 구분)", inp("other", "", "text", "예: 안전보건경영실, 공무팀"), "w3")}${fld("note", "비고", inp("note", ""), "w3")}</div>
+        <div class="btns"><button class="sbtn pri" data-act="distSave">저장</button><button class="sbtn" data-act="closeP">닫기</button></div></div>`;
+      panelHost("b").scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+    async function saveDist(){
+      const v = readPanel(); if(!v.docNo){ alert("문서번호를 선택하세요."); return; }
+      const to = [...document.querySelectorAll(".pnh .dsite:checked")].map(e => e.value).concat(String(v.other || "").split(/[,\n]+/).map(s => s.trim()).filter(Boolean));
+      if(!to.length){ alert("배포처를 한 곳 이상 선택하거나 입력하세요."); return; }
+      const b = db.batch(); to.forEach(t => b.set(db.collection("lw_dist").doc(), { date: v.date, docNo: v.docNo, rev: v.rev, to: t, method: v.method, ack: v.ack, note: v.note, createdAt: FL.iso(), createdByName: ctx.name }));
+      try{ await b.commit(); closePanel(); }catch(e){ FL.onErr(e); alert("저장하지 못했습니다."); }
+    }
+    function renderDist(){
+      const host = $("v-b"); if(!host.querySelector(".pnh")) host.innerHTML = `<div class="pnh"></div><div class="card" id="bList"></div>`;
+      let rows = DISTS.slice(); if(BF.no) rows = rows.filter(x => x.docNo === BF.no);
+      rows.sort((a, b) => D(b.date) > D(a.date) ? 1 : D(b.date) < D(a.date) ? -1 : String(a.docNo).localeCompare(String(b.docNo)));
+      $("bList").innerHTML = `<h2>문서 배포 기록 <span class="sm" style="font-weight:400">${DISTS.length}건</span></h2>
+        <div class="filters"><select id="bDoc">${opt(docOpts(BF.no), BF.no, "문서 전체")}</select><span style="flex:1"></span>${CAN ? `<button class="sbtn pri" data-act="distNew">+ 배포 기록 추가</button>` : ""}</div>
+        ${rows.length ? `<div style="overflow-x:auto"><table class="lt"><tr><th>배포일</th><th>문서번호 · 문서명</th><th>개정번호</th><th>배포처</th><th>배포 방법</th><th>수령 확인</th><th>비고</th><th></th></tr>
+        ${rows.map(x => `<tr><td style="white-space:nowrap">${dd(x.date)}</td><td><b>${esc(x.docNo)}</b><div class="sm">${esc(docName(x.docNo))}</div></td><td style="text-align:center">${esc(x.rev)}</td><td>${esc(x.to)}</td><td>${esc(x.method)}</td>
+          <td>${CAN ? `<select data-act="dack" data-id="${esc(x.id)}" style="width:auto;padding:3px 4px;font-size:12px">${opt(["미확인", "확인"], x.ack || "미확인")}</select>` : esc(x.ack)}</td><td>${esc(x.note)}</td><td>${ctx.canDelete() ? `<button class="sbtn danger" data-act="distDel" data-id="${esc(x.id)}">삭제</button>` : ""}</td></tr>`).join("")}</table></div>` : `<div class="empty">배포 기록이 없습니다.</div>`}`;
+    }
+
+    /* ============================ 엑셀 가져오기 ============================ */
+    const loadXlsx = () => window.XLSX ? Promise.resolve(window.XLSX) : new Promise((res, rej) => { const el = document.createElement("script"); el.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; el.onload = () => res(window.XLSX); el.onerror = () => rej(new Error("엑셀 라이브러리를 불러오지 못했습니다. 네트워크를 확인하세요.")); document.head.appendChild(el); });
+    const xDate = v => { if(v == null || v === "") return ""; if(v instanceof Date) return isNaN(v) ? "" : new Date(v.getTime() - v.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); if(typeof v === "number") return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10); const m = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(String(v)); return m ? `${m[1]}-${String(m[2]).padStart(2, "0")}-${String(m[3]).padStart(2, "0")}` : ""; };
+    const xStr = v => v == null ? "" : (v instanceof Date ? xDate(v) : String(v).replace(/\r/g, "").trim());
+    const pickFile = fn => { const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm"; inp.onchange = async () => { const f = inp.files[0]; if(!f) return; try{ FL.banner("엑셀 파일을 읽는 중입니다…"); const X = await loadXlsx(); const wb = X.read(await f.arrayBuffer(), { type: "array", cellDates: true }); FL.banner(""); fn(wb, f.name, X); }catch(e){ FL.banner(""); alert(e.message || "읽지 못했습니다."); } }; inp.click(); };
+    const rowsOf = (X, ws) => X.utils.sheet_to_json(ws, { header: 1, defval: "", raw: true });
+    let IMP = null;
+    function parseP10(wb, fileName, X){
+      const out = { kind: "p10", fileName, revs: [], docs: [], dists: [] };
+      const sh = re => wb.SheetNames.find(n => re.test(n));
+      const sr = sh(/개정\s*관리/), sd = sh(/문서\s*현황/), sb = sh(/배포/);
+      if(sr) rowsOf(X, wb.Sheets[sr]).slice(3).forEach(r => { const no = xStr(r[2]); if(!/^DRSC/i.test(no)) return; out.revs.push({ regDate: xDate(r[1]), docNo: no, article: xStr(r[4]), summary: xStr(r[5]), reason: xStr(r[6]) || "기타", basis: xStr(r[7]), lawNo: "", target: xDate(r[8]), status: RS.includes(xStr(r[10])) ? xStr(r[10]) : "개정 예정", workFile: xStr(r[11]), compared: xStr(r[12]) === "O" ? "O" : "X", revNo: xStr(r[13]), csoDate: xDate(r[14]), distDate: xDate(r[15]), note: xStr(r[16]) }); });
+      if(sd) rowsOf(X, wb.Sheets[sd]).slice(3).forEach(r => { const no = xStr(r[1]); if(!/^DRSC/i.test(no)) return; out.docs.push({ cat: xStr(r[0]), no, name: xStr(r[2]), rev: xStr(r[3]), revDate: xDate(r[4]), note: xStr(r[10]) }); });
+      if(sb) rowsOf(X, wb.Sheets[sb]).slice(3).forEach(r => { const no = xStr(r[2]); if(!/^DRSC/i.test(no)) return; out.dists.push({ date: xDate(r[1]), docNo: no, rev: xStr(r[4]), to: xStr(r[5]), method: xStr(r[6]), ack: xStr(r[7]) || "미확인", note: xStr(r[8]) }); });
+      return out;
+    }
+    const revKey = r => `${D(r.regDate)}|${r.docNo}|${r.article}|${String(r.summary).slice(0, 40)}`;
+    function showImp(){
+      const host = $(IMP.kind === "p10" ? "v-r" : "v-l").querySelector(".pnh"); if(!host) return;
+      if(IMP.kind === "p10"){
+        const exR = new Set(REVS.map(revKey)), newR = IMP.revs.filter(r => !exR.has(revKey(r))).length, exD = new Set(DOCS.map(d => d.no)), newD = IMP.docs.filter(d => !exD.has(d.no)).length;
+        host.innerHTML = `<div class="card pn"><h2>P-10 문서관리대장 가져오기 미리보기 <span class="sm" style="font-weight:400">${esc(IMP.fileName)}</span></h2>
+          <table class="lt" style="max-width:560px"><tr><th>시트</th><th>파일</th><th>새로 추가</th><th>이미 있음</th></tr>
+          <tr><td>개정 관리</td><td>${IMP.revs.length}건</td><td><b>${newR}건</b></td><td>${IMP.revs.length - newR}건</td></tr><tr><td>문서 현황</td><td>${IMP.docs.length}개</td><td><b>${newD}개</b></td><td>${IMP.docs.length - newD}개</td></tr><tr><td>배포 기록</td><td>${IMP.dists.length}건</td><td><b>${IMP.dists.length}건</b></td><td>-</td></tr></table>
+          <label class="chk"><input type="checkbox" id="impOv"> 이미 있는 문서의 개정번호·개정일자·비고도 파일 값으로 덮어쓰기</label>
+          <p class="hint">같은 개정 건(등록일·문서번호·조항·내용이 같은 줄)은 다시 가져와도 중복되지 않습니다. 법규대장 번호(연결)는 가져온 뒤 개정 관리에서 지정하세요.</p>
+          <div class="btns"><button class="sbtn pri" data-act="impGo">가져오기 실행</button><button class="sbtn" data-act="closeP">취소</button></div></div>`;
+      }else{
+        const heads = IMP.head, sel = k => `<select data-m="${k}"><option value="">(없음)</option>${heads.map((h, i) => `<option value="${i}"${IMP.map[k] === i ? " selected" : ""}>${esc(h || "열 " + (i + 1))}</option>`).join("")}</select>`;
+        const F = [["no", "번호"], ["name", "법령명"], ["kind", "구분"], ["enactDate", "제정일자"], ["enactNo", "제정 법규번호"], ["promDate", "개정 공포일"], ["amendNo", "개정 법규번호"], ["regDate", "등록일자"], ["revNo", "개정번호"], ["effDate", "개정 시행일"], ["summary", "주요 개정사항"], ["articles", "관련 조문"], ["note", "비고"]];
+        host.innerHTML = `<div class="card pn"><h2>P-06 법규등록 관리대장 가져오기 <span class="sm" style="font-weight:400">${esc(IMP.fileName)} · 시트 ${esc(IMP.sheet)} · ${IMP.rows.length}행</span></h2>
+          <p class="hint" style="margin-top:0">열 이름으로 자동 짝지었습니다. 틀린 곳만 바꿔 주세요.</p><div class="g2">${F.map(([k, lb]) => fld(k, lb, sel(k))).join("")}</div>
+          <div style="overflow-x:auto;margin-top:10px"><table class="lt"><tr>${F.map(f => `<th>${f[1]}</th>`).join("")}</tr>${IMP.rows.slice(0, 5).map(r => `<tr>${F.map(([k]) => `<td style="max-width:240px">${esc(IMP.map[k] >= 0 && IMP.map[k] != null ? (/Date$/.test(k) ? dd(xDate(r[IMP.map[k]])) : xStr(r[IMP.map[k]])) : "").slice(0, 80)}</td>`).join("")}</tr>`).join("")}</table></div>
+          <div class="btns"><button class="sbtn pri" data-act="impGo">${IMP.rows.length}건 가져오기</button><button class="sbtn" data-act="closeP">취소</button></div></div>`;
+      }
+      host.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+    function parseP06(wb, fileName, X){
+      let best = null;
+      wb.SheetNames.forEach(n => { const R = rowsOf(X, wb.Sheets[n]); for(let i = 0; i < Math.min(R.length, 20); i++){ const hs = R[i].map(h => xStr(h).replace(/\s/g, "")); const sc = hs.filter(h => /법령|법규|명칭|공포|시행|개정사항|개정내용|조문|번호|연번|^No$|분류|등록/i.test(h)).length; if(sc >= 4 && (!best || (best.n === n ? false : (sc > best.sc || (sc === best.sc && R.length > best.R.length))))) best = { n, R, i, sc }; } });
+      if(!best){ alert("법규 목록 표(번호·법령명·공포일·시행일 등의 제목 줄)를 찾지 못했습니다."); return; }
+      /* 제목 줄이 두 줄(예: '개정 현황' 아래 '일자(공포)'·'법규번호')이면 위 줄을 오른쪽으로 채워 합칩니다 */
+      const top = best.R[best.i].map(xStr), sub = (best.R[best.i + 1] || []).map(xStr), isSub = sub.some(h => /일\s*자|법규번호|개정번호/.test(h)) && !/^\d+$/.test(xStr((best.R[best.i + 1] || [])[0]));
+      let last = ""; const head = top.map((h, i) => { if(h) last = h; const t = h || (isSub ? last : ""); const u = isSub ? sub[i] : ""; return (t + " " + u).trim(); });
+      const g = re => { const i = head.findIndex(h => re.test(h.replace(/\s/g, ""))); return i < 0 ? null : i; };
+      const map = { no: g(/^(번호|연번|No)/i), name: g(/법령명|법규명|법규사항|법령|명칭|제목/), kind: g(/^구분|^분류|종류/), enactDate: g(/제정현황일자/), enactNo: g(/제정현황법규번호/), promDate: g(/개정현황일자|공포/), amendNo: g(/개정현황법규번호/), regDate: g(/등록일자/), revNo: g(/개정번호/), effDate: g(/개정일자\(시행\)|시행/), summary: g(/주요개정|개정사항|개정내용/), articles: g(/관련조문|조문|조항/), note: g(/비고/) };
+      IMP = { kind: "p06", fileName, sheet: best.n, head, map, rows: best.R.slice(best.i + (isSub ? 2 : 1)).filter(r => /\S/.test(xStr(r[map.name == null ? 1 : map.name])) && xStr(r[map.no == null ? 0 : map.no]) !== "") };
+      showImp();
+    }
+    async function runImport(){
+      if(!IMP) return;
+      const writes = [];
+      if(IMP.kind === "p10"){
+        const ov = $("impOv") && $("impOv").checked, exR = new Set(REVS.map(revKey)), exD = new Set(DOCS.map(d => d.no));
+        IMP.docs.forEach(d => { if(exD.has(d.no) && !ov) return; const ex = docBy(d.no); writes.push([db.collection("lw_docs").doc(ex ? ex.id : FL.key(d.no)), Object.assign({}, d, stamp(), { source: "엑셀 가져오기" })]); });
+        IMP.revs.forEach(r => { if(exR.has(revKey(r))) return; exR.add(revKey(r)); writes.push([db.collection("lw_revisions").doc("rv_" + hash(revKey(r))), Object.assign({}, r, { createdAt: FL.iso(), createdByName: ctx.name, source: "엑셀 가져오기" })]); });
+        IMP.dists.forEach(x => writes.push([db.collection("lw_dist").doc("ds_" + hash(`${x.date}|${x.docNo}|${x.to}|${x.rev}`)), Object.assign({}, x, { createdAt: FL.iso(), createdByName: ctx.name })]));
+      }else{
+        document.querySelectorAll(".pnh [data-m]").forEach(s => { IMP.map[s.dataset.m] = s.value === "" ? null : +s.value; });
+        if(IMP.map.name == null){ alert("'법령명' 열을 지정하세요."); return; }
+        const c = (r, k) => IMP.map[k] == null ? "" : r[IMP.map[k]];
+        let seq = Math.max(0, ...LAWS.map(l => parseFloat(l.no) || 0));
+        IMP.rows.forEach(r => { const name = xStr(c(r, "name")); if(!name) return; const no = xStr(c(r, "no")) || String(++seq); const ex = LAWS.find(l => String(l.no) === String(no) && l.name === name);
+          writes.push([db.collection("lw_laws").doc(ex ? ex.id : "l_" + hash(no + "|" + name)), Object.assign({ no, name, kind: xStr(c(r, "kind")), enactDate: xStr(c(r, "enactDate")), enactNo: xStr(c(r, "enactNo")), amendNo: xStr(c(r, "amendNo")), revNo: xStr(c(r, "revNo")), promDate: xDate(c(r, "promDate")), effDate: xDate(c(r, "effDate")), summary: xStr(c(r, "summary")), articles: xStr(c(r, "articles")), note: xStr(c(r, "note")), source: "엑셀 가져오기", regDate: xDate(c(r, "regDate")) || FL.today() }, ex ? {} : { affected: [] }, stamp())]); });
+      }
+      try{
+        FL.banner("저장하는 중입니다…");
+        for(let i = 0; i < writes.length; i += 400){ const b = db.batch(); writes.slice(i, i + 400).forEach(([ref, d]) => b.set(ref, d, { merge: true })); await b.commit(); }
+        FL.banner(""); const n = writes.length; IMP = null; closePanel(); alert(`${n}건을 저장했습니다.`);
+      }catch(e){ FL.banner(""); FL.onErr(e); alert("저장하지 못했습니다."); }
+    }
+
+    /* ============================ 화면·이벤트 ============================ */
+    function renderLists(){ renderRev(); renderLaw(); renderDoc(); renderDist(); }
+    document.addEventListener("click", async e => {
+      const b = e.target.closest("[data-act]"); if(!b || b.tagName === "SELECT") return; const a = b.dataset.act, id = b.dataset.id;
+      if(a === "closeP"){ IMP = null; closePanel(); }
+      else if(a === "rf"){ RF.st = b.dataset.v; renderRev(); }
+      else if(a === "rlate"){ RF.late = !RF.late; renderRev(); }
+      else if(a === "revNew") openRev();
+      else if(a === "revNewFor"){ FL.show("r"); openRev(null, { docNo: b.dataset.no }); }
+      else if(a === "revEdit") openRev(id);
+      else if(a === "revSave") saveRev();
+      else if(a === "revDel"){ const r = REVS.find(x => x.id === id); if(r && confirm(`${r.docNo} 개정 건을 삭제할까요?\n${String(r.summary).slice(0, 60)}`)) db.collection("lw_revisions").doc(id).delete().catch(FL.onErr); }
+      else if(a === "lawNew") openLaw();
+      else if(a === "lawEdit") openLaw(id);
+      else if(a === "lawSave") saveLaw();
+      else if(a === "lawReg") registerAffected(id);
+      else if(a === "docNew") openDoc();
+      else if(a === "docEdit") openDoc(id);
+      else if(a === "docSave") saveDoc();
+      else if(a === "docDel"){ const d = DOCS.find(x => x.id === id); if(d && confirm(`${d.no} ${d.name} 문서를 현황에서 삭제할까요?`)){ db.collection("lw_docs").doc(id).delete().then(closePanel).catch(FL.onErr); } }
+      else if(a === "docOpen"){ DOPEN = DOPEN === b.dataset.no ? "" : b.dataset.no; renderDoc(); }
+      else if(a === "distNew") openDist(BF.no);
+      else if(a === "distNewFor"){ FL.show("b"); openDist(b.dataset.no); }
+      else if(a === "distSave") saveDist();
+      else if(a === "distDel"){ if(confirm("이 배포 기록을 삭제할까요?")) db.collection("lw_dist").doc(id).delete().catch(FL.onErr); }
+      else if(a === "impP10") pickFile((wb, nm, X) => { const v = parseP10(wb, nm, X); if(!v.revs.length && !v.docs.length){ alert("'개정 관리'·'문서 현황' 시트에서 DRSC 문서번호가 있는 줄을 찾지 못했습니다."); return; } IMP = v; showImp(); });
+      else if(a === "impP06") pickFile((wb, nm, X) => parseP06(wb, nm, X));
+      else if(a === "impGo") runImport();
+    });
+    document.addEventListener("change", e => {
+      const t = e.target; if(!t.closest || !t.closest("#app")) return;
+      if(t.dataset.act === "rst"){
+        const r = REVS.find(x => x.id === t.dataset.id); if(!r) return;
+        if(t.value === "배포 완료"){ openRev(r.id); const s = panelHost("r").querySelector("[data-k=status]"); if(s) s.value = "배포 완료"; alert("'배포 완료'로 바꾸려면 개정번호·CSO 승인일·배포일을 입력하고 저장하세요."); renderRev(); return; }
+        db.collection("lw_revisions").doc(r.id).set(Object.assign({ status: t.value }, stamp()), { merge: true }).catch(FL.onErr); return; }
+      if(t.dataset.act === "dack"){ db.collection("lw_dist").doc(t.dataset.id).set({ ack: t.value }, { merge: true }).catch(FL.onErr); return; }
+      if(t.id === "rReason"){ RF.reason = t.value; renderRev(); }
+      else if(t.id === "lSt"){ LF.st = t.value; renderLaw(); }
+      else if(t.id === "bDoc"){ BF.no = t.value; renderDist(); }
+      else if(t.dataset.k === "lawNo" && EDIT && EDIT.tab === "r"){ const l = LAWS.find(x => String(x.no) === String(t.value)); const bs = document.querySelector(".pnh [data-k=basis]"), tg = document.querySelector(".pnh [data-k=target]"); if(l && bs && !bs.value) bs.value = l.name; if(l && tg && !tg.value) tg.value = D(l.effDate); }
+      else if(t.id === "dDoc"){ const d = docBy(t.value), r = document.querySelector(".pnh [data-k=rev]"); if(d && r && !r.value) r.value = d.rev; }
+    });
+    document.addEventListener("input", e => {
+      const t = e.target; if(t.id === "rQ"){ RF.q = t.value; const p = t.selectionStart; renderRev(); const n = $("rQ"); n.focus(); n.setSelectionRange(p, p); }
+      else if(t.id === "lQ"){ LF.q = t.value; const p = t.selectionStart; renderLaw(); const n = $("lQ"); n.focus(); n.setSelectionRange(p, p); }
+    });
+    renderLists();
+    if(!CAN) FL.banner("조회 전용 권한입니다.");
+  }
+});
+</script>
+</body>
+</html>
