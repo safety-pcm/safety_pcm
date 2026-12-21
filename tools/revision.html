@@ -26,8 +26,8 @@
    ========================================================================= */
 FL.start({
   key: "lw", title: "법규·문서 개정관리",
-  tabs: [["r", "개정 관리"], ["l", "법규대장"], ["d", "문서 현황"], ["b", "배포 기록"]],
-  hashMap: { rev: "r", law: "l", doc: "d", dist: "b" },
+  tabs: [["r", "개정 관리"], ["l", "법규대장"], ["d", "문서 현황"], ["b", "배포 기록"], ["c", "법령 확인"]],
+  hashMap: { rev: "r", law: "l", doc: "d", dist: "b", chk: "c" },
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc;
     document.head.insertAdjacentHTML("beforeend", "<style>main{max-width:1280px!important;margin-left:0!important}.lt{width:100%;border-collapse:collapse;font-size:12.5px}.lt th{background:var(--surface-2);border:1px solid var(--line);padding:6px 7px;white-space:nowrap;text-align:left;font-weight:700}.lt td{border:1px solid var(--line);padding:5px 7px;vertical-align:top}.lt tr.cl{cursor:pointer}.lt tr.cl:hover td{background:var(--surface-2)}.sm{font-size:12px;color:var(--ink-soft)}.chip{display:inline-block;margin:1px 3px 1px 0;padding:0 7px;border:1px solid var(--line);background:var(--surface-2);font-size:11.5px;white-space:nowrap}.cnt{display:inline-block;margin:0 8px 6px 0;padding:5px 11px;border:1px solid var(--line);background:var(--surface);font:600 12.5px var(--font);cursor:pointer}.cnt.on{border-color:var(--accent);background:var(--accent-soft)}.cnt b{font-size:14px}.g2{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}.g2 .w2{grid-column:span 2}.g2 .w3{grid-column:1/-1}.pn{border:2px solid var(--accent)}</style>");
@@ -411,8 +411,45 @@ FL.start({
     }
     const exportBar = (tab, grp) => `<button class="sbtn" data-act="xl" data-g="${grp}">엑셀 내보내기</button><button class="sbtn" data-act="pdf" data-t="${tab}">PDF 출력</button>`;
 
+    /* ============================ 법령 확인 (법제처 OPEN API 결과) ============================
+       GitHub Actions(.github/workflows/law-check.yml)가 매주 법제처에서 최신 공포·시행 정보를 읽어
+       data/law-latest.json 에 저장합니다. 여기서는 그 결과를 법규대장과 비교해 '아직 등록 안 된 개정'을 보여줍니다. */
+    let CHK = null, CHKERR = "";
+    const LAW_JSON = "https://raw.githubusercontent.com/safety-pcm/safety_pcm/main/data/law-latest.json";
+    async function loadChk(){
+      CHKERR = ""; CHK = null; renderChk();
+      try{ const r = await fetch(LAW_JSON + "?t=" + Date.now(), { cache: "no-store" }); if(!r.ok) throw new Error(r.status === 404 ? "아직 확인 결과 파일이 없습니다. GitHub '법령 개정 확인' 작업을 한 번 실행해야 합니다." : "HTTP " + r.status); CHK = await r.json(); }
+      catch(e){ CHKERR = e.message || String(e); }
+      renderChk();
+    }
+    const ymd8 = v => { v = String(v || ""); return v.length === 8 ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6)}` : ""; };
+    const chkState = it => { const same = LAWS.filter(l => l.name === it.name); const hit = same.find(l => D(l.promDate) === ymd8(it.promDate) || (l.amendNo && it.no && String(l.amendNo).replace(/\D/g, "").includes(String(it.no).replace(/\D/g, "")) && D(l.promDate) === ymd8(it.promDate))); const newest = same.map(l => D(l.promDate)).sort().pop() || ""; return hit ? "ok" : (newest && newest > ymd8(it.promDate) ? "older" : "new"); };
+    function renderChk(){
+      const host = $("v-c"); if(!host) return;
+      if(!CHK && !CHKERR){ host.innerHTML = `<div class="card"><h2>법령 확인</h2><div class="empty">불러오는 중…</div></div>`; return; }
+      if(CHKERR){ host.innerHTML = `<div class="card"><h2>법령 확인</h2><div class="empty">${esc(CHKERR)}</div><div class="btns"><button class="sbtn" data-act="chkReload">다시 불러오기</button></div></div>`; return; }
+      const rows = (CHK.items || []).slice().sort((a, b) => a.name.localeCompare(b.name, "ko") || (b.promDate > a.promDate ? 1 : -1)), st = rows.map(chkState), nNew = st.filter(x => x === "new").length;
+      host.innerHTML = `<div class="card"><h2>법령 개정 확인 <span class="sm" style="font-weight:400">법제처 국가법령정보 OPEN API · 마지막 확인 ${esc(String(CHK.checkedAt || "").replace("T", " ").slice(0, 16))} (UTC)</span></h2>
+        <p class="hint" style="margin-top:0">감시 대상 법령의 현행 공포 정보를 법규대장과 비교합니다. 법규대장에 없는 개정은 '신규 개정'으로 표시되며, [법규대장에 등록]을 누르면 번호를 붙여 등록하고 이전 개정에 연결된 영향 문서를 가져옵니다(공포·시행일은 법제처 값, 주요 개정사항은 개정문을 보고 직접 입력).</p>
+        <div class="filters"><b>신규 개정 ${nNew}건</b><span style="flex:1"></span><button class="sbtn" data-act="chkReload">다시 불러오기</button></div>
+        ${(CHK.errors || []).length ? `<p class="hint" style="color:var(--bad)">조회 오류: ${esc(CHK.errors.join(" / "))}</p>` : ""}
+        <div style="overflow-x:auto"><table class="lt"><tr><th>법령명</th><th>구분</th><th>제개정</th><th>공포일</th><th>공포번호</th><th>시행일</th><th>법규대장</th><th></th></tr>
+        ${rows.map((it, i) => `<tr><td><b>${esc(it.name)}</b></td><td>${esc(it.kind)}</td><td>${esc(it.type)}</td><td style="white-space:nowrap">${dd(ymd8(it.promDate))}</td><td>${esc(it.no)}</td><td style="white-space:nowrap">${dd(ymd8(it.effDate))}</td>
+          <td>${st[i] === "ok" ? tag("반영 완료") : st[i] === "new" ? `<span class="tag bad">신규 개정</span>` : `<span class="tag off">이전 버전</span>`}</td>
+          <td style="white-space:nowrap"><a href="${esc(it.link)}" target="_blank" rel="noopener">법제처 보기</a> ${CAN && st[i] === "new" ? `<button class="sbtn pri" data-act="chkReg" data-i="${CHK.items.indexOf(it)}">법규대장에 등록</button>` : ""}</td></tr>`).join("")}</table></div></div>`;
+    }
+    async function chkRegister(i){
+      const it = CHK.items[i]; if(!it) return;
+      const prev = LAWS.filter(l => l.name === it.name).sort((a, b) => D(b.promDate) > D(a.promDate) ? 1 : -1)[0];
+      const docs = prev ? lawDocs(prev) : [];
+      if(!confirm(`'${it.name}' ${dd(ymd8(it.promDate))} 공포(${it.type})를 법규대장에 등록합니다.\n영향 문서(이전 개정에서 가져옴): ${docs.length ? docs.join(", ") : "없음"}\n\n진행할까요?`)) return;
+      const no = String(Math.max(0, ...LAWS.map(l => parseFloat(l.no) || 0)) + 1), id = "l_api_" + hash(it.name + it.promDate);
+      try{ await db.collection("lw_laws").doc(id).set(Object.assign({ no, name: it.name, kind: it.kind, promDate: ymd8(it.promDate), effDate: ymd8(it.effDate), amendNo: `${it.kind} 제${it.no}호(${it.type})`, summary: `${it.type} (법제처 확인) — 주요 개정사항은 개정문을 확인해 입력하세요.`, articles: "", affected: docs, regDate: FL.today(), source: "법제처 API", note: "" }, stamp()), { merge: true });
+        FL.show("l"); setTimeout(() => openLaw(id), 400); }catch(e){ FL.onErr(e); alert("등록하지 못했습니다."); }
+    }
+
     /* ============================ 화면·이벤트 ============================ */
-    function renderLists(){ renderRev(); renderLaw(); renderDoc(); renderDist(); }
+    function renderLists(){ renderRev(); renderLaw(); renderDoc(); renderDist(); if(CHK) renderChk(); }
     document.addEventListener("click", async e => {
       const b = e.target.closest("[data-act]"); if(!b || b.tagName === "SELECT") return; const a = b.dataset.act, id = b.dataset.id;
       if(a === "closeP"){ IMP = null; closePanel(); }
@@ -437,6 +474,8 @@ FL.start({
       else if(a === "distSave") saveDist();
       else if(a === "distDel"){ if(confirm("이 배포 기록을 삭제할까요?")) db.collection("lw_dist").doc(id).delete().catch(FL.onErr); }
       else if(a === "autoLink") autoLink();
+      else if(a === "chkReload") loadChk();
+      else if(a === "chkReg") chkRegister(+b.dataset.i);
       else if(a === "xl") exportXlsx(b.dataset.g);
       else if(a === "pdf") printDoc(b.dataset.t);
       else if(a === "impP10") pickFile((wb, nm, X) => { const v = parseP10(wb, nm, X); if(!v.revs.length && !v.docs.length){ alert("'개정 관리'·'문서 현황' 시트에서 DRSC 문서번호가 있는 줄을 찾지 못했습니다."); return; } IMP = v; showImp(); });
@@ -460,7 +499,7 @@ FL.start({
       const t = e.target; if(t.id === "rQ"){ RF.q = t.value; const p = t.selectionStart; renderRev(); const n = $("rQ"); n.focus(); n.setSelectionRange(p, p); }
       else if(t.id === "lQ"){ LF.q = t.value; const p = t.selectionStart; renderLaw(); const n = $("lQ"); n.focus(); n.setSelectionRange(p, p); }
     });
-    renderLists();
+    renderLists(); loadChk();
     if(!CAN) FL.banner("조회 전용 권한입니다.");
   }
 });
