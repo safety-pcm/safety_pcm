@@ -104,7 +104,7 @@ html.lv-read .wr{display:none!important}
 
 /* 출력용(양식) 스타일 — 화면 미리보기·인쇄·새 창에서 같이 사용 */
 FL.DOC_CSS = `
-.fm{color:#000;background:#fff;font-family:'Noto Sans KR','Malgun Gothic',sans-serif;font-size:9.5pt;line-height:1.4}
+.fm{-webkit-print-color-adjust:exact;print-color-adjust:exact;color:#000;background:#fff;font-family:'Noto Sans KR','Malgun Gothic',sans-serif;font-size:9.5pt;line-height:1.4}
 .fm h1{font-size:19pt;font-weight:900;text-align:center;letter-spacing:5pt;margin:0 0 8pt}
 .fm .meta{display:flex;justify-content:space-between;align-items:flex-end;gap:10pt;margin-bottom:5pt;font-size:10pt}
 .fm table{width:100%;border-collapse:collapse;table-layout:fixed;margin-bottom:6pt}
@@ -120,12 +120,26 @@ FL.DOC_CSS = `
 `;
 let docLand = false, docHtml = "";
 FL.signBox = labels => { labels = labels || ["작성","검토","승인"]; return `<table class="sign"><tr><th class="v" rowspan="2">결<br>재</th>${labels.map(l => `<th>${esc(l)}</th>`).join("")}</tr><tr>${labels.map(() => "<td></td>").join("")}</tr></table>`; };
+/* ---- 출력용 현장명: 현장 기본정보의 '현장명(정식 명칭)'을 모든 출력물에 자동 반영 ---- */
+const FLBASE = (document.currentScript && document.currentScript.src || "").replace(/[^\/]*$/, "");
+FL.siteFull = {}; let cfgSites = {};
+const rebuildFull = () => { const m = {}; (FL.siteList || []).forEach(n => { const f = ((cfgSites || {})[FL.key(n)] || {}).fullName; if(f && f !== n) m[n] = f; }); FL.siteFull = m; };
+FL.siteTitle = n => FL.siteFull[n] || n;
+FL.subSite = html => {
+  const m = FL.siteFull, ks = Object.keys(m); if(!ks.length || !html) return html;
+  const loose = s => String(s).replace(/\s+/g, "").split("").map(c => c.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&")).join("[ \\u00a0]?");
+  const fulls = Array.from(new Set(Object.values(m)));
+  const pats = fulls.map(f => ({ re: loose(f), to: f })).concat(ks.map(k => ({ re: loose(k), to: m[k] }))).sort((a, b) => b.re.length - a.re.length);
+  const re = new RegExp(pats.map(p => "(" + p.re + ")").join("|"), "g");
+  return String(html).split(/(<[^>]*>)/).map((t, i) => i % 2 ? t : t.replace(re, (...a) => { const g = a.slice(1, 1 + pats.length), j = g.findIndex(x => x !== undefined); return j < 0 ? a[0] : pats[j].to; })).join("");
+};
 FL.showDoc = (html, land) => {
+  html = FL.subSite(html);
   docHtml = html; docLand = !!land;
   $("pmBody").innerHTML = html;
   $("pModal").classList.toggle("land", docLand); $("pModal").classList.add("show");
 };
-const pageRule = () => `@page{margin:12mm}${docLand ? "@page{size:A4 landscape;margin:10mm}" : ""}`;
+const pageRule = () => `@page{size:A4;margin:12mm}${docLand ? "@page{size:A4 landscape;margin:10mm}" : ""}`;
 
 /* ---------------- 화면 뼈대 ---------------- */
 function buildFrame(opts){
@@ -142,12 +156,16 @@ function buildFrame(opts){
     <div class="camact"><button class="shot" id="camShot" type="button">촬영</button><button id="camFlip" type="button">전·후면 전환</button><button id="camClose" type="button">완료</button></div>
     <div class="caminfo" id="camInfo"></div></div></div>
   <div class="modal" id="lightbox"><img alt=""></div>
-  <div class="pmodal" id="pModal"><div class="pmbar"><button class="p" id="pmPrint" type="button">인쇄</button><button id="pmWin" type="button">새 창에서 열기</button><button id="pmClose" type="button">닫기</button></div>
-    <div class="pmhint">아래가 인쇄될 문서입니다. [인쇄]가 반응하지 않으면 [새 창에서 열기]로 열어 인쇄하세요.</div><div class="paper fm" id="pmBody"></div></div>
+  <div class="pmodal" id="pModal"><div class="pmbar"><button class="p" id="pmPrint" type="button">인쇄</button><button id="pmXls" type="button">엑셀 저장</button><button id="pmPdf" type="button">PDF 저장</button><button id="pmWin" type="button">새 창에서 열기</button><button id="pmClose" type="button">닫기</button></div>
+    <div class="pmhint">아래가 인쇄될 문서입니다. 현장 비치용으로 [엑셀 저장]·[PDF 저장]으로 파일을 내려받을 수 있습니다. [인쇄]가 반응하지 않으면 [새 창에서 열기]로 열어 인쇄하세요.</div><div class="paper fm" id="pmBody"></div></div>
   <div id="printArea" class="fm"></div>`;
   if(window.self !== window.top){ const bk = document.querySelector(".bar .back"); if(bk) bk.style.display = "none"; }
 
   $("pmClose").onclick = () => $("pModal").classList.remove("show");
+  const loadDX = () => window.DocExport ? Promise.resolve() : new Promise((res, rej) => { const s = document.createElement("script"); s.src = FLBASE + "doc-export.js?t=" + Date.now(); s.onload = res; s.onerror = () => rej(new Error("내보내기 기능을 불러오지 못했습니다. 새로고침 후 다시 시도해 주세요.")); document.head.appendChild(s); });
+  const dxRun = (id, fn) => { const b = $(id); b.onclick = async () => { const t = b.textContent; b.disabled = true; b.textContent = "만드는 중…"; try{ await loadDX(); await fn(); }catch(e){ alert((e && e.message) || "저장하지 못했습니다."); } b.disabled = false; b.textContent = t; }; };
+  dxRun("pmXls", () => window.DocExport.xlsx(docHtml, docLand));
+  dxRun("pmPdf", () => window.DocExport.pdf($("pmBody"), docHtml, docLand));
   $("pmPrint").onclick = () => {
     const a = $("printArea"); a.innerHTML = docHtml;
     let ps = document.getElementById("pgStyle"); if(!ps){ ps = document.createElement("style"); ps.id = "pgStyle"; document.head.appendChild(ps); }
@@ -314,6 +332,8 @@ FL.bindSeg = (root, getState, onChange) => {
 
 /* ---------------- 시작 ---------------- */
 FL.siteList = [];
+/* 기본 현장 — 왼쪽 메뉴에서 고른 현장(주소의 site 값)이 목록에 있으면 그 현장, 없으면 목록의 첫 번째 */
+FL.defSite = () => { const p = new URLSearchParams(location.search).get("site") || ""; return FL.siteList.includes(p) ? p : (FL.siteList[0] || ""); };
 const siteCbs = [];
 FL.onSites = cb => { siteCbs.push(cb); cb(FL.siteList); };
 FL.fillSite = (sel, includeAll) => {
@@ -323,10 +343,22 @@ FL.fillSite = (sel, includeAll) => {
   if(names.includes(prev)) sel.value = prev; else if(pref && names.includes(pref) && !sel.dataset.pref){ sel.value = pref; sel.dataset.pref = "1"; }
   /* 툴박스 안(iframe)에서 열렸고 왼쪽 '현장 선택'이 넘겨준 현장이 있으면 화면 안의 현장 선택칸은 숨긴다(중복 방지) */
   if(!includeAll && pref && window.top !== window && names.includes(pref)){ const w = sel.parentElement; if(w && w.children.length === 1) w.style.display = "none"; }
+  else if(includeAll && pref && window.top !== window && names.includes(pref) && sel.value === pref) sel.style.display = "none"; /* '전체 현장' 선택칸이 있는 화면도, 왼쪽에서 현장을 고른 상태면 숨김 */
 };
 FL.start = async opts => {
   const go = async () => {
     buildFrame(opts);
+    /* 왼쪽 메뉴의 '현장 선택'이 있으므로, 화면 안에 또 나오는 '현장' 선택칸은 숨김 (값은 그대로 유지) */
+    const siteOnly = n => { const op = [...n.options].map(o => o.value || o.text); return op.length && FL.siteList.length && !op.some(v => !FL.siteList.includes(v)); };
+    const hideDupSite = () => {
+      document.querySelectorAll("label.first").forEach(l => {
+        const n = l.nextElementSibling;
+        if(l.textContent.trim() !== "현장" || !n || n.tagName !== "SELECT" || n.dataset.dup || !siteOnly(n)) return;
+        n.dataset.dup = "1"; l.style.display = "none"; n.style.display = "none";
+      });
+      document.querySelectorAll(".filters > select").forEach(n => { if(!n.dataset.dup && siteOnly(n)){ n.dataset.dup = "1"; n.style.display = "none"; } });
+    };
+    new MutationObserver(hideDupSite).observe(document.body, { childList: true, subtree: true }); hideDupSite();
     if(!SA || !SA.configured() || !SA.boot()){ FL.banner("Firebase 설정이 없어 이 도구를 사용할 수 없습니다. (firebase-config.js 확인)"); return; }
     const user = await new Promise(res => { const off = SA.auth.onAuthStateChanged(u => { off(); res(u); }); });
     if(!user) return;
@@ -344,9 +376,10 @@ FL.start = async opts => {
     };
     $("roleBadge").textContent = (SA.ROLE_LABELS[role] || "") + (lv === "read" ? " · 조회 전용" : "");
     db.collection("siteRegistry").orderBy("order").onSnapshot(s => {
-      FL.siteList = s.docs.map(d => d.data().name).filter(Boolean);
+      FL.siteList = s.docs.map(d => d.data().name).filter(Boolean); rebuildFull();
       siteCbs.forEach(cb => cb(FL.siteList));
     }, FL.onErr);
+    db.collection("ap_records").doc("_config").onSnapshot(d => { cfgSites = (d.exists && d.data().sites) || {}; rebuildFull(); }, () => {});
     opts.onReady(ctx);
   };
   if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", go); else go();
