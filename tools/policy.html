@@ -37,7 +37,7 @@ FL.start({
       .chip.ok{background:#e6f4ea;color:#17692f}.chip.re{background:#fff3d6;color:#8a5a00}.chip.no{background:#fde8e8;color:#a32020}
       .pol{border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0;cursor:pointer}.pol.on{border-color:var(--ink);background:var(--hazard-soft)}
       .pc{white-space:pre-wrap;background:#fafafa;border:1px solid var(--line);border-radius:6px;padding:8px;font-size:13px;line-height:1.55;max-height:220px;overflow:auto}
-      .g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.g2>*{min-width:0}input,textarea,select{max-width:100%}@media(max-width:640px){.g2{grid-template-columns:1fr}}`;
+      .g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.g2>*{min-width:0}#tForm .fm+.fm{margin-top:26px;padding-top:14px;border-top:2px dashed #b9c0c7}input,textarea,select{max-width:100%}@media(max-width:640px){.g2{grid-template-columns:1fr}}`;
     document.head.appendChild(st);
 
     let POLS = [], SD = {}, SEL = "", SELUSER = false, EDIT = null, SITE = "", PK = null;
@@ -74,8 +74,10 @@ FL.start({
         <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:620px"><tr><th style="border:1px solid var(--line);padding:5px;width:110px">현장</th><th style="border:1px solid var(--line);padding:5px;width:86px">상태</th><th style="border:1px solid var(--line);padding:5px">게시 장소 · 촬영일</th><th style="border:1px solid var(--line);padding:5px;width:150px">사진</th></tr>
         ${sites.map((s, i) => { const d = SD[sid(p.id, s)]; const ps = d ? (d.posts || []).filter(x => x && (x.place || x.date)) : [];
           return `<tr><td style="border:1px solid var(--line);padding:5px"><b>${esc(s)}</b>${ctx.canWrite() ? `<br><button type="button" class="sbtn" style="margin-top:4px;padding:3px 7px;font-size:11.5px" data-up="${esc(s)}">사진 올리기</button>` : ""}</td><td style="border:1px solid var(--line);padding:5px;text-align:center">${tag(stt[i])}</td><td style="border:1px solid var(--line);padding:5px;font-size:13px">${ps.length ? ps.map(x => `${esc(x.place || "")} · ${esc(fm(x.date))}`).join("<br>") : `<span style="color:var(--ink-soft)">—</span>`}</td><td style="border:1px solid var(--line);padding:3px"><div class="ph" data-ph="pl_site/${esc(sid(p.id, s))}/photos">${d && d.photoCount ? "…" : ""}</div></td></tr>`; }).join("")}</table></div>
-        <div class="btns"><button class="primary" type="button" data-act="xlsx">엑셀 내보내기 (5-1-2 양식)</button><button class="sbtn" type="button" data-act="pdf">PDF 출력 (증빙철 전체)</button><button class="sbtn" type="button" data-act="sum">총괄표만 인쇄</button></div>
-        <div class="hint">엑셀·PDF에는 방침 서명본, 그룹웨어 공지, 본사 게시 사진, 교육·회의 전파, 현장 게시 사진이 원본 양식대로 들어갑니다.</div></div>`;
+        <div class="btns"><button class="primary" type="button" data-act="xlsx">엑셀 내보내기 (5-1-2 양식)</button><button class="sbtn" type="button" data-act="pdf">PDF 출력 · 인쇄 (원본 양식)</button></div>
+        <div class="hint">엑셀·PDF에는 방침 서명본, 그룹웨어 공지, 본사 게시 사진, 교육·회의 전파, 현장 게시 사진이 원본 양식대로 들어갑니다.</div></div>
+        <div class="card"><h2>5-1-2 양식 미리보기 (총괄표)</h2><div class="hint" style="margin-top:0">제공해 주신 엑셀 양식과 같은 구성입니다. 현장이 사진을 올리면 아래 현장 게시 칸이 자동으로 채워집니다.</div><div class="paper fm" id="tForm" style="padding:14px 12px;border:1px solid var(--line);overflow-x:auto">불러오는 중…</div></div>`;
+      const fe = $("tForm"), pp = p; evidenceHtml(pp).then(h => { if(fe && fe.isConnected && polSel() === pp) fe.innerHTML = h; }).catch(err => { console.warn(err); if(fe) fe.textContent = "양식 미리보기를 불러오지 못했습니다."; });
       el.querySelectorAll("[data-ph]").forEach(async b => { if(b.textContent !== "…") return; try{ const arr = await FL.loadPhotos(db, b.dataset.ph); b.innerHTML = FL.imgs(arr.slice().sort((a, c) => (a.slot || 0) - (c.slot || 0))); }catch(e){ b.textContent = ""; } });
     }
     $("tBody").addEventListener("change", e => { if(e.target.id === "tPol"){ SEL = e.target.value; SELUSER = SEL !== (POLS[0] || {}).id; renderTot(); } });
@@ -86,14 +88,14 @@ FL.start({
       b.disabled = true;
       try{
         if(b.dataset.act === "xlsx") await exportXlsx(p);
-        else if(b.dataset.act === "pdf") FL.showDoc(await evidenceHtml(p), false);
-        else if(b.dataset.act === "sum") FL.showDoc(summaryHtml(p), false);
+        else if(b.dataset.act === "pdf"){ FL.showDoc(await evidenceHtml(p), false); const x = document.getElementById("pmXls"); if(x){ x.style.display = "none"; document.getElementById("pmClose").addEventListener("click", () => { x.style.display = ""; }, { once: true }); } }
       }catch(err){ console.warn(err); alert("출력 중 오류가 발생했습니다: " + (err.message || err)); }
       b.disabled = false;
     });
 
     /* ================= 현장 게시 ================= */
     $("v-s").innerHTML = `<div class="card"><h2>현장 게시 사진 (5-2-1)</h2>${location.hash.slice(1) === "site" ? "" : `<button type="button" class="sbtn" id="sBack" style="margin-bottom:6px" onclick="FL.show('t')">← 총괄로 돌아가기</button>`}<div id="sSiteW"><label class="first">현장</label><select id="sSite"></select></div><div id="sBody"></div></div>`;
+    if(location.hash.slice(1) !== "site") $("sSite").dataset.dup = "1"; /* 본사 화면에는 왼쪽 '현장 선택'이 없으므로 현장 선택칸을 숨기지 않음 */
     $("sSite").onchange = () => { SITE = $("sSite").value; renderSite(); };
     async function renderSite(soft){
       const el = $("sBody"); if(!el) return;
