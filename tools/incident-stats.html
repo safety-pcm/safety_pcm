@@ -58,11 +58,11 @@ FL.start({
 
     /* ---- 필터 ---- */
     const years = () => { const ys = CASES.map(yr).filter(Boolean); if(!ys.length) return []; const a = Math.min(...ys), b = Math.max(...ys), o = []; for(let y = a; y <= b; y++) o.push(y); return o; };
-    const inScope = c => {
+    const inScope = (c, noScope) => {
       const y = yr(c); if(F.from && y < +F.from) return false; if(F.to && y > +F.to) return false;
       if(F.site && csite(c) !== F.site) return false;
       if(F.sep === "제외" && c.sep) return false; if(F.sep === "분리발주만" && !c.sep) return false;
-      if(F.scope === "사고") return isAcc(c);
+      if(F.scope === "사고" && !noScope) return isAcc(c);
       return true;
     };
     const rows = () => CASES.filter(inScope);
@@ -86,29 +86,48 @@ FL.start({
     }
     const tally = (list, fn) => { const m = new Map(); list.forEach(c => { const k = fn(c); m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]), "ko")); };
     const pct = (n, t) => t ? Math.round(n / t * 100) + "%" : "-";
-    function bars(arr, total, color){
+    /* 숫자 클릭 → 건별 목록 */
+    let DET = [];
+    const lk = (n, title, list) => n ? `<a href="#" class="dl" data-det="${DET.push({ title, list }) - 1}">${n}</a>` : String(n);
+    function bars(arr, total, color, pick){
       if(!arr.length) return `<div class="hint">자료가 없습니다.</div>`;
       const mx = Math.max(...arr.map(a => a[1]));
-      return arr.map(([k, n]) => `<div style="display:grid;grid-template-columns:130px 1fr 78px;gap:8px;align-items:center;margin:4px 0;font-size:13px"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(k)}">${esc(k)}</div><div style="background:var(--surface-2);height:16px"><div style="height:16px;width:${Math.max(2, n / mx * 100)}%;background:${color || "var(--accent)"}"></div></div><div style="text-align:right;color:var(--ink-soft)">${n}건 · ${pct(n, total)}</div></div>`).join("");
+      return arr.map(([k, n]) => `<div style="display:grid;grid-template-columns:130px 1fr 78px;gap:8px;align-items:center;margin:4px 0;font-size:13px"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(k)}">${esc(k)}</div><div style="background:var(--surface-2);height:16px"><div style="height:16px;width:${Math.max(2, n / mx * 100)}%;background:${color || "var(--accent)"}"></div></div><div style="text-align:right;color:var(--ink-soft)">${pick ? lk(n, ...pick(k)) : n}건 · ${pct(n, total)}</div></div>`).join("");
+    }
+    function openDet(i){
+      const d = DET[i]; if(!d) return; const w = ctx.canWrite(), L = d.list.slice().sort((x, y) => String(y.date).localeCompare(String(x.date)));
+      const th = ["발생일", "현장", "업체", ...(w ? ["재해자(화면 전용)"] : []), "구분", "유형", "경중", "휴업일", "개요"].map(x => `<th>${x}</th>`).join("");
+      const tr = L.map(c => `<tr>${[c.date || "", csite(c), nco(c), ...(w ? [(c.victim || "") + (c.victimOrig ? " (" + c.victimOrig + ")" : "")] : []), c.cat || "", typeOf(c), sevOf(c), c.lost == null || c.lost === "" ? "" : c.lost, String(c.summary || c.type || "").slice(0, 80)].map(x => `<td>${esc(x)}</td>`).join("")}</tr>`).join("");
+      let m = $("dm"); if(!m){ m = document.createElement("div"); m.id = "dm"; m.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px"; document.body.appendChild(m); }
+      m.innerHTML = `<div style="background:var(--surface,#fff);max-width:1100px;width:100%;max-height:86vh;overflow:auto;padding:16px 18px;border:1px solid var(--line)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><b style="font-size:15px">${esc(d.title)} — ${L.length}건</b><button class="sbtn" type="button" data-a="dmx">닫기</button></div><table class="tb"><tr>${th}</tr>${tr}</table>${w ? `<div class="hint" style="margin-top:8px">재해자 이름은 화면에만 보이며 출력·CSV에는 들어가지 않습니다.</div>` : ""}</div>`;
+      m.style.display = "flex";
     }
     const kpi = (t, v, s) => `<div style="border:1px solid var(--line);padding:10px 12px;background:var(--surface)"><div style="font-size:12px;color:var(--ink-soft)">${t}</div><div style="font-size:22px;font-weight:800">${v}</div>${s ? `<div style="font-size:11.5px;color:var(--ink-faint)">${s}</div>` : ""}</div>`;
     const grid = (n, html) => `<div style="display:grid;grid-template-columns:repeat(${n},1fr);gap:10px;margin-bottom:16px">${html}</div>`;
 
     /* ---- 통계 요약 ---- */
     function renderS(){
-      const R = rows(), n = R.length, g = k => R.filter(c => sevGroup(c) === k).length;
+      DET = [];
+      const R = rows(), n = R.length, gl = k => R.filter(c => sevGroup(c) === k), g = k => gl(k).length;
+      const dis = CASES.filter(c => inScope(c, true) && isDis(c));
       const foreign = R.filter(c => c.nation && c.nation !== "내국인").length, natKnown = R.filter(c => c.nation).length;
       const bySite = tally(R, csite), byMonth = tally(R.filter(c => c.date), c => +String(c.date).slice(5, 7)).sort((a, b) => a[0] - b[0]);
       const monthArr = Array.from({ length: 12 }, (_, i) => [(i + 1) + "월", (byMonth.find(m => m[0] === i + 1) || [0, 0])[1]]);
       const byYear = tally(R, c => yr(c) + "년").sort((a, b) => a[0].localeCompare(b[0]));
-      $("v-s").innerHTML = fbar() + `<div class="btns" style="margin:-6px 0 12px"><button class="sbtn" type="button" data-a="csv">현재 조건의 자료 내려받기 (CSV · 재해자 이름 제외)</button></div>` + grid(5, kpi("대상 건수", n + "건") + kpi("중대재해", g("중대") + "건") + kpi("휴업 3일 이상", g("중등") + "건") + kpi("경미(3일 미만·물적)", g("경미") + "건") + kpi("경중 미분류", g("미분류") + "건", (g("미분류") ? "분류 확인·보정 탭에서 입력" : "") + (g("확인불가") ? " · 확인불가 " + g("확인불가") + "건 별도" : ""))) +
-        `<div class="card"><h2>연도별</h2>${bars(byYear, n)}</div>
-         <div class="card"><h2>재해 유형별</h2>${bars(tally(R, typeOf), n)}<div class="hint">유형은 기존 「유형」 글자에서 자동 분류한 값입니다. 틀린 건은 분류 확인·보정 탭에서 고치세요.</div></div>
-         <div class="card"><h2>경중별</h2>${bars(tally(R, sevOf), n, "#c97f16")}</div>
-         <div class="card"><h2>현장별</h2>${bars(bySite, n)}</div>
-         <div class="card"><h2>월별 발생 (전체 연도 합산)</h2>${bars(monthArr, n)}</div>
-         <div class="card"><h2>협력업체별 (상위 10)</h2>${bars(tally(R, nco).slice(0, 10), n)}</div>
-         <div class="card"><h2>재해자 국적</h2>${natKnown ? bars(tally(R.filter(c => c.nation), c => c.nation), natKnown) + `<div class="hint">국적 입력 ${natKnown}건 중 외국인 ${foreign}건(${pct(foreign, natKnown)}). 미입력 ${n - natKnown}건은 제외했습니다.</div>` : `<div class="hint">국적을 입력한 건이 아직 없습니다.</div>`}</div>`;
+      const SEVN = { "중대": "중대재해", "중등": "휴업 3일 이상", "경미": "경미(3일 미만·물적)", "확인불가": "확인불가", "미분류": "경중 미분류" };
+      const siteNames = [...new Set([...R.map(csite), ...dis.map(csite)])].sort((a, b) => a.localeCompare(b, "ko"));
+      const cols = ["중대", "중등", "경미", "확인불가", "미분류"], tdc = (l, t) => `<td style="text-align:center">${l.length ? lk(l.length, t, l) : '<span style="color:var(--ink-faint)">-</span>'}</td>`;
+      const siteRow = (nm, rl, dl) => `<tr><td>${esc(nm)}</td>${tdc(rl, nm + " 전체")}${cols.map(k => tdc(rl.filter(c => sevGroup(c) === k), nm + " · " + SEVN[k])).join("")}${tdc(dl, nm + " · 질병성")}</tr>`;
+      const siteTb = `<table class="tb"><tr><th>현장</th><th>${F.scope === "사고" ? "사고 합계" : "합계"}</th><th>중대재해</th><th>휴업 3일↑</th><th>경미</th><th>확인불가</th><th>미분류</th><th>질병성${F.scope === "사고" ? "(별도)" : ""}</th></tr>${siteNames.map(nm => siteRow(nm, R.filter(c => csite(c) === nm), dis.filter(c => csite(c) === nm))).join("")}<tr style="font-weight:700;background:var(--surface-2)"><td>합계</td>${tdc(R, "전체")}${cols.map(k => tdc(gl(k), SEVN[k])).join("")}${tdc(dis, "질병성")}</tr></table><div class="hint">${F.scope === "사고" ? "질병성은 사고 합계에 포함하지 않고 오른쪽에 별도로 표시합니다." : "질병성도 합계에 포함되어 있습니다."} 숫자를 누르면 건별 내용이 열립니다.</div>`;
+      const byList = fn => k => [k, R.filter(c => fn(c) === k)];
+      $("v-s").innerHTML = fbar() + `<div class="btns" style="margin:-6px 0 12px"><button class="sbtn" type="button" data-a="csv">현재 조건의 자료 내려받기 (CSV · 재해자 이름 제외)</button></div>` + grid(6, kpi("대상 건수", lk(n, "대상 전체", R) + "건") + kpi("중대재해", lk(g("중대"), "중대재해", gl("중대")) + "건") + kpi("휴업 3일 이상", lk(g("중등"), "휴업 3일 이상", gl("중등")) + "건") + kpi("경미(3일 미만·물적)", lk(g("경미"), "경미", gl("경미")) + "건") + kpi("경중 미분류", lk(g("미분류"), "경중 미분류", gl("미분류")) + "건", (g("미분류") ? "분류 확인·보정 탭에서 입력" : "") + (g("확인불가") ? " · 확인불가 " + g("확인불가") + "건 별도" : "")) + kpi("질병성", lk(dis.length, "질병성", dis) + "건", F.scope === "사고" ? "대상 건수에 포함 안 됨(별도)" : "대상 건수에 포함됨")) +
+        `<div class="card"><h2>현장별 현황</h2>${siteTb}</div>
+         <div class="card"><h2>연도별</h2>${bars(byYear, n, null, byList(c => yr(c) + "년"))}</div>
+         <div class="card"><h2>재해 유형별</h2>${bars(tally(R, typeOf), n, null, byList(typeOf))}<div class="hint">유형은 기존 「유형」 글자에서 자동 분류한 값입니다. 틀린 건은 분류 확인·보정 탭에서 고치세요.</div></div>
+         <div class="card"><h2>경중별</h2>${bars(tally(R, sevOf), n, "#c97f16", byList(sevOf))}</div>
+         <div class="card"><h2>월별 발생 (전체 연도 합산)</h2>${bars(monthArr, n, null, byList(c => c.date ? (+String(c.date).slice(5, 7)) + "월" : ""))}</div>
+         <div class="card"><h2>협력업체별 (상위 10)</h2>${bars(tally(R, nco).slice(0, 10), n, null, byList(nco))}</div>
+         <div class="card"><h2>재해자 국적</h2>${natKnown ? bars(tally(R.filter(c => c.nation), c => c.nation), natKnown, null, k => [k, R.filter(c => c.nation === k)]) + `<div class="hint">국적 입력 ${natKnown}건 중 외국인 ${foreign}건(${pct(foreign, natKnown)}). 미입력 ${n - natKnown}건은 제외했습니다.</div>` : `<div class="hint">국적을 입력한 건이 아직 없습니다.</div>`}</div>`;
     }
 
     /* ---- 협력업체 이력 ---- */
@@ -227,7 +246,10 @@ FL.start({
     document.addEventListener("input", e => { if(e.target.id === "cQ"){ CQ = e.target.value; const pos = e.target.selectionStart; renderC(); const i = $("cQ"); i.focus(); i.setSelectionRange(pos, pos); } });
     document.addEventListener("click", async e => {
       const tr = e.target.closest("tr[data-co]"); if(tr){ CSEL = CSEL === tr.dataset.co ? "" : tr.dataset.co; renderC(); return; }
+      const dl = e.target.closest("[data-det]"); if(dl){ e.preventDefault(); openDet(+dl.dataset.det); return; }
+      if(e.target.id === "dm"){ e.target.style.display = "none"; return; }
       const b = e.target.closest("[data-a]"); if(!b) return; const a = b.dataset.a;
+      if(a === "dmx"){ $("dm").style.display = "none"; return; }
       if(a === "csv"){ const R = rows(), q = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"', hd = ["발생일", "연도", "현장", "업체", "분리발주", "구분", "재해유형", "경중", "휴업일수", "국적", "인지경로"];
         const csv = "\uFEFF" + [hd, ...R.map(c => [c.date, yr(c), csite(c), nco(c), c.sep ? "Y" : "", c.cat, typeOf(c), sevOf(c), c.lost == null ? "" : c.lost, c.nation || "", c.route || ""])].map(r => r.map(q).join(",")).join("\r\n");
         const a2 = document.createElement("a"); a2.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a2.download = "산업재해_통계자료_" + FL.today() + ".csv"; document.body.appendChild(a2); a2.click(); a2.remove(); }
@@ -241,7 +263,7 @@ FL.start({
       else if(a === "printAll"){ const C = cohort(); FL.showDoc(printHtml("협력업체별 산업재해 이력", `<table class="tb"><tr><th>업체</th><th>총 건수</th><th>중대</th><th>휴업 3일↑</th><th>경미</th><th>미분류</th><th>최근 발생일</th></tr>${C.map(x => `<tr><td>${esc(x.k)}</td><td>${x.l.length}</td><td>${cnt(x.l, "중대") || "-"}</td><td>${cnt(x.l, "중등") || "-"}</td><td>${cnt(x.l, "경미") || "-"}</td><td>${cnt(x.l, "미분류") || "-"}</td><td>${esc(x.l[0].date || "")}</td></tr>`).join("")}</table>`)); }
     });
 
-    const st = document.createElement("style"); st.textContent = ".tb{border-collapse:collapse;width:100%;font-size:12.5px}.tb th,.tb td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}.tb th{background:var(--surface-2);white-space:nowrap}.btns{margin-top:12px}select[data-f2]{min-width:150px}select[data-f2=typeStd]{min-width:130px}"; document.head.appendChild(st);
+    const st = document.createElement("style"); st.textContent = ".tb{border-collapse:collapse;width:100%;font-size:12.5px}.tb th,.tb td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}.tb th{background:var(--surface-2);white-space:nowrap}.btns{margin-top:12px}.dl{color:var(--accent);text-decoration:underline;cursor:pointer;font-weight:inherit}select[data-f2]{min-width:150px}select[data-f2=typeStd]{min-width:130px}"; document.head.appendChild(st);
     db.collection("ir_cases").orderBy("date", "desc").limit(1000).onSnapshot(s => { CASES = s.docs.map(d => ({ ...d.data(), id: d.id })); FL.banner(""); renderAll(); }, FL.onErr);
   }
 });
