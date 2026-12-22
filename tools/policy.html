@@ -81,7 +81,7 @@ FL.start({
     $("tBody").addEventListener("change", e => { if(e.target.id === "tPol"){ SEL = e.target.value; SELUSER = SEL !== (POLS[0] || {}).id; renderTot(); } });
     $("tBody").addEventListener("click", async e => {
       const u = e.target.closest("[data-up]");
-      if(u){ SITE = u.dataset.up; const sel = $("sSite"); FL.fillSite(sel); sel.value = SITE; FL.show("s"); renderSite(); return; }
+      if(u){ SITE = u.dataset.up; const sel = $("sSite"); FL.fillSite(sel); sel.value = SITE; FL.show("s"); renderSite(); const bk = $("sBack"); if(bk) bk.style.display = ""; return; }
       const b = e.target.closest("[data-act]"); if(!b) return; const p = polSel(); if(!p) return;
       b.disabled = true;
       try{
@@ -93,7 +93,7 @@ FL.start({
     });
 
     /* ================= 현장 게시 ================= */
-    $("v-s").innerHTML = `<div class="card"><h2>현장 게시 사진 (5-2-1)</h2><div id="sSiteW"><label class="first">현장</label><select id="sSite"></select></div><div id="sBody"></div></div>`;
+    $("v-s").innerHTML = `<div class="card"><h2>현장 게시 사진 (5-2-1)</h2>${location.hash.slice(1) === "site" ? "" : `<button type="button" class="sbtn" id="sBack" style="margin-bottom:6px" onclick="FL.show('t')">← 총괄로 돌아가기</button>`}<div id="sSiteW"><label class="first">현장</label><select id="sSite"></select></div><div id="sBody"></div></div>`;
     $("sSite").onchange = () => { SITE = $("sSite").value; renderSite(); };
     async function renderSite(soft){
       const el = $("sBody"); if(!el) return;
@@ -284,6 +284,9 @@ FL.start({
       const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
       a.download = `5-1-2_안전보건경영방침_공표_증빙_${FL.today()}.xlsx`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
     }
+    /* 현장 메뉴(#site)로 들어오면 사진 올리기 화면만 보이고, 본사 메뉴는 총괄·방침 공표를 보여줍니다 */
+    if(location.hash.slice(1) === "site"){ const tb = $("tabs"); if(tb) tb.style.display = "none"; FL.show("s"); }
+    else { document.querySelectorAll("#tabs button").forEach(b => { if(b.dataset.v === "s") b.style.display = "none"; }); }
     window.__PL = { exportXlsx, evidenceHtml, status, siteCells, polSel };
     renderAll();
   }
