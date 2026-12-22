@@ -34,6 +34,7 @@ const GRP = [["① 발생·보고", [1, 7]], ["② 조사표", [0, 11]], ["③ �
 const NATS = ["내국인", "중국", "중국(한국계)", "베트남", "태국", "캄보디아", "우즈베키스탄", "네팔", "필리핀", "몽골", "인도네시아", "미얀마", "카자흐스탄", "러시아", "스리랑카", "방글라데시", "기타 외국인"], ROUTES = ["현장 사고 보고", "병원 직접 요양 → 공단 통지로 인지"];
 const KINDS = ["사망·중대재해", "휴업 3일 이상 재해", "휴업 3일 미만 재해", "물적 피해·기타", "확인불가"], STAT = ["조사중", "대책 이행중", "종결"];
 const PRE = [5, 6, 8, 9];
+const MAIN = [0, 1, 2, 12, 3, 4];  /* 스캔 분류는 이 서류만. 나머지(근로계약·노무비·사진 등)는 같이 붙은 첨부로 봅니다 */
 /* 서류 순서(재해 발생 직후): 재해발생보고서 → 산업재해조사표(필수) → 재발방지 대책 보고서. 조사표 외에는 선택이며, 작성하지 않았으면 사유를 적습니다. 공단 접수 후에는 공단 요청서류. */
 const FLOW = [1, 0, 2], FLOWOPT = [1, 2], GOV = [11, 3, 4, 12, 5, 6], EVID = [7, 8, 9, 10];   /* 의견서 대비 사전 확보 서류 */
 const GDIR_ORIG = "원본";
@@ -272,6 +273,17 @@ FL.start({
     const b64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = () => rej(new Error("파일을 읽지 못했습니다.")); r.readAsDataURL(f); });
     const loadPdfLib = () => window.PDFLib ? Promise.resolve(window.PDFLib) : new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"; sc.onload = () => res(window.PDFLib); sc.onerror = () => rej(new Error("PDF 분리 도구를 불러오지 못했습니다.")); document.head.appendChild(sc); });
     const pageCount = async f => { try{ const L = await loadPdfLib(); return (await L.PDFDocument.load(await f.arrayBuffer(), { ignoreEncryption: true })).getPageCount(); }catch(_){ return 0; } };
+    /* 주요 서류(MAIN)가 아닌 구간(근로계약·노무비·사진·기타)은 바로 앞 주요 서류의 첨부로 붙이고, 맨 앞이면 뒤 서류에 붙입니다 */
+    function mergeAtt(secs){
+      const isMain = z => z.kinds.length && MAIN.includes(z.kinds[0]), out = [];
+      for(const z of secs){
+        if(isMain(z)){ const l = out[out.length - 1]; if(l && l.kinds[0] === z.kinds[0] && z.from <= l.to + 1) l.to = Math.max(l.to, z.to); else out.push({ ...z, kinds: [z.kinds[0]] }); }
+        else if(out.length) out[out.length - 1].to = Math.max(out[out.length - 1].to, z.to);
+        else out.push({ kinds: [], from: z.from, to: z.to });
+      }
+      if(out.length > 1 && !out[0].kinds.length){ out[1].from = out[0].from; out.shift(); }
+      return out;
+    }
     async function readDoc(file, c, pages){
       const cfg = await lgCfg(), key = cfg.geminiKey || lsKey(); if(!key) throw new Error("Gemini 키를 찾지 못했습니다. 설정 탭에서 키를 입력해 주세요.");
       const mime = file.type || (/\.pdf$/i.test(file.name) ? "application/pdf" : "image/jpeg");
@@ -294,7 +306,8 @@ FL.start({
       const j = await r.json(), txt = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(x => x.text || "").join(""), m = /\{[\s\S]*\}/.exec(txt);
       if(!m) throw new Error("읽은 결과를 해석하지 못했습니다."); const o = JSON.parse(m[0]);
       const map = { "조사표": 0, "재해보고서": 1, "동종대책": 2, "공단통지": 3, "의견서": 4, "근로계약서": 5, "노무비": 6, "사진확인서": 7, "교육TBM": 8, "작업계획평가": 9, "이행확인": 10, "접수증": 11, "결정통지": 12 };
-      return { kinds: [...new Set((o.docs || []).map(x => map[x]).filter(x => x != null))].sort(), person: o.person || "", nation: o.nation || "", date: o.date || "", note: o.note || "", sections: pages > 1 ? (o.sections || []).map(z => ({ kinds: map[z.kind] != null ? [map[z.kind]] : [], from: Math.max(1, Math.round(+z.from) || 1), to: Math.min(pages, Math.round(+z.to) || pages) })).filter(z => z.from <= z.to) : [] };
+      const secs = pages > 1 ? mergeAtt((o.sections || []).map(z => ({ kinds: map[z.kind] != null ? [map[z.kind]] : [], from: Math.max(1, Math.round(+z.from) || 1), to: Math.min(pages, Math.round(+z.to) || pages) })).filter(z => z.from <= z.to).sort((a, b) => a.from - b.from)) : [];
+      return { kinds: [...new Set((o.docs || []).map(x => map[x]).filter(x => x != null && MAIN.includes(x)))].sort(), person: o.person || "", nation: o.nation || "", date: o.date || "", note: o.note || "", sections: secs };
     }
     async function analyze(files, auto){
       const c = cur(); if(!c) return; PEND = files.map(f => ({ file: f, kinds: [], st: "wait", msg: "" })); renderPend();
@@ -319,7 +332,7 @@ FL.start({
       box.innerHTML = `<div style="margin-top:10px">${PEND.map((p, i) => `<div style="border:1px solid var(--line);padding:8px;margin-top:6px"><div style="font-weight:700;word-break:break-all">${esc(p.file.name)} <span class="hint">(${(p.file.size / 1048576).toFixed(1)}MB)</span></div>
         <div class="hint" style="margin:2px 0 4px">${p.st === "wait" ? "대기 중…" : p.st === "run" ? "AI가 읽는 중… (수십 초 걸릴 수 있습니다)" : p.st === "ok" ? "AI가 읽은 결과입니다. 맞는지 확인해 주세요." : esc(p.msg)}${p.st === "ok" && p.msg ? " · " + esc(p.msg) : ""}</div>
         ${p.warn ? `<div style="color:#c0392b;font-size:12.5px">⚠ ${esc(p.warn)}</div>` : ""}
-        <div>${SHORT.map((n, k) => `<label style="display:inline-flex;gap:3px;align-items:center;margin:0 10px 0 0;font-size:12.5px;color:var(--ink)"><input type="checkbox" data-pk="${i}:${k}"${p.kinds.includes(k) ? " checked" : ""}>${n}</label>`).join("")}</div>${p.sections ? `<div style="margin-top:8px;padding:8px;background:var(--surface-2)"><label style="display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--ink);margin:0 0 6px"><input type="checkbox" data-split="${i}"${p.split ? " checked" : ""}> <b>서류별로 쪼개서 저장</b> (원본은 「원본」 폴더에 그대로 보관) · 총 ${p.pages}쪽</label>${p.sections.map((z, j) => `<div style="display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap"><select data-sk="${i}:${j}:k">${SHORT.map((n, k) => `<option value="${k}"${z.kinds[0] === k ? " selected" : ""}>${n}</option>`).join("")}<option value="-1"${z.kinds.length ? "" : " selected"}>기타(미분류)</option></select><input type="number" min="1" max="${p.pages}" value="${z.from}" data-sk="${i}:${j}:f" style="width:64px"> ~ <input type="number" min="1" max="${p.pages}" value="${z.to}" data-sk="${i}:${j}:t" style="width:64px"> 쪽<button class="sbtn" type="button" data-act="delSec" data-i="${i}" data-j="${j}">삭제</button></div>`).join("")}<div class="btns" style="margin-top:6px"><button class="sbtn" type="button" data-act="addSec" data-i="${i}">구간 추가</button></div></div>` : ""}</div>`).join("")}
+        <div>${MAIN.map(k => `<label style="display:inline-flex;gap:3px;align-items:center;margin:0 10px 0 0;font-size:12.5px;color:var(--ink)"><input type="checkbox" data-pk="${i}:${k}"${p.kinds.includes(k) ? " checked" : ""}>${SHORT[k]}</label>`).join("")}<span class="hint"> (그 밖의 근로계약·노무비·사진 등은 위 서류에 붙은 첨부로 저장)</span></div>${p.sections ? `<div style="margin-top:8px;padding:8px;background:var(--surface-2)"><label style="display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--ink);margin:0 0 6px"><input type="checkbox" data-split="${i}"${p.split ? " checked" : ""}> <b>서류별로 쪼개서 저장</b> (원본은 「원본」 폴더에 그대로 보관) · 총 ${p.pages}쪽</label>${p.sections.map((z, j) => `<div style="display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap"><select data-sk="${i}:${j}:k">${MAIN.map(k => `<option value="${k}"${z.kinds[0] === k ? " selected" : ""}>${SHORT[k]}</option>`).join("")}<option value="-1"${z.kinds.length ? "" : " selected"}>첨부·기타</option></select><input type="number" min="1" max="${p.pages}" value="${z.from}" data-sk="${i}:${j}:f" style="width:64px"> ~ <input type="number" min="1" max="${p.pages}" value="${z.to}" data-sk="${i}:${j}:t" style="width:64px"> 쪽<button class="sbtn" type="button" data-act="delSec" data-i="${i}" data-j="${j}">삭제</button></div>`).join("")}<div class="btns" style="margin-top:6px"><button class="sbtn" type="button" data-act="addSec" data-i="${i}">구간 추가</button></div></div>` : ""}</div>`).join("")}
         <div class="btns"><button class="primary" type="button" data-act="commit"${busy ? " disabled" : ""}>확인하고 저장</button><button class="sbtn" type="button" data-act="cancel">취소</button></div></div>`;
       box.querySelectorAll("[data-split]").forEach(x => x.onchange = () => { PEND[+x.dataset.split].split = x.checked; });
       box.querySelectorAll("[data-sk]").forEach(x => x.onchange = () => { const [i, j, w] = x.dataset.sk.split(":"), z = PEND[+i].sections[+j]; if(w === "k") z.kinds = +x.value < 0 ? [] : [+x.value]; else if(w === "f") z.from = Math.max(1, +x.value || 1); else z.to = Math.min(PEND[+i].pages, +x.value || PEND[+i].pages); });
