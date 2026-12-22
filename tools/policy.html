@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>안전보건경영방침 공표·게시 증빙</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "pl";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+<script src="pl-template.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   안전보건경영방침 공표·게시 증빙 (도구 키: pl) — 본사 파일철 5-1-2 · 현장 파일철 5-2-1
+   컬렉션
+     pl_policy/{id}        방침 버전(승인일·공표일·내용·공지·본사 게시·교육 전파) + photos 하위(kind: sign / notice / hq0 / hq1)
+     pl_site/{정책id}__{현장키}  현장 게시(posts[2]: 장소·촬영일, photoCount) + photos 하위(slot 0/1)
+   · 현장은 사진·게시 장소·촬영일만 올리고, 본사는 총괄표에서 현장별 게시 여부를 봅니다.
+   · 새 방침이 공표되면 이전 방침으로 올린 현장은 '재게시 필요'로 표시됩니다.
+   · 엑셀 내보내기는 원본 양식(pl-template.js)을 채우고 사진도 칸에 넣습니다. 현장 사진이 6장을 넘으면 시트를 자동으로 늘립니다.
+   ========================================================================= */
+FL.start({
+  key: "pl", title: "안전보건경영방침 공표·게시 증빙",
+  tabs: [["t", "현장 게시 총괄"], ["s", "현장 게시 사진"], ["b", "방침 공표(본사)"]],
+  hashMap: { tot: "t", site: "s", pol: "b" },
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc;
+    const st = document.createElement("style");
+    st.textContent = `.ph{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.ph img{width:64px;height:64px;object-fit:cover;border:1px solid var(--line);cursor:zoom-in;display:block}
+      .chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}.chip{padding:6px 12px;border:1px solid var(--line);border-radius:8px;font-weight:700;font-size:13px}
+      .chip.ok{background:#e6f4ea;color:#17692f}.chip.re{background:#fff3d6;color:#8a5a00}.chip.no{background:#fde8e8;color:#a32020}
+      .pol{border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0;cursor:pointer}.pol.on{border-color:var(--ink);background:var(--hazard-soft)}
+      .pc{white-space:pre-wrap;background:#fafafa;border:1px solid var(--line);border-radius:6px;padding:8px;font-size:13px;line-height:1.55;max-height:220px;overflow:auto}
+      .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:640px){.g2{grid-template-columns:1fr}}`;
+    document.head.appendChild(st);
+
+    let POLS = [], SD = {}, SEL = "", SELUSER = false, EDIT = null, SITE = "", PK = null;
+    const fm = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ""); return m ? `${m[1]}. ${+m[2]}. ${+m[3]}.` : ""; };
+    const sid = (p, site) => `${p}__${FL.key(site)}`;
+    const cur = () => POLS[0] || null;
+    const polSel = () => POLS.find(p => p.id === SEL) || cur();
+    const label = p => `${p.version || "방침"} (공포 ${fm(p.publishDate) || "-"})`;
+    const canEditHq = () => ctx.canWrite() && ctx.canManage();
+    function status(p, site){
+      if(!p) return "-";
+      const d = SD[sid(p.id, site)];
+      if(d && d.photoCount > 0) return "게시 완료";
+      for(const k in SD){ const x = SD[k]; if(x.site === site && x.photoCount > 0 && x.policyId !== p.id) return "재게시 필요"; }
+      return "미게시";
+    }
+    const tag = s => `<span class="chip ${s === "게시 완료" ? "ok" : s === "재게시 필요" ? "re" : "no"}" style="padding:2px 8px;font-size:12px">${esc(s)}</span>`;
+
+    db.collection("pl_policy").orderBy("publishDate", "desc").onSnapshot(s => { POLS = s.docs.map(d => ({ id: d.id, ...d.data() })); if(!SELUSER || !POLS.find(p => p.id === SEL)) SEL = POLS[0] ? POLS[0].id : ""; FL.banner(""); renderAll(); }, FL.onErr);
+    db.collection("pl_site").onSnapshot(s => { SD = {}; s.docs.forEach(d => SD[d.id] = { id: d.id, ...d.data() }); renderTot(); renderSite(true); }, FL.onErr);
+    FL.onSites(() => { renderTot(); const sel = $("sSite"); if(sel){ FL.fillSite(sel); if(sel.value !== SITE){ SITE = sel.value; renderSite(); } } });
+
+    /* ================= 총괄 ================= */
+    $("v-t").innerHTML = `<div id="tBody"></div>`;
+    function renderTot(){
+      const el = $("tBody"); if(!el) return;
+      const p = polSel();
+      if(!p){ el.innerHTML = `<div class="card"><div class="empty">아직 등록된 방침이 없습니다. [방침 공표(본사)] 탭에서 먼저 등록해 주세요.</div></div>`; return; }
+      const sites = FL.siteList, stt = sites.map(s => status(p, s));
+      const n = k => stt.filter(x => x === k).length;
+      el.innerHTML = `<div class="card"><h2>현장 게시 총괄 (5-1-2)</h2>
+        <label class="first">방침 버전</label><select id="tPol">${POLS.map(x => `<option value="${x.id}"${x.id === p.id ? " selected" : ""}>${esc(label(x))}${x.id === POLS[0].id ? " · 현재" : ""}</option>`).join("")}</select>
+        <div class="chips"><span class="chip ok">게시 완료 ${n("게시 완료")}</span><span class="chip re">재게시 필요 ${n("재게시 필요")}</span><span class="chip no">미게시 ${n("미게시")}</span><span class="chip">전체 ${sites.length}곳</span></div>
+        <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:620px"><tr><th style="border:1px solid var(--line);padding:5px;width:110px">현장</th><th style="border:1px solid var(--line);padding:5px;width:86px">상태</th><th style="border:1px solid var(--line);padding:5px">게시 장소 · 촬영일</th><th style="border:1px solid var(--line);padding:5px;width:150px">사진</th></tr>
+        ${sites.map((s, i) => { const d = SD[sid(p.id, s)]; const ps = d ? (d.posts || []).filter(x => x && (x.place || x.date)) : [];
+          return `<tr><td style="border:1px solid var(--line);padding:5px"><b>${esc(s)}</b></td><td style="border:1px solid var(--line);padding:5px;text-align:center">${tag(stt[i])}</td><td style="border:1px solid var(--line);padding:5px;font-size:13px">${ps.length ? ps.map(x => `${esc(x.place || "")} · ${esc(fm(x.date))}`).join("<br>") : `<span style="color:var(--ink-soft)">—</span>`}</td><td style="border:1px solid var(--line);padding:3px"><div class="ph" data-ph="pl_site/${esc(sid(p.id, s))}/photos">${d && d.photoCount ? "…" : ""}</div></td></tr>`; }).join("")}</table></div>
+        <div class="btns"><button class="primary" type="button" data-act="xlsx">엑셀 내보내기 (5-1-2 양식)</button><button class="sbtn" type="button" data-act="pdf">PDF 출력 (증빙철 전체)</button><button class="sbtn" type="button" data-act="sum">총괄표만 인쇄</button></div>
+        <div class="hint">엑셀·PDF에는 방침 서명본, 그룹웨어 공지, 본사 게시 사진, 교육·회의 전파, 현장 게시 사진이 원본 양식대로 들어갑니다.</div></div>`;
+      el.querySelectorAll("[data-ph]").forEach(async b => { if(b.textContent !== "…") return; try{ const arr = await FL.loadPhotos(db, b.dataset.ph); b.innerHTML = FL.imgs(arr.slice().sort((a, c) => (a.slot || 0) - (c.slot || 0))); }catch(e){ b.textContent = ""; } });
+    }
+    $("tBody").addEventListener("change", e => { if(e.target.id === "tPol"){ SEL = e.target.value; SELUSER = SEL !== (POLS[0] || {}).id; renderTot(); } });
+    $("tBody").addEventListener("click", async e => {
+      const b = e.target.closest("[data-act]"); if(!b) return; const p = polSel(); if(!p) return;
+      b.disabled = true;
+      try{
+        if(b.dataset.act === "xlsx") await exportXlsx(p);
+        else if(b.dataset.act === "pdf") FL.showDoc(await evidenceHtml(p), false);
+        else if(b.dataset.act === "sum") FL.showDoc(summaryHtml(p), false);
+      }catch(err){ console.warn(err); alert("출력 중 오류가 발생했습니다: " + (err.message || err)); }
+      b.disabled = false;
+    });
+
+    /* ================= 현장 게시 ================= */
+    $("v-s").innerHTML = `<div class="card"><h2>현장 게시 사진 (5-2-1)</h2><div id="sSiteW"><label class="first">현장</label><select id="sSite"></select></div><div id="sBody"></div></div>`;
+    $("sSite").onchange = () => { SITE = $("sSite").value; renderSite(); };
+    async function renderSite(soft){
+      const el = $("sBody"); if(!el) return;
+      const p = cur();
+      if(!p){ el.innerHTML = `<div class="empty">본사에서 방침을 먼저 공표해야 사진을 올릴 수 있습니다.</div>`; return; }
+      if(!SITE){ el.innerHTML = `<div class="empty">현장을 선택해 주세요.</div>`; return; }
+      const key = sid(p.id, SITE);
+      if(soft && PK && PK.key === key && PK.dirty) return;
+      const d = SD[key]; const s = status(p, SITE);
+      let old = []; if(d && d.photoCount){ try{ old = (await FL.loadPhotos(db, `pl_site/${key}/photos`)).slice().sort((a, c) => (a.slot || 0) - (c.slot || 0)); }catch(e){} }
+      const stores = [[], [], []]; old.forEach(o => { if(stores[o.slot || 0] && !stores[o.slot || 0].length) stores[o.slot || 0].push(o.data); });
+      const posts = [0, 1].map(i => ({ place: (d && d.posts && d.posts[i] && d.posts[i].place) || "", date: (d && d.posts && d.posts[i] && d.posts[i].date) || FL.today() }));
+      PK = { key, posts, stores, dirty: false };
+      const ro = !ctx.canWrite(), dis = ro ? "disabled" : "";
+      el.innerHTML = `<div style="margin:8px 0">${tag(s)} <span style="font-size:12.5px;color:var(--ink-soft)">현재 방침: ${esc(label(p))}</span></div>
+        <div class="pc">${esc(p.content || "(방침 내용 미입력)")}</div>
+        <div class="hint">위 방침이 잘 읽히도록 가까이서 촬영하고, 게시 장소와 촬영일을 적어 주세요. 현장당 1~2장.</div>
+        <div class="g2">${[0, 1].map(i => `<div class="card" style="margin:8px 0"><h2 style="font-size:14px">사진 ${i + 1}${i ? " (선택)" : ""}</h2><div id="pk${i}"></div><label>게시 장소</label><input data-pi="${i}" data-f="place" value="${esc(posts[i].place)}" placeholder="예: 현장사무소 입구 게시판" ${dis}><label>촬영일</label><input data-pi="${i}" data-f="date" type="date" value="${esc(posts[i].date)}" ${dis}></div>`).join("")}</div>
+        <button class="primary" type="button" id="sSave" ${dis}>저장</button>`;
+      [0, 1].forEach(i => { if(!ro) FL.makePicker($(`pk${i}`), stores[i], 1, () => { PK.dirty = true; }); else $(`pk${i}`).innerHTML = FL.imgs(stores[i].map(data => ({ data }))); });
+    }
+    $("sBody").addEventListener("input", e => { const el = e.target; if(PK && el.dataset.pi){ PK.posts[+el.dataset.pi][el.dataset.f] = el.value; PK.dirty = true; } });
+    $("sBody").addEventListener("click", async e => {
+      if(e.target.id !== "sSave") return; const p = cur(); if(!p || !SITE || !PK) return;
+      const items = []; [0, 1].forEach(i => PK.stores[i].forEach(data => items.push({ slot: i, data })));
+      if(!items.length){ alert("사진을 1장 이상 올려 주세요."); return; }
+      for(const i of [0, 1]) if(PK.stores[i].length && !PK.posts[i].place.trim()){ alert(`사진 ${i + 1}의 게시 장소를 적어 주세요.`); return; }
+      const ref = db.collection("pl_site").doc(PK.key); const btn = e.target; btn.disabled = true;
+      try{
+        await FL.replacePhotos(db, ref, items); FL.dropPhotoCache(`${ref.path}/photos`);
+        await ref.set({ policyId: p.id, site: SITE, posts: PK.posts.map((x, i) => PK.stores[i].length ? { place: x.place.trim(), date: x.date } : { place: "", date: "" }), photoCount: items.length, updatedAt: FL.iso(), updatedByName: ctx.name });
+        PK.dirty = false; FL.banner(""); alert("저장했습니다.");
+      }catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
+      btn.disabled = false;
+    });
+
+    /* ================= 본사 방침 공표 ================= */
+    $("v-b").innerHTML = `<div class="card"><h2>방침 공표 이력</h2><div id="bList"></div><div class="btns"><button class="primary" type="button" id="bNew">새 방침 등록</button></div><div class="hint">방침이 개정되면 새 버전을 등록하세요. 이전 버전은 이력으로 남고(3년 보관), 현장은 새 방침으로 사진을 다시 올리게 됩니다.</div></div><div id="bForm"></div>`;
+    $("bNew").onclick = () => { if(!canEditHq()){ alert("본사 담당자만 등록할 수 있습니다."); return; } openForm(null); };
+    function renderB(){
+      $("bList").innerHTML = POLS.length ? POLS.map((p, i) => `<div class="pol${EDIT && EDIT.id === p.id ? " on" : ""}" data-id="${p.id}"><b>${esc(p.version || "방침")}</b>${i === 0 ? ` <span class="chip ok" style="padding:1px 7px;font-size:11px">현재</span>` : ""}<div style="font-size:12.5px;color:var(--ink-soft)">승인 ${esc(fm(p.approveDate))} · 공포 ${esc(fm(p.publishDate))} · 공지 ${esc(p.noticeTitle || "-")}</div></div>`).join("") : `<div class="empty">등록된 방침이 없습니다.</div>`;
+    }
+    $("bList").addEventListener("click", e => { const c = e.target.closest(".pol"); if(c) openForm(POLS.find(p => p.id === c.dataset.id)); });
+    const KINDS = ["sign", "notice", "hq0", "hq1"];
+    async function openForm(p){
+      const E = p ? FL.clone(p) : { version: "", approveDate: "", publishDate: "", approver: "안전보건경영최고책임자(CSO)", content: "", noticeDate: "", noticeTitle: "" };
+      delete E.id; E.hq = [0, 1].map(i => ({ place: "", date: "", ...((p && p.hq && p.hq[i]) || {}) })); E.spreads = Array.from({ length: 5 }, (_, i) => ({ kind: "", date: "", name: "", count: "", ...((p && p.spreads && p.spreads[i]) || {}) }));
+      const stores = { sign: [], notice: [], hq0: [], hq1: [] };
+      if(p){ try{ (await FL.loadPhotos(db, `pl_policy/${p.id}/photos`)).forEach(x => { if(stores[x.kind]) stores[x.kind].push(x.data); }); }catch(e){} }
+      EDIT = { id: p ? p.id : null, E, stores }; renderB(); drawForm();
+    }
+    function drawForm(){
+      const f = $("bForm"); if(!EDIT){ f.innerHTML = ""; return; }
+      const { E } = EDIT, ro = !canEditHq(), dis = ro ? "disabled" : "";
+      const I = (k, v, t, ph) => `<input data-k="${k}" type="${t || "text"}" value="${esc(v)}" ${ph ? `placeholder="${esc(ph)}"` : ""} ${dis}>`;
+      f.innerHTML = `<div class="card"><h2>${EDIT.id ? "방침 수정" : "새 방침 등록"}</h2>
+        <label class="first">방침 이름·버전</label>${I("version", E.version, "text", "예: 2027년 안전보건경영방침")}
+        <div class="g2"><div><label>방침 승인일</label>${I("approveDate", E.approveDate, "date")}</div><div><label>공표일</label>${I("publishDate", E.publishDate, "date")}</div></div>
+        <label>승인자</label>${I("approver", E.approver)}
+        <label>방침 내용</label><textarea data-k="content" rows="7" ${dis}>${esc(E.content)}</textarea>
+        <h2 style="margin-top:14px;font-size:14px">1. 서명본 방침 (CSO 서명과 날짜가 보이게)</h2><div id="bpSign"></div>
+        <h2 style="margin-top:14px;font-size:14px">2. 그룹웨어 공지</h2><div class="g2"><div><label class="first">공지일</label>${I("noticeDate", E.noticeDate, "date")}</div><div><label class="first">공지 제목</label>${I("noticeTitle", E.noticeTitle)}</div></div><label>공지 화면 캡처 (제목·일자·게시자가 보이게)</label><div id="bpNotice"></div>
+        <h2 style="margin-top:14px;font-size:14px">3. 본사 게시 사진</h2><div class="g2">${[0, 1].map(i => `<div><label class="first">게시 장소 ${i + 1}</label>${I(`hq.${i}.place`, E.hq[i].place)}<label>촬영일</label>${I(`hq.${i}.date`, E.hq[i].date, "date")}<label>사진 (방침이 보이게)</label><div id="bpHq${i}"></div></div>`).join("")}</div>
+        <h2 style="margin-top:14px;font-size:14px">4. 교육·회의 전파 (교육일지·회의록 별도 첨부)</h2>
+        ${E.spreads.map((s, i) => `<div style="display:grid;grid-template-columns:90px 130px 1fr 80px;gap:6px;margin-bottom:5px"><select data-k="spreads.${i}.kind" ${dis}><option value=""></option>${["교육", "회의"].map(o => `<option${s.kind === o ? " selected" : ""}>${o}</option>`).join("")}</select>${I(`spreads.${i}.date`, s.date, "date")}${I(`spreads.${i}.name`, s.name, "text", "교육·회의명")}${I(`spreads.${i}.count`, s.count, "text", "인원")}</div>`).join("")}
+        <div class="btns"><button class="primary" type="button" data-act="save" ${dis}>저장</button>${EDIT.id && ctx.canDelete() ? `<button class="sbtn" type="button" data-act="del">삭제</button>` : ""}<button class="sbtn" type="button" data-act="close">닫기</button></div>${ro ? `<div class="hint">본사 담당자만 수정할 수 있습니다.</div>` : ""}</div>`;
+      const pick = (id, k, max) => { if(!ro) FL.makePicker($(id), EDIT.stores[k], max); else $(id).innerHTML = FL.imgs(EDIT.stores[k].map(data => ({ data }))); };
+      pick("bpSign", "sign", 2); pick("bpNotice", "notice", 2); pick("bpHq0", "hq0", 1); pick("bpHq1", "hq1", 1);
+    }
+    FL.bind($("bForm"), () => EDIT && EDIT.E);
+    $("bForm").addEventListener("click", async e => {
+      const b = e.target.closest("[data-act]"); if(!b || !EDIT) return;
+      if(b.dataset.act === "close"){ EDIT = null; renderB(); drawForm(); return; }
+      if(b.dataset.act === "del"){
+        if(!confirm("이 방침 버전과 사진을 삭제할까요? 현장이 올린 사진은 남지만 이 방침으로는 더 이상 보이지 않습니다.")) return;
+        try{ await FL.deleteDoc(db, "pl_policy", EDIT.id); EDIT = null; renderB(); drawForm(); }catch(err){ FL.onErr(err); }
+        return;
+      }
+      const { E } = EDIT;
+      if(!E.version.trim() || !E.publishDate){ alert("방침 이름과 공표일은 꼭 입력해 주세요."); return; }
+      b.disabled = true;
+      try{
+        const ref = EDIT.id ? db.collection("pl_policy").doc(EDIT.id) : db.collection("pl_policy").doc();
+        const items = []; KINDS.forEach(k => EDIT.stores[k].forEach(data => items.push({ kind: k, data })));
+        await FL.replacePhotos(db, ref, items); FL.dropPhotoCache(`${ref.path}/photos`);
+        await ref.set({ version: E.version.trim(), approveDate: E.approveDate, publishDate: E.publishDate, approver: E.approver, content: E.content, noticeDate: E.noticeDate, noticeTitle: E.noticeTitle, hq: E.hq, spreads: E.spreads, photoCount: items.length, updatedAt: FL.iso(), updatedByName: ctx.name });
+        EDIT.id = ref.id; FL.banner(""); alert("저장했습니다."); renderB();
+      }catch(err){ FL.onErr(err); alert("저장하지 못했습니다."); }
+      b.disabled = false;
+    });
+    function renderAll(){ renderTot(); renderB(); renderSite(true); }
+
+    /* ================= 출력 ================= */
+    async function polPhotos(p){ const out = { sign: [], notice: [], hq0: [], hq1: [] }; try{ (await FL.loadPhotos(db, `pl_policy/${p.id}/photos`)).forEach(x => { if(out[x.kind]) out[x.kind].push(x.data); }); }catch(e){} return out; }
+    /* 현장 사진 한 칸씩(현장명·사진·장소/촬영일) */
+    async function siteCells(p){
+      const cells = [];
+      for(const s of FL.siteList){
+        const d = SD[sid(p.id, s)]; if(!d || !d.photoCount) continue;
+        let arr = []; try{ arr = (await FL.loadPhotos(db, `pl_site/${sid(p.id, s)}/photos`)).slice().sort((a, c) => (a.slot || 0) - (c.slot || 0)); }catch(e){}
+        arr.forEach(ph => { const po = (d.posts || [])[ph.slot || 0] || {}; cells.push({ site: s, data: ph.data, text: [po.place, fm(po.date)].filter(Boolean).join(" · ") }); });
+      }
+      return cells;
+    }
+    const box = (imgs, h) => `<div style="border:1px solid #000;height:${h}mm;display:flex;gap:2mm;align-items:center;justify-content:center;padding:1mm;box-sizing:border-box">${imgs.map(u => `<img src="${u}" style="max-width:${96 / Math.max(1, imgs.length)}%;max-height:${h - 3}mm;object-fit:contain" alt="">`).join("")}</div>`;
+    const TH = "border:1px solid #000;padding:3px;background:#f0f0f0", TD = "border:1px solid #000;padding:3px";
+    async function evidenceHtml(p){
+      const ph = await polPhotos(p), cells = await siteCells(p);
+      const hq = p.hq || [{}, {}], sp = (p.spreads || []).filter(s => s && (s.kind || s.name || s.date));
+      let h = `<div class="fm"><h1 style="font-size:16pt;letter-spacing:2pt">안전보건경영방침 공표 증빙</h1><div class="meta"><div>${esc(p.version || "")}</div>${FL.signBox(["작성", "승인(CSO)"])}</div>
+        <table><tr><th style="width:18%">방침 승인일</th><td class="c">${esc(fm(p.approveDate))}</td><th style="width:18%">승인자</th><td class="c">${esc(p.approver || "")}</td></tr>
+        <tr><th>공표일</th><td class="c">${esc(fm(p.publishDate))}</td><th>공표 담당</th><td class="c">안전보건경영실</td></tr>
+        <tr><th>방침 내용</th><td colspan="3" style="text-align:left;white-space:pre-wrap">${esc(p.content || "")}</td></tr></table>
+        <p style="margin:8px 0 3px"><b>1. 서명본 방침</b></p>${box(ph.sign, 85)}
+        <p style="margin:8px 0 3px"><b>2. 그룹웨어 공지</b> — 공지일 ${esc(fm(p.noticeDate))} · ${esc(p.noticeTitle || "")}</p>${box(ph.notice, 60)}</div>`;
+      h += `<div style="page-break-before:always" class="fm"><h1 style="font-size:16pt;letter-spacing:2pt">안전보건경영방침 게시·전파 증빙</h1>
+        <p style="margin:8px 0 3px"><b>3. 본사 게시 사진</b></p><table><tr>${[0, 1].map(i => `<th style="${TH}">게시 장소 ${i + 1}</th><td style="${TD}">${esc((hq[i] || {}).place || "")}</td>`).join("")}</tr><tr>${[0, 1].map(i => `<td colspan="2" style="padding:0">${box(ph["hq" + i], 75)}</td>`).join("")}</tr><tr>${[0, 1].map(i => `<th style="${TH}">촬영일</th><td style="${TD}">${esc(fm((hq[i] || {}).date))}</td>`).join("")}</tr></table>
+        <p style="margin:10px 0 3px"><b>4. 교육·회의 전파</b></p><table><tr><th style="${TH}">구분</th><th style="${TH}">일자</th><th style="${TH}">교육·회의명</th><th style="${TH}">참석 인원</th></tr>${(sp.length ? sp : [{}]).map(s => `<tr><td class="c" style="${TD}">${esc(s.kind || "")}</td><td class="c" style="${TD}">${esc(fm(s.date))}</td><td style="${TD}">${esc(s.name || "")}</td><td class="c" style="${TD}">${esc(s.count || "")}</td></tr>`).join("")}</table><p style="font-size:9pt">교육일지 또는 회의록을 함께 첨부한다. (참석자 서명 포함)</p></div>`;
+      for(let i = 0; i < Math.max(1, cells.length); i += 6){
+        const pg = cells.slice(i, i + 6);
+        h += `<div style="page-break-before:always" class="fm"><h1 style="font-size:16pt;letter-spacing:2pt">안전보건경영방침 현장 게시 사진</h1><p style="margin:8px 0 3px"><b>5. 현장 게시 사진</b></p><table style="table-layout:fixed">`;
+        for(let r = 0; r < 3; r++){ const a = pg[r * 2], b = pg[r * 2 + 1];
+          h += `<tr><th style="${TH};width:15%">현장명</th><td style="${TD}">${esc(a ? a.site : "")}</td><th style="${TH};width:15%">현장명</th><td style="${TD}">${esc(b ? b.site : "")}</td></tr><tr><td colspan="2" style="padding:0">${box(a ? [a.data] : [], 62)}</td><td colspan="2" style="padding:0">${box(b ? [b.data] : [], 62)}</td></tr><tr><th style="${TH}">장소·촬영일</th><td style="${TD}">${esc(a ? a.text : "")}</td><th style="${TH}">장소·촬영일</th><td style="${TD}">${esc(b ? b.text : "")}</td></tr>`; }
+        h += `</table></div>`;
+      }
+      return h;
+    }
+    function summaryHtml(p){
+      const sites = FL.siteList;
+      return `<div class="fm"><h1 style="font-size:16pt;letter-spacing:2pt">안전보건경영방침 현장 게시 총괄표</h1><div class="meta"><div>${esc(label(p))}</div>${FL.signBox(["작성", "검토", "승인"])}</div>
+        <table><tr><th>현장</th><th>상태</th><th>게시 장소</th><th>촬영일</th></tr>${sites.map(s => { const d = SD[sid(p.id, s)], ps = d ? (d.posts || []).filter(x => x && x.place) : [];
+          return `<tr><td class="c">${esc(s)}</td><td class="c">${esc(status(p, s))}</td><td style="text-align:left">${ps.map(x => esc(x.place)).join("<br>")}</td><td class="c">${ps.map(x => esc(fm(x.date))).join("<br>")}</td></tr>`; }).join("")}</table>
+        <p style="margin-top:6px;font-size:9pt">게시 완료 ${sites.filter(s => status(p, s) === "게시 완료").length} / 전체 ${sites.length}곳</p></div>`;
+    }
+
+    /* 엑셀 (원본 양식 채우기 + 사진 삽입) */
+    const loadScript = src => new Promise((res, rej) => { const el = document.createElement("script"); el.src = src; el.onload = res; el.onerror = () => rej(new Error("load")); document.head.appendChild(el); });
+    async function loadEJ(){
+      if(window.ExcelJS) return window.ExcelJS;
+      try{ await loadScript("https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"); }catch(e){ await loadScript("https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"); }
+      if(!window.ExcelJS) throw new Error("엑셀 라이브러리를 불러오지 못했습니다. 네트워크를 확인하세요.");
+      return window.ExcelJS;
+    }
+    const imgSize = u => new Promise(res => { const i = new Image(); i.onload = () => res([i.naturalWidth || 4, i.naturalHeight || 3]); i.onerror = () => res([4, 3]); i.src = u; });
+    async function putImgs(wb, ws, urls, c0, c1, row){
+      if(!urls.length) return;
+      const colPx = 96, rowPx = (ws.getRow(row).height || 15) * 4 / 3, W = (c1 - c0) * colPx, slot = W / urls.length;
+      for(let i = 0; i < urls.length; i++){
+        const [w, h] = await imgSize(urls[i]); const sc = Math.min((slot - 8) / w, (rowPx - 8) / h), dw = w * sc, dh = h * sc;
+        const id = wb.addImage({ base64: urls[i], extension: "jpeg" });
+        ws.addImage(id, { tl: { col: c0 + (i * slot + (slot - dw) / 2) / colPx, row: row - 1 + (rowPx - dh) / 2 / rowPx }, ext: { width: dw, height: dh }, editAs: "oneCell" });
+      }
+    }
+    const setV = (ws, a, v) => { const c = ws.getCell(a); c.value = v; };
+    /* 사진을 넣는 칸의 안내 문구는 지우고, 긴 글자는 줄바꿈 */
+    const clr = (ws, a) => { ws.getCell(a).value = ""; };
+    const wrapV = (ws, a, rowNo, n) => { const c = ws.getCell(a); c.alignment = { ...(c.alignment || {}), wrapText: true, vertical: "middle" }; const r = ws.getRow(rowNo); if(String(c.value || "").length > n) r.height = Math.max(r.height || 15, 34); };
+    async function exportXlsx(p){
+      const EJ = await loadEJ(), ph = await polPhotos(p), cells = await siteCells(p);
+      const bin = atob(window.PL_TPL), buf = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+      const wb = new EJ.Workbook(); await wb.xlsx.load(buf.buffer);
+      const [w1, w2, w3, w4] = wb.worksheets;
+      /* 1. 공표 증빙 */
+      setV(w1, "C5", fm(p.approveDate)); setV(w1, "G5", p.approver || "안전보건경영최고책임자(CSO)"); setV(w1, "C6", fm(p.publishDate));
+      setV(w1, "C7", p.content || ""); const c7 = w1.getCell("C7"); c7.alignment = { ...(c7.alignment || {}), wrapText: true, vertical: "top", horizontal: "left" };
+      const lines = String(p.content || "").split("\n").reduce((a, l) => a + Math.max(1, Math.ceil(l.length / 34)), 0); w1.getRow(7).height = Math.max(42, lines * 16);
+      setV(w1, "C13", fm(p.noticeDate)); setV(w1, "G13", p.noticeTitle || "");
+      wrapV(w1, "G13", 13, 16); if(ph.sign.length) clr(w1, "A10"); if(ph.notice.length) clr(w1, "A14");
+      await putImgs(wb, w1, ph.sign, 0, 8, 10); await putImgs(wb, w1, ph.notice, 0, 8, 14);
+      /* 2. 본사 게시·전파 */
+      const hq = p.hq || [{}, {}];
+      setV(w2, "C5", hq[0].place || ""); setV(w2, "G5", hq[1].place || ""); setV(w2, "C7", fm(hq[0].date)); setV(w2, "G7", fm(hq[1].date));
+      wrapV(w2, "C5", 5, 12); wrapV(w2, "G5", 5, 12); if(ph.hq0.length) clr(w2, "A6"); if(ph.hq1.length) clr(w2, "E6");
+      await putImgs(wb, w2, ph.hq0, 0, 4, 6); await putImgs(wb, w2, ph.hq1, 4, 8, 6);
+      (p.spreads || []).filter(s => s && (s.kind || s.name || s.date)).slice(0, 5).forEach((s, i) => { const r = 11 + i; setV(w2, "A" + r, s.kind || ""); setV(w2, "C" + r, fm(s.date)); setV(w2, "E" + r, s.name || ""); setV(w2, "G" + r, s.count || ""); });
+      /* 3. 현장 게시 (6칸씩, 넘으면 시트 복사) */
+      const pages = Math.max(1, Math.ceil(cells.length / 6)), sheets = [w3];
+      for(let i = 1; i < pages; i++){ const ns = wb.addWorksheet(`현장 게시 (${i + 1})`); const m = JSON.parse(JSON.stringify(w3.model)); m.name = ns.name; m.id = ns.id; ns.model = m; sheets.push(ns); }
+      for(let i = 0; i < cells.length; i++){
+        const ws = sheets[Math.floor(i / 6)], j = i % 6, band = Math.floor(j / 2), side = j % 2, r = 5 + band * 3, vc = side ? "G" : "C", c0 = side ? 4 : 0;
+        setV(ws, vc + r, cells[i].site); setV(ws, vc + (r + 2), cells[i].text);
+        clr(ws, (side ? "E" : "A") + (r + 1)); wrapV(ws, vc + (r + 2), r + 2, 14);
+        await putImgs(wb, ws, [cells[i].data], c0, c0 + 4, r + 1);
+      }
+      if(pages > 1) w3.name = "현장 게시 (1)";
+      if(w4) w4.orderNo = 999; /* 작성 방법 시트는 맨 뒤로 */
+      const out = await wb.xlsx.writeBuffer();
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+      a.download = `5-1-2_안전보건경영방침_공표_증빙_${FL.today()}.xlsx`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    }
+    window.__PL = { exportXlsx, evidenceHtml, status, siteCells, polSel };
+    renderAll();
+  }
+});
+</script>
+</body>
+</html>
