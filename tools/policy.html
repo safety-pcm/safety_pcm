@@ -30,13 +30,14 @@ FL.start({
   hashMap: { tot: "t", site: "s", pol: "b" },
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc;
+    const mkPick = (el, store, max, cb) => { el.classList.add("pk", "big"); return FL.makePicker(el, store, max, cb); };
     const st = document.createElement("style");
     st.textContent = `.ph{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.ph img{width:64px;height:64px;object-fit:cover;border:1px solid var(--line);cursor:zoom-in;display:block}
       .chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}.chip{padding:6px 12px;border:1px solid var(--line);border-radius:8px;font-weight:700;font-size:13px}
       .chip.ok{background:#e6f4ea;color:#17692f}.chip.re{background:#fff3d6;color:#8a5a00}.chip.no{background:#fde8e8;color:#a32020}
       .pol{border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0;cursor:pointer}.pol.on{border-color:var(--ink);background:var(--hazard-soft)}
       .pc{white-space:pre-wrap;background:#fafafa;border:1px solid var(--line);border-radius:6px;padding:8px;font-size:13px;line-height:1.55;max-height:220px;overflow:auto}
-      .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:640px){.g2{grid-template-columns:1fr}}`;
+      .g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.g2>*{min-width:0}input,textarea,select{max-width:100%}@media(max-width:640px){.g2{grid-template-columns:1fr}}`;
     document.head.appendChild(st);
 
     let POLS = [], SD = {}, SEL = "", SELUSER = false, EDIT = null, SITE = "", PK = null;
@@ -72,13 +73,15 @@ FL.start({
         <div class="chips"><span class="chip ok">게시 완료 ${n("게시 완료")}</span><span class="chip re">재게시 필요 ${n("재게시 필요")}</span><span class="chip no">미게시 ${n("미게시")}</span><span class="chip">전체 ${sites.length}곳</span></div>
         <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:620px"><tr><th style="border:1px solid var(--line);padding:5px;width:110px">현장</th><th style="border:1px solid var(--line);padding:5px;width:86px">상태</th><th style="border:1px solid var(--line);padding:5px">게시 장소 · 촬영일</th><th style="border:1px solid var(--line);padding:5px;width:150px">사진</th></tr>
         ${sites.map((s, i) => { const d = SD[sid(p.id, s)]; const ps = d ? (d.posts || []).filter(x => x && (x.place || x.date)) : [];
-          return `<tr><td style="border:1px solid var(--line);padding:5px"><b>${esc(s)}</b></td><td style="border:1px solid var(--line);padding:5px;text-align:center">${tag(stt[i])}</td><td style="border:1px solid var(--line);padding:5px;font-size:13px">${ps.length ? ps.map(x => `${esc(x.place || "")} · ${esc(fm(x.date))}`).join("<br>") : `<span style="color:var(--ink-soft)">—</span>`}</td><td style="border:1px solid var(--line);padding:3px"><div class="ph" data-ph="pl_site/${esc(sid(p.id, s))}/photos">${d && d.photoCount ? "…" : ""}</div></td></tr>`; }).join("")}</table></div>
+          return `<tr><td style="border:1px solid var(--line);padding:5px"><b>${esc(s)}</b>${ctx.canWrite() ? `<br><button type="button" class="sbtn" style="margin-top:4px;padding:3px 7px;font-size:11.5px" data-up="${esc(s)}">사진 올리기</button>` : ""}</td><td style="border:1px solid var(--line);padding:5px;text-align:center">${tag(stt[i])}</td><td style="border:1px solid var(--line);padding:5px;font-size:13px">${ps.length ? ps.map(x => `${esc(x.place || "")} · ${esc(fm(x.date))}`).join("<br>") : `<span style="color:var(--ink-soft)">—</span>`}</td><td style="border:1px solid var(--line);padding:3px"><div class="ph" data-ph="pl_site/${esc(sid(p.id, s))}/photos">${d && d.photoCount ? "…" : ""}</div></td></tr>`; }).join("")}</table></div>
         <div class="btns"><button class="primary" type="button" data-act="xlsx">엑셀 내보내기 (5-1-2 양식)</button><button class="sbtn" type="button" data-act="pdf">PDF 출력 (증빙철 전체)</button><button class="sbtn" type="button" data-act="sum">총괄표만 인쇄</button></div>
         <div class="hint">엑셀·PDF에는 방침 서명본, 그룹웨어 공지, 본사 게시 사진, 교육·회의 전파, 현장 게시 사진이 원본 양식대로 들어갑니다.</div></div>`;
       el.querySelectorAll("[data-ph]").forEach(async b => { if(b.textContent !== "…") return; try{ const arr = await FL.loadPhotos(db, b.dataset.ph); b.innerHTML = FL.imgs(arr.slice().sort((a, c) => (a.slot || 0) - (c.slot || 0))); }catch(e){ b.textContent = ""; } });
     }
     $("tBody").addEventListener("change", e => { if(e.target.id === "tPol"){ SEL = e.target.value; SELUSER = SEL !== (POLS[0] || {}).id; renderTot(); } });
     $("tBody").addEventListener("click", async e => {
+      const u = e.target.closest("[data-up]");
+      if(u){ SITE = u.dataset.up; const sel = $("sSite"); FL.fillSite(sel); sel.value = SITE; FL.show("s"); renderSite(); return; }
       const b = e.target.closest("[data-act]"); if(!b) return; const p = polSel(); if(!p) return;
       b.disabled = true;
       try{
@@ -110,7 +113,7 @@ FL.start({
         <div class="hint">위 방침이 잘 읽히도록 가까이서 촬영하고, 게시 장소와 촬영일을 적어 주세요. 현장당 1~2장.</div>
         <div class="g2">${[0, 1].map(i => `<div class="card" style="margin:8px 0"><h2 style="font-size:14px">사진 ${i + 1}${i ? " (선택)" : ""}</h2><div id="pk${i}"></div><label>게시 장소</label><input data-pi="${i}" data-f="place" value="${esc(posts[i].place)}" placeholder="예: 현장사무소 입구 게시판" ${dis}><label>촬영일</label><input data-pi="${i}" data-f="date" type="date" value="${esc(posts[i].date)}" ${dis}></div>`).join("")}</div>
         <button class="primary" type="button" id="sSave" ${dis}>저장</button>`;
-      [0, 1].forEach(i => { if(!ro) FL.makePicker($(`pk${i}`), stores[i], 1, () => { PK.dirty = true; }); else $(`pk${i}`).innerHTML = FL.imgs(stores[i].map(data => ({ data }))); });
+      [0, 1].forEach(i => { if(!ro) mkPick($(`pk${i}`), stores[i], 1, () => { PK.dirty = true; }); else $(`pk${i}`).innerHTML = FL.imgs(stores[i].map(data => ({ data }))); });
     }
     $("sBody").addEventListener("input", e => { const el = e.target; if(PK && el.dataset.pi){ PK.posts[+el.dataset.pi][el.dataset.f] = el.value; PK.dirty = true; } });
     $("sBody").addEventListener("click", async e => {
@@ -157,7 +160,7 @@ FL.start({
         <h2 style="margin-top:14px;font-size:14px">4. 교육·회의 전파 (교육일지·회의록 별도 첨부)</h2>
         ${E.spreads.map((s, i) => `<div style="display:grid;grid-template-columns:90px 130px 1fr 80px;gap:6px;margin-bottom:5px"><select data-k="spreads.${i}.kind" ${dis}><option value=""></option>${["교육", "회의"].map(o => `<option${s.kind === o ? " selected" : ""}>${o}</option>`).join("")}</select>${I(`spreads.${i}.date`, s.date, "date")}${I(`spreads.${i}.name`, s.name, "text", "교육·회의명")}${I(`spreads.${i}.count`, s.count, "text", "인원")}</div>`).join("")}
         <div class="btns"><button class="primary" type="button" data-act="save" ${dis}>저장</button>${EDIT.id && ctx.canDelete() ? `<button class="sbtn" type="button" data-act="del">삭제</button>` : ""}<button class="sbtn" type="button" data-act="close">닫기</button></div>${ro ? `<div class="hint">본사 담당자만 수정할 수 있습니다.</div>` : ""}</div>`;
-      const pick = (id, k, max) => { if(!ro) FL.makePicker($(id), EDIT.stores[k], max); else $(id).innerHTML = FL.imgs(EDIT.stores[k].map(data => ({ data }))); };
+      const pick = (id, k, max) => { if(!ro) mkPick($(id), EDIT.stores[k], max); else $(id).innerHTML = FL.imgs(EDIT.stores[k].map(data => ({ data }))); };
       pick("bpSign", "sign", 2); pick("bpNotice", "notice", 2); pick("bpHq0", "hq0", 1); pick("bpHq1", "hq1", 1);
     }
     FL.bind($("bForm"), () => EDIT && EDIT.E);
