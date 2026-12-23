@@ -106,7 +106,7 @@ FL.start({
       /* 목표·세부추진계획(6-3) */
       r.gp = D.gp.find(x => x.site === site && String(x.year) === t.slice(0, 4)) || null;
       if(!r.gp) r.flags.push(["warn", `${t.slice(0, 4)}년 안전보건 목표·세부추진계획 미작성`]);
-      else { let lag = 0; const m = +t.slice(5, 7); (r.gp.tasks || []).forEach(k => (k.st || []).forEach((v, i) => { if(v === 1 && i + 1 < m) lag++; })); r.gpLag = lag; if(lag) r.flags.push(["warn", `세부추진과제 지난 달까지 미이행 ${lag}건`]); }
+      else { let lag = 0; const m = +t.slice(5, 7); if(Array.isArray(r.gp.items)) lag = r.gp.items.filter(k => k.task && k.annual > 0 && (k.done || []).slice(0, m - 1).filter(Boolean).length < Math.floor(k.annual * (m - 1) / 12)).length; else (r.gp.tasks || []).forEach(k => (k.st || []).forEach((v, i) => { if(v === 1 && i + 1 < m) lag++; })); r.gpLag = lag; if(lag) r.flags.push(["warn", `세부추진과제 진도 지연 ${lag}건 (연간목표 대비)`]); }
       /* 안전보건 방침·목표 게시(5-1-2 · 5-2-1) */
       const plCur = (D.pl || [])[0]; r.plSt = null;
       if(plCur){
@@ -149,7 +149,7 @@ FL.start({
           <td style="${td}">${r.cl ? `${esc(r.cl.period)}<div style="font-size:11px">서류 ${esc(r.cl.docScore)}/${esc(r.cl.docMax)} · 지적 ${esc(r.cl.fldCount)}</div>` : `<span style="color:var(--ink-faint)">기록 없음</span>`}</td>
           <td style="${td}">${r.acN ? `${r.acN}건${r.acOpen ? `<div>${chip("warn", "미이행 " + r.acOpen)}</div>` : ""}` : "-"}</td>
           <td style="${td}">${r.ctN ? `${r.ctN}곳${r.ctDoc || r.ctEval ? `<div style="font-size:11px">서류 ${r.ctDoc} · 평가 ${r.ctEval} 미비</div>` : ""}` : "-"}</td>
-          <td style="${td}">${r.dsN ? `서류 ${r.dsN}건${r.dsOver ? `<div>${chip("warn", "경과 " + r.dsOver)}</div>` : ""}` : "서류 -"}<div style="font-size:11px">${r.plSt ? "방침 " + (r.plSt === "게시 완료" ? "게시 ✔" : esc(r.plSt)) + " · " : ""}${r.gp ? "추진계획 " + (r.gp.pct >= 0 ? r.gp.pct + "%" : "작성") : "추진계획 없음"}</div></td></tr>`).join("") || `<tr><td style="${td}" colspan="11">등록된 현장이 없습니다.</td></tr>`}
+          <td style="${td}">${r.dsN ? `서류 ${r.dsN}건${r.dsOver ? `<div>${chip("warn", "경과 " + r.dsOver)}</div>` : ""}` : "서류 -"}<div style="font-size:11px">${r.plSt ? "방침 " + (r.plSt === "게시 완료" ? "게시 ✔" : esc(r.plSt)) + " · " : ""}${r.gp ? "추진계획 달성 " + (r.gp.pct >= 0 ? r.gp.pct + "%" : "작성") : "추진계획 없음"}</div></td></tr>`).join("") || `<tr><td style="${td}" colspan="11">등록된 현장이 없습니다.</td></tr>`}
         </table></div></div>`;
     }
 

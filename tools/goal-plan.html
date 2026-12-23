@@ -16,9 +16,11 @@
 <script>
 /* =========================================================================
    현장 안전보건 목표·세부추진계획 (도구 키: gp, 컬렉션 gp_plans)  — 파일철 6-3 · 9-1-6 이행 기록
-   - 현장·연도별 1건(문서 번호: <연도>_<현장키>). 목표와 세부추진과제를 적고,
-     과제마다 월별로 계획(○)과 이행(●)을 눌러 기록합니다. 칸을 누를 때마다 빈칸 → 계획 → 이행 순으로 바뀝니다.
-   - 이행률은 이번 달까지 계획한 칸 중 이행한 비율이며, 본사 「현장 현황 집계」에 표시됩니다.
+   - 현장·연도별 1건(문서 번호: <연도>_<현장키>). 현장 소장이 만든 엑셀 양식(「세부추진계획」「이행」 2개 시트)과 같은 구성입니다.
+       목표 → (실천전략) → 세부추진과제 · 성과지표 · 정량목표 · 추진주기 · 담당 · 분기 계획(●) · 월별 이행(O) · 연간목표(회) · 달성률
+   - 달성률 = 월별 이행(O) 개수 ÷ 연간목표(회)  (엑셀 「이행」 시트의 수식과 같음)
+   - 엑셀 올리기: 현장별 엑셀 파일(여러 개 동시 가능)을 올리면 현장명을 읽어 자동으로 입력합니다.
+   - 저장 항목: title, policyLine, hasStrategy, items[], goals[](목표 문구 모음 — 다른 화면에서 사용), planned(연간목표 합), done(이행 합), pct(연간 달성률, 없으면 -1)
    ========================================================================= */
 FL.start({
   key: "gp", title: "목표·세부추진계획",
@@ -26,51 +28,198 @@ FL.start({
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc;
     let SITE = "", YEAR = String(new Date().getFullYear()), D = null;
-    const blank = () => ({ goals: [{ title: "", target: "" }], tasks: [{ task: "", owner: "", st: Array(12).fill(0) }], note: "" });
-    const id = () => YEAR + "_" + FL.key(SITE);
+    const Q = ["1분기", "2분기", "3분기", "4분기"], MS = Array.from({ length: 12 }, (_, i) => `${i + 1}월`);
+    const newItem = (goal) => ({ goal: goal || "", strategy: "", task: "", indicator: "", target: "", cycle: "", owner: "", plan: [0, 0, 0, 0], done: Array(12).fill(0), annual: 12 });
+    const blank = () => ({ title: `${YEAR}년도 현장소장 안전보건방침 세부추진계획`, policyLine: "", hasStrategy: false, items: [newItem()], note: "" });
+    const id = (y, s) => (y || YEAR) + "_" + FL.key(s || SITE);
     const curM = () => YEAR === String(new Date().getFullYear()) ? new Date().getMonth() + 1 : (YEAR < String(new Date().getFullYear()) ? 12 : 0);
-    function rate(d){ const m = curM(); let p = 0, k = 0; (d.tasks || []).forEach(t => (t.st || []).forEach((s, i) => { if(s >= 1 && i < m){ p++; if(s === 2) k++; } })); return { p, k, pct: p ? Math.round(k / p * 100) : null }; }
+    const cnt = t => (t.done || []).filter(Boolean).length;
+    const tRate = t => t.annual > 0 ? cnt(t) / t.annual : null;
+    const pctTxt = v => v == null ? "" : Math.round(v * 100) + "%";
+    function rate(d){ let p = 0, k = 0; (d.items || []).filter(t => t.task).forEach(t => { p += +t.annual || 0; k += cnt(t); }); return { p, k, pct: p ? Math.round(k / p * 100) : null }; }
+    function behind(d){ const m = curM(); if(m < 2) return 0; return (d.items || []).filter(t => t.task && t.annual > 0 && (t.done || []).slice(0, m - 1).filter(Boolean).length < Math.floor(t.annual * (m - 1) / 12)).length; }
+    /* 예전 형식(월별 ○/● 칸)으로 저장된 문서도 읽을 수 있게 변환 */
+    function norm(s){
+      const d = { ...blank(), ...s };
+      if(!Array.isArray(s.items)){
+        d.items = (s.tasks || []).map(t => ({ ...newItem(), task: t.task || "", owner: t.owner || "", done: (t.st || []).map(v => v === 2 ? 1 : 0), plan: [0, 1, 2, 3].map(q => (t.st || []).slice(q * 3, q * 3 + 3).some(v => v >= 1) ? 1 : 0) }));
+        if(!d.items.length) d.items = [newItem()];
+        const gs = (s.goals || []).filter(g => g && g.title); if(gs.length && !d.policyLine) d.policyLine = "목표 : " + gs.map((g, i) => `${"①②③④⑤⑥⑦⑧⑨"[i] || ""} ${g.title}${g.target ? `(${g.target})` : ""}`).join("   ");
+      }
+      d.items.forEach(t => { t.plan = [0, 1, 2, 3].map(i => (t.plan || [])[i] ? 1 : 0); t.done = Array.from({ length: 12 }, (_, i) => (t.done || [])[i] ? 1 : 0); if(t.annual == null || t.annual === "") t.annual = 12; });
+      return d;
+    }
 
-    $("v-p").innerHTML = `<div class="card"><h2>목표·세부추진계획</h2><div class="row3"><div><label class="first">현장</label><select id="gSite"></select></div><div><label class="first">연도</label><input id="gYear" type="number" min="2020" max="2100"></div><div><label class="first">이행률</label><input id="gRate" readonly></div></div></div><div id="gBody"></div>`;
+    const st = document.createElement("style");
+    st.textContent = `.gt{width:100%;border-collapse:collapse;font-size:12.5px}.gt th,.gt td{border:1px solid var(--line);padding:3px;vertical-align:middle}.gt th{background:var(--surface-2,#f3f5f7);font-size:12px;white-space:nowrap;padding:5px}
+      .gt input{width:100%;min-width:0;padding:5px;font-size:12.5px;box-sizing:border-box}.gt td.c{text-align:center}.gt .mb{width:100%;min-width:30px;padding:5px 0;border:1px solid var(--line);background:#fff;border-radius:5px;font-weight:800;cursor:pointer}
+      .gt .mb.on{background:#17692f;color:#fff;border-color:#17692f}.gt .qb.on{background:#1b5775;color:#fff;border-color:#1b5775}.gt .late{background:#fde8e8}`;
+    document.head.appendChild(st);
+
+    $("v-p").innerHTML = `<div class="card"><h2>목표·세부추진계획</h2><div class="row3"><div><label class="first">현장</label><select id="gSite"></select></div><div><label class="first">연도</label><input id="gYear" type="number" min="2020" max="2100"></div><div><label class="first">연간 달성률</label><input id="gRate" readonly></div></div>
+      <div class="btns"><button class="sbtn pri" type="button" id="gImp">엑셀 올리기 (여러 파일 가능)</button><input type="file" id="gFile" accept=".xlsx" multiple style="display:none"><button class="sbtn" type="button" id="gExp">엑셀 내보내기 (원본 양식)</button></div>
+      <div class="hint">현장 소장이 작성한 「세부추진계획」「이행」 엑셀을 올리면 현장명을 읽어 현장별로 자동 입력합니다. 이미 입력한 같은 연도 내용은 바뀝니다.</div></div><div id="gBody"></div>`;
     $("gYear").value = YEAR;
     async function load(){
       if(!SITE){ D = null; render(); return; }
-      try{ const s = await db.collection("gp_plans").doc(id()).get(); D = s.exists ? { ...blank(), ...s.data() } : blank(); FL.banner(""); }catch(e){ FL.onErr(e); D = blank(); }
+      try{ const s = await db.collection("gp_plans").doc(id()).get(); D = s.exists ? norm(s.data()) : blank(); FL.banner(""); }catch(e){ FL.onErr(e); D = blank(); }
       render();
     }
     function render(){
       if(!D){ $("gBody").innerHTML = `<div class="card"><div class="empty">현장을 선택해 주세요.</div></div>`; $("gRate").value = ""; return; }
-      const r = rate(D), ro = !ctx.canWrite(), dis = ro ? "disabled" : ""; $("gRate").value = r.pct == null ? "계획 없음" : `${r.pct}% (${r.k}/${r.p})`;
-      const sym = ["", "○", "●"], cm = curM();
-      $("gBody").innerHTML = `<div class="card"><h2>목표</h2>${D.goals.map((g, i) => `<div class="row2" data-g="${i}" style="margin-bottom:6px"><input data-gk="title" value="${esc(g.title)}" placeholder="안전보건 목표" ${dis}><div style="display:flex;gap:6px"><input data-gk="target" value="${esc(g.target)}" placeholder="목표치(예: 무재해 달성)" ${dis}><button class="sbtn" type="button" data-act="rmG" ${dis}>삭제</button></div></div>`).join("")}<div class="btns"><button class="sbtn" type="button" data-act="addG" ${dis}>목표 추가</button></div></div>
-        <div class="card"><h2>세부추진과제 (○ 계획 · ● 이행)</h2><div style="overflow-x:auto"><table style="width:100%;min-width:820px;border-collapse:collapse"><tr><th style="border:1px solid var(--line);padding:5px">과제</th><th style="border:1px solid var(--line);padding:5px;width:90px">담당</th>${Array.from({ length: 12 }, (_, i) => `<th style="border:1px solid var(--line);padding:5px;width:34px;${i + 1 === cm ? "background:var(--hazard-soft)" : ""}">${i + 1}</th>`).join("")}<th style="width:44px"></th></tr>
-        ${D.tasks.map((t, i) => `<tr data-t="${i}"><td style="border:1px solid var(--line);padding:3px"><input data-tk="task" value="${esc(t.task)}" ${dis}></td><td style="border:1px solid var(--line);padding:3px"><input data-tk="owner" value="${esc(t.owner)}" ${dis}></td>${t.st.map((s, m) => `<td data-m="${m}" style="border:1px solid var(--line);text-align:center;cursor:${ro ? "default" : "pointer"};user-select:none;${s === 1 && m + 1 <= cm ? "color:var(--bad);font-weight:800" : ""}">${sym[s]}</td>`).join("")}<td style="border:1px solid var(--line);text-align:center"><button class="sbtn" type="button" data-act="rmT" ${dis}>×</button></td></tr>`).join("")}</table></div>
-        <div class="hint">지난 달까지 ○로 남아 있는(이행하지 못한) 칸은 붉게 표시됩니다.</div><div class="btns"><button class="sbtn" type="button" data-act="addT" ${dis}>과제 추가</button></div>
-        <label>비고</label><textarea data-nk="note" ${dis}>${esc(D.note || "")}</textarea><button class="primary" type="button" data-act="save" ${dis}>저장</button><div class="btns"><button class="sbtn" type="button" data-act="print">출력</button></div></div>`;
+      const r = rate(D), ro = !ctx.canWrite(), dis = ro ? "disabled" : "", sg = D.hasStrategy, m = curM(), bh = behind(D);
+      $("gRate").value = r.pct == null ? "계획 없음" : `${r.pct}% (${r.k}/${r.p}회)`;
+      const inp = (i, k, ph, w) => `<td><input data-ik="${k}" value="${esc(D.items[i][k])}" ${ph ? `placeholder="${ph}"` : ""} ${dis}></td>`;
+      $("gBody").innerHTML = `<div class="card"><h2>방침·목표 문구</h2>
+        <label class="first">제목</label><input data-dk="title" value="${esc(D.title)}" ${dis}>
+        <label>현장 방침 / 목표 (엑셀 2행)</label><textarea data-dk="policyLine" rows="2" placeholder="예) 방침 : 『기본 안전수칙 준수 및 안전한 일터 조성』" ${dis}>${esc(D.policyLine)}</textarea>
+        <label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" data-dk="hasStrategy" ${sg ? "checked" : ""} ${dis} style="width:auto"> 「실천전략」 열 사용 (영종도 양식)</label></div>
+        <div class="card"><h2>세부추진과제 · 분기 계획</h2><div style="overflow-x:auto"><table class="gt" style="min-width:${sg ? 1180 : 1040}px"><tr><th style="width:130px">목표</th>${sg ? `<th style="width:120px">실천전략</th>` : ""}<th style="min-width:170px">세부추진과제</th><th style="width:120px">성과지표</th><th style="width:100px">정량목표</th><th style="width:70px">추진주기</th><th style="width:100px">담당</th>${Q.map(q => `<th style="width:40px">${q.replace("분기", "Q")}</th>`).join("")}<th style="width:56px">연간목표(회)</th><th style="width:30px"></th></tr>
+        ${D.items.map((t, i) => `<tr data-i="${i}">${inp(i, "goal", "① 목표")}${sg ? inp(i, "strategy") : ""}${inp(i, "task", "과제")}${inp(i, "indicator")}${inp(i, "target")}${inp(i, "cycle")}${inp(i, "owner")}${t.plan.map((v, q) => `<td class="c"><button type="button" class="mb qb${v ? " on" : ""}" data-q="${q}" ${dis}>${v ? "●" : ""}</button></td>`).join("")}<td><input data-ik="annual" type="number" min="0" value="${esc(t.annual)}" ${dis}></td><td class="c"><button type="button" class="sbtn" data-act="rmT" ${dis} title="삭제">✕</button></td></tr>`).join("")}</table></div>
+        <div class="btns"><button class="sbtn" type="button" data-act="addT" ${dis}>과제 추가</button></div></div>
+        <div class="card"><h2>월별 이행 (눌러서 O 표시)</h2><div class="hint" style="margin-top:0">${bh ? `<b style="color:#a32020">지난 달까지 진도보다 늦은 과제 ${bh}건</b> (연간목표 ÷ 12 × 지난 달수 기준)` : "진도에 맞게 이행 중입니다."}</div>
+        <div style="overflow-x:auto"><table class="gt" style="min-width:900px"><tr><th style="min-width:200px">세부추진과제</th>${MS.map(x => `<th style="width:38px">${x.replace("월", "")}</th>`).join("")}<th style="width:50px">이행</th><th style="width:60px">달성률</th></tr>
+        ${D.items.map((t, i) => `<tr data-i="${i}"><td style="padding:5px">${esc(t.task) || `<span style="color:var(--ink-faint)">(과제 미입력)</span>`}</td>${t.done.map((v, k) => `<td class="c ${!v && k < m - 1 && t.task ? "late" : ""}"><button type="button" class="mb${v ? " on" : ""}" data-m="${k}" ${dis}>${v ? "O" : ""}</button></td>`).join("")}<td class="c">${cnt(t)}/${esc(t.annual)}</td><td class="c"><b>${pctTxt(tRate(t))}</b></td></tr>`).join("")}</table></div>
+        <div class="hint">붉은 칸은 지난 달인데 이행(O) 표시가 없는 칸입니다. 달성률은 O 개수 ÷ 연간목표(회)입니다.</div>
+        <label>비고</label><textarea data-dk="note" ${dis}>${esc(D.note || "")}</textarea><button class="primary" type="button" data-act="save" ${dis}>저장</button><div class="btns"><button class="sbtn" type="button" data-act="print">출력 · PDF</button></div></div>`;
     }
-    $("gBody").addEventListener("input", e => { const el = e.target; if(el.dataset.gk) D.goals[+el.closest("[data-g]").dataset.g][el.dataset.gk] = el.value; else if(el.dataset.tk) D.tasks[+el.closest("[data-t]").dataset.t][el.dataset.tk] = el.value; else if(el.dataset.nk) D.note = el.value; });
-    $("gBody").addEventListener("click", async e => {
-      const c = e.target.closest("td[data-m]"); if(c && ctx.canWrite()){ const t = D.tasks[+c.closest("[data-t]").dataset.t], m = +c.dataset.m; t.st[m] = (t.st[m] + 1) % 3; render(); return; }
-      const b = e.target.closest("[data-act]"); if(!b) return;
-      if(b.dataset.act === "addG"){ D.goals.push({ title: "", target: "" }); render(); }
-      else if(b.dataset.act === "rmG"){ D.goals.splice(+b.closest("[data-g]").dataset.g, 1); render(); }
-      else if(b.dataset.act === "addT"){ D.tasks.push({ task: "", owner: "", st: Array(12).fill(0) }); render(); }
-      else if(b.dataset.act === "rmT"){ D.tasks.splice(+b.closest("[data-t]").dataset.t, 1); render(); }
-      else if(b.dataset.act === "print") FL.showDoc(doc(), true);
-      else if(b.dataset.act === "save"){
-        const r = rate(D), o = { site: SITE, year: YEAR, goals: D.goals.filter(g => g.title.trim()), tasks: D.tasks.filter(t => t.task.trim()), note: D.note || "", planned: r.p, done: r.k, pct: r.pct == null ? -1 : r.pct, updatedAt: FL.iso(), updatedByName: ctx.name };
-        try{ await db.collection("gp_plans").doc(id()).set(o, { merge: true }); FL.banner(""); alert("저장했습니다."); }catch(err){ FL.onErr(err); }
-      }
+    $("gBody").addEventListener("input", e => {
+      const el = e.target;
+      if(el.dataset.dk){ D[el.dataset.dk] = el.type === "checkbox" ? el.checked : el.value; if(el.type === "checkbox") render(); return; }
+      if(el.dataset.ik){ const t = D.items[+el.closest("[data-i]").dataset.i]; t[el.dataset.ik] = el.dataset.ik === "annual" ? (el.value === "" ? "" : +el.value) : el.value; if(el.dataset.ik === "annual"){ const r = rate(D); $("gRate").value = r.pct == null ? "계획 없음" : `${r.pct}% (${r.k}/${r.p}회)`; } }
     });
-    function doc(){
-      const sym = ["", "○", "●"], th = "border:1px solid #000;padding:3px";
-      return `<div class="fm"><h1 style="font-size:16pt;letter-spacing:2pt">${esc(YEAR)}년 안전보건 목표 및 세부추진계획</h1><div class="meta"><div>현장 : <b>${esc(SITE)}</b></div>${FL.signBox(["작성", "검토", "승인"])}</div>
-        <table><tr><th style="width:60%">안전보건 목표</th><th>목표치</th></tr>${D.goals.filter(g => g.title).map(g => `<tr><td style="text-align:left">${esc(g.title)}</td><td class="c">${esc(g.target)}</td></tr>`).join("")}</table>
-        <table style="margin-top:8px"><tr><th>세부추진과제</th><th>담당</th>${Array.from({ length: 12 }, (_, i) => `<th>${i + 1}월</th>`).join("")}</tr>${D.tasks.filter(t => t.task).map(t => `<tr><td style="text-align:left">${esc(t.task)}</td><td class="c">${esc(t.owner)}</td>${t.st.map(s => `<td class="c">${sym[s]}</td>`).join("")}</tr>`).join("")}</table><div style="margin-top:6px;font-size:9pt">○ 계획 · ● 이행</div></div>`;
+    $("gBody").addEventListener("change", e => { if(e.target.dataset.ik === "annual") render(); });
+    $("gBody").addEventListener("click", async e => {
+      const q = e.target.closest("[data-q]"); if(q && ctx.canWrite()){ const t = D.items[+q.closest("[data-i]").dataset.i], k = +q.dataset.q; t.plan[k] = t.plan[k] ? 0 : 1; render(); return; }
+      const mo = e.target.closest("[data-m]"); if(mo && ctx.canWrite()){ const t = D.items[+mo.closest("[data-i]").dataset.i], k = +mo.dataset.m; t.done[k] = t.done[k] ? 0 : 1; render(); return; }
+      const b = e.target.closest("[data-act]"); if(!b) return;
+      if(b.dataset.act === "addT"){ D.items.push(newItem((D.items[D.items.length - 1] || {}).goal)); render(); }
+      else if(b.dataset.act === "rmT"){ if(D.items.length > 1 || confirm("마지막 과제입니다. 비울까요?")){ D.items.splice(+b.closest("[data-i]").dataset.i, 1); if(!D.items.length) D.items.push(newItem()); render(); } }
+      else if(b.dataset.act === "print") FL.showDoc(doc(), true);
+      else if(b.dataset.act === "save"){ try{ await saveDoc(YEAR, SITE, D); FL.banner(""); alert("저장했습니다."); }catch(err){ FL.onErr(err); } }
+    });
+    function toSave(d, y, s){
+      const items = d.items.filter(t => t.task.trim()).map(t => ({ ...t, annual: +t.annual || 0 })), r = rate({ items });
+      const goals = []; items.forEach(t => { const g = (t.goal || "").trim(); if(g && !goals.some(x => x.title === g)) goals.push({ title: g, target: "" }); });
+      return { site: s, year: y, title: d.title || "", policyLine: d.policyLine || "", hasStrategy: !!d.hasStrategy, items, goals, note: d.note || "", planned: r.p, done: r.k, pct: r.pct == null ? -1 : r.pct, updatedAt: FL.iso() };
     }
+    const saveDoc = (y, s, d) => db.collection("gp_plans").doc(id(y, s)).set(toSave(d, y, s), { merge: true });
+
+    /* ---------- 출력 (화면·PDF·엑셀 저장) ---------- */
+    function doc(){
+      const th = "border:1px solid #000;padding:3px;font-size:8.5pt", sg = D.hasStrategy, its = D.items.filter(t => t.task);
+      const span = (k, i) => { if(i > 0 && its[i - 1][k] === its[i][k] && its[i][k]) return null; let n = 1; while(i + n < its.length && its[i + n][k] === its[i][k] && its[i][k]) n++; return n; };
+      const gcell = (k, i) => { const n = span(k, i); return n == null ? "" : `<td class="c" rowspan="${n}" style="font-weight:700">${esc(its[i][k])}</td>`; };
+      const head = (cols) => `<tr><th style="width:10%">목표</th>${sg ? `<th style="width:10%">실천전략</th>` : ""}<th style="width:${sg ? 22 : 26}%">세부추진과제</th><th style="width:${sg ? 14 : 16}%">성과지표</th><th style="width:8%">정량목표</th><th style="width:6%">추진주기</th><th style="width:9%">담당</th>${cols}</tr>`;
+      const meta = `<div class="meta"><div>현장 : <b>${esc(SITE)}</b></div>${FL.signBox()}</div>`;
+      const left = (t, i) => `${gcell("goal", i)}${sg ? gcell("strategy", i) : ""}<td>${esc(t.task)}</td><td>${esc(t.indicator)}</td><td class="c">${esc(t.target)}</td><td class="c">${esc(t.cycle)}</td><td class="c">${esc(t.owner)}</td>`;
+      return `<div class="fm" style="font-size:8.5pt"><h1 style="font-size:15pt;letter-spacing:1pt">${esc(D.title)}</h1>${D.policyLine ? `<div style="font-weight:700;margin-bottom:3px">${esc(D.policyLine)}</div>` : ""}${meta}
+        <table>${head(Q.map(q => `<th style="width:7%">${q}</th>`).join(""))}${its.map((t, i) => `<tr>${left(t, i)}${t.plan.map(v => `<td class="c">${v ? "●" : ""}</td>`).join("")}</tr>`).join("")}</table></div>
+        <div class="fm pb" style="font-size:8pt"><h1 style="font-size:15pt;letter-spacing:1pt">${esc(D.title)} — 이행</h1><div class="meta"><div>현장 : <b>${esc(SITE)}</b> · 연간 달성률 ${esc($("gRate").value)}</div></div>
+        <table>${head(MS.map(x => `<th style="width:3.4%">${x.replace("월", "")}</th>`).join("") + `<th style="width:5%">연간<br>목표</th><th style="width:5.5%">달성률</th>`)}${its.map((t, i) => `<tr>${left(t, i)}${t.done.map(v => `<td class="c">${v ? "O" : ""}</td>`).join("")}<td class="c">${esc(t.annual)}</td><td class="c">${pctTxt(tRate(t))}</td></tr>`).join("")}</table></div>`;
+    }
+
+    /* ---------- 엑셀 ---------- */
+    const loadScript = src => new Promise((res, rej) => { const el = document.createElement("script"); el.src = src; el.onload = res; el.onerror = () => rej(new Error("load")); document.head.appendChild(el); });
+    async function loadEJ(){
+      if(window.ExcelJS) return window.ExcelJS;
+      try{ await loadScript("https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"); }catch(e){ await loadScript("https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"); }
+      if(!window.ExcelJS) throw new Error("엑셀 라이브러리를 불러오지 못했습니다. 네트워크를 확인하세요.");
+      return window.ExcelJS;
+    }
+    const colL = n => { let s = ""; while(n > 0){ const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
+    async function exportXlsx(){
+      const EJ = await loadEJ(), wb = new EJ.Workbook(), its = D.items.filter(t => t.task), sg = D.hasStrategy;
+      const bd = { top: { style: "thin" }, left: { style: "thin" }, bottom: { style: "thin" }, right: { style: "thin" } };
+      const base = [["목표", 16], ...(sg ? [["실천전략", 18]] : []), ["세부추진과제", 36], ["성과지표", 26], ["정량목표", 18], ["추진주기", 11], ["담당", 18]], nb = base.length;
+      const build = (name, extra, fill) => {
+        const ws = wb.addWorksheet(name, { pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: .4, right: .4, top: .5, bottom: .5, header: .3, footer: .3 } } });
+        const total = nb + extra.length;
+        base.concat(extra).forEach((c, i) => { ws.getColumn(i + 1).width = c[1]; });
+        ws.mergeCells(1, 1, 1, total); ws.getCell(1, 1).value = D.title; ws.getCell(1, 1).font = { name: "맑은 고딕", size: 16, bold: true }; ws.getCell(1, 1).alignment = { horizontal: "center", vertical: "middle" }; ws.getRow(1).height = 30;
+        ws.mergeCells(2, 1, 2, total); ws.getCell(2, 1).value = D.policyLine || ""; ws.getCell(2, 1).font = { name: "맑은 고딕", size: 11, bold: true }; ws.getCell(2, 1).alignment = { vertical: "middle", wrapText: true }; ws.getRow(2).height = 22;
+        ws.mergeCells(3, 1, 3, total); ws.getCell(3, 1).value = `대라수건설(주) ${SITE}`; ws.getCell(3, 1).font = { name: "맑은 고딕", size: 10 }; ws.getCell(3, 1).alignment = { horizontal: "right" };
+        base.concat(extra).forEach((c, i) => { const x = ws.getCell(4, i + 1); x.value = c[0]; x.font = { name: "맑은 고딕", size: 10, bold: true }; x.alignment = { horizontal: "center", vertical: "middle", wrapText: true }; x.border = bd; x.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9D9D9" } }; });
+        ws.getRow(4).height = 24;
+        its.forEach((t, i) => {
+          const r = 5 + i, vals = [t.goal, ...(sg ? [t.strategy] : []), t.task, t.indicator, t.target, t.cycle, t.owner];
+          vals.forEach((v, k) => { ws.getCell(r, k + 1).value = v; });
+          fill(ws, r, t);
+          for(let c = 1; c <= total; c++){ const x = ws.getCell(r, c); x.border = bd; x.font = { name: "맑은 고딕", size: 10, bold: c === 1 }; x.alignment = { vertical: "middle", horizontal: (c === nb - 4 || c === nb - 3) ? "left" : "center", wrapText: true };}
+          ws.getRow(r).height = 30;
+        });
+        [1, ...(sg ? [2] : [])].forEach(col => { let s = 0; while(s < its.length){ const key = (col === 1 ? its[s].goal : its[s].strategy), kk = col === 1 ? "goal" : "strategy"; let e = s; while(e + 1 < its.length && its[e + 1][kk] === its[s][kk] && its[s][kk]) e++; if(e > s) ws.mergeCells(5 + s, col, 5 + e, col); ws.getCell(5 + s, col).alignment = { horizontal: "center", vertical: "middle", wrapText: true }; s = e + 1; } });
+        ws.pageSetup.printTitlesRow = "4:4";
+        return ws;
+      };
+      build("세부추진계획", Q.map(q => [q, 8]), (ws, r, t) => t.plan.forEach((v, k) => { ws.getCell(r, nb + 1 + k).value = v ? "●" : null; }));
+      const w2 = build("이행", [...MS.map(x => [x, 5.5]), ["연간목표(회)", 10], ["달성률", 9]], (ws, r, t) => {
+        t.done.forEach((v, k) => { ws.getCell(r, nb + 1 + k).value = v ? "O" : null; });
+        const ca = nb + 13, cr = nb + 14, f = colL(nb + 1), l = colL(nb + 12);
+        ws.getCell(r, ca).value = +t.annual || 0;
+        ws.getCell(r, cr).value = { formula: `IF(${colL(ca)}${r}=0,"",COUNTIF(${f}${r}:${l}${r},"O")/${colL(ca)}${r})` };
+        ws.getCell(r, cr).numFmt = "0%";
+      });
+      const buf = await wb.xlsx.writeBuffer();
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); a.download = `${YEAR}_안전보건방침_세부추진계획_${SITE}.xlsx`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    }
+    async function parseXlsx(file){
+      const EJ = await loadEJ(), wb = new EJ.Workbook(); await wb.xlsx.load(await file.arrayBuffer());
+      const s1 = wb.getWorksheet("세부추진계획") || wb.worksheets[0], s2 = wb.getWorksheet("이행") || wb.worksheets[1] || null;
+      const T = c => { if(!c) return ""; const x = c.isMerged && c.master ? c.master : c; let v = x.text != null ? x.text : x.value; v = v == null ? "" : String(v); return v.replace(/\s*\n\s*/g, " ").replace(/\s{2,}/g, " ").trim(); };
+      const hdr = ws => { for(let r = 1; r <= 12; r++){ const m = {}; ws.getRow(r).eachCell({ includeEmpty: false }, (c, n) => { m[T(c).replace(/\s/g, "")] = n; }); if(m["세부추진과제"]) return { r, m }; } return null; };
+      const h1 = hdr(s1); if(!h1) throw new Error("「세부추진과제」 제목 줄을 찾지 못했습니다.");
+      const g = k => h1.m[k];
+      const rows = []; let lastGoal = "", lastStr = "";
+      for(let r = h1.r + 1; r <= s1.rowCount; r++){
+        const task = T(s1.getCell(r, g("세부추진과제"))); if(!task) continue;
+        const goal = g("목표") ? T(s1.getCell(r, g("목표"))) : "", str = g("실천전략") ? T(s1.getCell(r, g("실천전략"))) : "";
+        if(goal) lastGoal = goal; if(str) lastStr = str;
+        rows.push({ r, goal: goal || lastGoal, strategy: g("실천전략") ? (str || lastStr) : "", task, indicator: g("성과지표") ? T(s1.getCell(r, g("성과지표"))) : "", target: g("정량목표") ? T(s1.getCell(r, g("정량목표"))) : "", cycle: g("추진주기") ? T(s1.getCell(r, g("추진주기"))) : "", owner: g("담당") ? T(s1.getCell(r, g("담당"))) : "", plan: Q.map(q => g(q) && T(s1.getCell(r, g(q))) ? 1 : 0), done: Array(12).fill(0), annual: 12 });
+      }
+      if(s2){
+        const h2 = hdr(s2); if(h2){
+          const key = x => h2.m[x], ann = Object.keys(h2.m).find(k => k.startsWith("연간목표"));
+          rows.forEach((t, i) => { const r = h2.r + 1 + (t.r - h1.r - 1); const ok = v => /^(o|○|●|v|✓)$/i.test(v);
+            MS.forEach((mm, k) => { if(key(mm)) t.done[k] = ok(T(s2.getCell(r, key(mm)))) ? 1 : 0; });
+            if(ann){ const raw = s2.getCell(r, h2.m[ann]).value; const n = raw && typeof raw === "object" && "result" in raw ? +raw.result : +raw; if(!isNaN(n) && raw !== null && raw !== "") t.annual = n; } });
+        }
+      }
+      rows.forEach(t => delete t.r);
+      const line = [1, 2, 3].map(r => T(s1.getCell(r, 1)) || T(s1.getCell(r, 2))), title = line[0], policyLine = line[1];
+      const where = line.concat([file.name]).join(" ");
+      return { title, policyLine, hasStrategy: !!g("실천전략"), items: rows, where };
+    }
+    const nsp = s => String(s || "").replace(/[\s()㈜]/g, "");
+    function matchSite(txt){
+      const L = FL.siteList || [], t = nsp(txt), hit = L.find(s => t.includes(nsp(s)));
+      if(hit) return hit;
+      const core = L.filter(s => nsp(s).length >= 2 && t.includes(nsp(s).slice(0, 2)));   /* 예: 「영종하늘도시」 → 영종도 */
+      return core.length === 1 ? core[0] : "";
+    }
+    $("gImp").onclick = () => { if(!ctx.canWrite()){ alert("입력 권한이 없습니다."); return; } $("gFile").value = ""; $("gFile").click(); };
+    $("gFile").onchange = async () => {
+      const files = [...$("gFile").files]; if(!files.length) return;
+      const res = [];
+      for(const f of files){
+        try{ const p = await parseXlsx(f); p.site = matchSite(p.where); p.file = f.name; p.year = (/(\d{4})\s*년/.exec(p.title) || [])[1] || YEAR; res.push(p); }
+        catch(e){ res.push({ file: f.name, err: e.message || String(e) }); }
+      }
+      for(const p of res){ if(p.err || p.site) continue; if(files.length === 1 && SITE && confirm(`「${p.file}」의 현장명을 찾지 못했습니다.\n지금 선택된 현장 「${SITE}」에 넣을까요?`)) p.site = SITE; }
+      const ok = res.filter(p => !p.err && p.site);
+      const msg = res.map(p => p.err ? `✕ ${p.file}: ${p.err}` : p.site ? `✔ ${p.file} → ${p.site} (${p.year}년, 과제 ${p.items.length}개)` : `✕ ${p.file}: 현장을 찾지 못해 건너뜁니다`).join("\n");
+      if(!ok.length){ alert(msg); return; }
+      if(!confirm(`${msg}\n\n위 ${ok.length}건을 저장합니다. 같은 현장·연도의 기존 내용은 바뀝니다. 계속할까요?`)) return;
+      let n = 0; for(const p of ok){ try{ await saveDoc(p.year, p.site, { ...blank(), title: p.title, policyLine: p.policyLine, hasStrategy: p.hasStrategy, items: p.items.map(t => ({ ...newItem(), ...t })) }); n++; }catch(e){ FL.onErr(e); } }
+      alert(`${n}건을 저장했습니다.`);
+      if(ok.some(p => p.site === SITE && p.year === YEAR)) load();
+    };
+    $("gExp").onclick = async () => { if(!D || !SITE){ alert("현장을 선택해 주세요."); return; } const b = $("gExp"); b.disabled = true; try{ await exportXlsx(); }catch(e){ alert("엑셀을 만들지 못했습니다: " + (e.message || e)); } b.disabled = false; };
+
     $("gSite").onchange = () => { SITE = $("gSite").value; load(); };
     $("gYear").onchange = () => { YEAR = String($("gYear").value || YEAR); load(); };
     FL.onSites(() => { FL.fillSite($("gSite")); const s = $("gSite").value; if(s !== SITE){ SITE = s; load(); } });
+    window.__GP = { norm, parseXlsx, matchSite, toSave, rate, behind, exportXlsx, get D(){ return D; } };
   }
 });
 </script>
