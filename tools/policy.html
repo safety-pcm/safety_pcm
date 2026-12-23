@@ -121,7 +121,9 @@ FL.start({
         <div class="hint">방침과 목표가 한 장에 함께 보이도록 가까이서 촬영하고, 게시 장소와 촬영일을 적어 주세요. 현장당 1~2장.</div>
         <div class="g2">${[0, 1].map(i => `<div class="card" style="margin:8px 0"><h2 style="font-size:14px">사진 ${i + 1}${i ? " (선택)" : ""}</h2><div id="pk${i}"></div><label>게시 장소</label><input data-pi="${i}" data-f="place" value="${esc(posts[i].place)}" placeholder="예: 현장사무소 입구 게시판" ${dis}><label>촬영일</label><input data-pi="${i}" data-f="date" type="date" value="${esc(posts[i].date)}" ${dis}></div>`).join("")}</div>
         <button class="primary" type="button" id="sSave" ${dis}>저장</button>`;
-      [0, 1].forEach(i => { if(!ro) mkPick($(`pk${i}`), stores[i], 1, () => { PK.dirty = true; }); else $(`pk${i}`).innerHTML = FL.imgs(stores[i].map(data => ({ data }))); });
+      const me = PK; let ready = false; /* 사진 선택기는 처음 그릴 때도 변경 알림을 보내므로, 그때는 '수정함'으로 보지 않음 */
+      [0, 1].forEach(i => { if(!ro) mkPick($(`pk${i}`), stores[i], 1, () => { if(ready) me.dirty = true; }); else $(`pk${i}`).innerHTML = FL.imgs(stores[i].map(data => ({ data }))); });
+      ready = true;
     }
     $("sBody").addEventListener("input", e => { const el = e.target; if(PK && el.dataset.pi){ PK.posts[+el.dataset.pi][el.dataset.f] = el.value; PK.dirty = true; } });
     $("sBody").addEventListener("click", async e => {
