@@ -116,6 +116,10 @@ function build(c){
       <tr>${Array.from({ length: 12 }, (_, i) => `<th>${i + 1}월</th>`).join("")}</tr>${mRows}
       <tr><th colspan="3">합계</th><td class="n b">${B.totAnn ? won(B.totAnn) : ""}</td><td class="n b">${B.prevEx ? won(B.prevEx) : ""}</td>${B.totMonth.slice(1).map(v => `<td class="n b">${v ? won(v) : ""}</td>`).join("")}<td class="n b">${B.totEx ? won(B.totEx) : ""}</td><td class="c b">${B.totAnn ? (B.totEx / B.totAnn * 100).toFixed(1) + "%" : ""}</td></tr></table></div>`;
 
+  /* 지출결의서 품의 내용 (월별 관리표 하단과 동일) — 세부내역 바로 뒤 가로 면 */
+  const PM = X.pumui, pmL = PM && PM.lines && PM.lines.length ? PM.lines : [];
+  const pumuiPg = pmL.length ? `<div class="mgr pg pb" data-land="1" style="page:land"><div class="lt">${Y}년도 본사 안전보건관리비 지출결의서 품의 내용</div><div class="box" style="min-height:150mm;font-size:10pt;line-height:1.55">${pmL.map(x => `<div class="ln">${esc(x)}</div>`).join("")}</div></div>` : "";
+
   /* 5. 재해발생 현황 */
   const cs = X.cases || [];
   const cRows = cs.map((x, i) => `<tr><td class="c">${i + 1}</td><td class="c">${esc(x.site)}</td><td class="c">${esc(x.co)}</td><td class="c">${fmt(x.date)}</td><td>${nl(x.what)}</td></tr>`).join("") + rows(Math.max(0, 20 - cs.length), i => `<tr><td class="c">${cs.length + i + 1}</td><td></td><td></td><td></td><td></td></tr>`);
@@ -165,7 +169,7 @@ function build(c){
 .mgr .mon{font-size:7.5pt}.mgr .mon th,.mgr .mon td{font-size:7.5pt;padding:.8mm .6mm;white-space:nowrap}.mgr .mon td:nth-child(2),.mgr .mon td:nth-child(3){white-space:normal;text-align:left}.mgr .mon tr{height:6.6mm}
 @page land{size:A4 landscape;margin:10mm}
 </style>`;
-  return css + cover + summary + p2 + p3 + p4 + land + p5 + a2 + a3;
+  return css + cover + summary + p2 + p3 + p4 + land + pumuiPg + p5 + a2 + a3;
 }
 
 window.MGF = { build, defaults, PEST, SUM_LABELS };

@@ -64,6 +64,17 @@ async function budget(db, year){
   return { year, rows: cur, totAnn: sum(cur, "ann"), totEx: sum(cur, "ex"), prevAnn: sum(prev, "ann"), prevEx: sum(prev, "ex"), totMonth: Array.from({ length: 13 }, (_, i) => i ? cur.reduce((s, r) => s + r.mm[i], 0) : 0) };
 }
 
+/* ---- 지출결의서 품의 내용 (월별 관리표 하단과 동일: 직접 입력값 우선, 없으면 등록된 지출결의서로 자동) ---- */
+async function pumui(db, year){
+  const now = new Date(), maxM = year === now.getFullYear() ? now.getMonth() + 1 : 12;
+  const [bc, resq] = await Promise.all([safe(db.collection("ex_config").doc("budget" + year).get(), null), safe(db.collection("ex_config").where("kind", "==", "res").get(), { docs: [] })]);
+  const d = bc && bc.exists ? bc.data() : {}, items = d.items || DEF_ITEMS, manual = String(d.pumui || "").trim();
+  if(manual) return { text: manual, lines: manual.split("\n").filter(x => x.trim()) };
+  const res = resq.docs.map(x => x.data()).filter(r => String(r.date || "").startsWith(year + "-") && Number(String(r.date).slice(5, 7)) <= maxM).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.createdAt < b.createdAt ? -1 : 1));
+  const lines = res.map((r, i) => { const it = items.find(x => String(x.id) === String(r.itemId)); return (i + 1) + ". " + String(r.date).slice(0, 7).replace("-", ".") + ". " + (r.title || "") + (r.amount > 0 ? " " + Math.round(r.amount).toLocaleString("ko-KR") + "원" : "") + (r.tag ? "(" + r.tag + ")" : "") + (it ? "_" + it.title : ""); });
+  return { text: lines.join("\n"), lines };
+}
+
 /* ---- 재해 발생 (당사 시공 사고) ---- */
 async function cases(db, year){
   const q = await safe(db.collection("ir_cases").orderBy("date", "desc").limit(1000).get(), { docs: [] });
@@ -94,5 +105,5 @@ async function cx(db, year){
   return d && d.rows && d.rows.length ? d.rows.map(x => ({ g: x.g || "", t: x.t || "", c: x.c || "", r: x.r || "", o: x.o || "", n: x.n || "" })) : [];
 }
 
-window.MGD = { budget, cases, goals, cx, load: async (db, year) => { const [b, c, g, x] = await Promise.all([budget(db, year), cases(db, year), goals(db, year), cx(db, year)]); return { budget: b, cases: c, goals: g, cx: x }; } };
+window.MGD = { budget, pumui, cases, goals, cx, load: async (db, year) => { const [b, c, g, x, pm] = await Promise.all([budget(db, year), cases(db, year), goals(db, year), cx(db, year), pumui(db, year)]); return { budget: b, cases: c, goals: g, cx: x, pumui: pm }; } };
 })();

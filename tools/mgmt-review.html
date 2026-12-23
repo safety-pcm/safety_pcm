@@ -195,8 +195,11 @@ FL.start({
     }
 
     /* ---------- 출력 ---------- */
-    $("mPrint").onclick = () => {
-      const r = collect(), A = (r.approvedDate && r.snap) ? r.snap : AUTO; if(!A) return;
+    $("mPrint").onclick = async () => {
+      const r = collect(); let A = (r.approvedDate && r.snap) ? r.snap : AUTO; if(!A) return;
+      /* 출력할 때마다 최신 「현안사항·이해관계자 요구사항」과 지출결의서 품의 내용을 다시 읽어 반영 (승인 시점 자료에 없거나 그 뒤에 저장한 경우 포함) */
+      const [cx, pm] = await Promise.all([MGD.cx(db, Y).catch(() => []), MGD.pumui(db, Y).catch(() => null)]);
+      A = { ...A, ex: { ...(A.ex || {}), ...(cx.length ? { cx } : {}), ...(pm ? { pumui: pm } : {}) } };
       /* 회사 양식(경영검토 보고서.hwpx) 구성 그대로: 표지·요약·1~8 · 가로 월별표 · 붙임 2·3 */
       const prevT = [A.prev ? autoText("prev", A) : "", ((r.opinions || {}).prev || "").trim()].filter(Boolean).join("\n");
       FL.showDoc(MGF.build({ Y, r, A, fmt, items9: ITEMS9.map(([k, t]) => [k, t]), prevText: prevT, itname: ITNAME }), false);
