@@ -353,7 +353,7 @@ const MODES = {
       { label: "5-2 · 5-3  조직·협의", items: [
         { id:"site.org", title:"선임 현황 대장(5-2)", icon:"idcard", key:"ap", url:"tools/appointment.html", cab:"현장 5-2",
           docs:["5-2-1 방침 및 목표 사진","5-2-2 현장 안전관리조직도","5-2-3 안전보건총괄책임자 지정서","5-2-4 안전보건관리책임자 선임서","5-2-5 안전관리자·보건관리자 선임서","5-2-6 관리감독자 지정서","5-2-7 업무분장표","5-2-8 안전보건조정자 선임(지정)서"] },
-        { id:"site.pol", title:"방침 게시 사진(5-2-1)", icon:"check", key:"pl", url:"tools/policy.html", hash:"site", cab:"현장 5-2",
+        { id:"site.pol", title:"방침·목표 게시 사진(5-2-1)", icon:"check", key:"pl", url:"tools/policy.html", hash:"site", cab:"현장 5-2",
           docs:["5-2-1 방침 및 목표 사진"] },
         { id:"site.chart", title:"현장 조직도·협력업체", icon:"idcard", key:"pc", url:"tools/site-org.html", cab:"현장 5-2",
           docs:["5-2-2 현장 안전관리조직도"] },
@@ -654,6 +654,38 @@ function renderDash(){
   const scope = state.mode === "site" ? (state.site || "현장을 선택해 주세요") : "전체 현장";
   $("viewDash").innerHTML = `<div class="dash-head"><h2>${esc(MODES[state.mode].title)}</h2><span class="sub">${esc(scope)} · ${dateStr}</span></div>
     <div class="dash"><div class="dash-main">${cfg.main.map(widgetHTML).join("")}</div><div class="dash-rail">${cfg.rail.map(widgetHTML).join("")}</div></div>`;
+  if(state.mode === "site") loadPolicyWidget();
+}
+
+/* 현장 대시보드 「안전보건 방침·목표」 칸 — 방침(pl_policy) · 게시 여부(pl_site) · 올해 목표와 이행률(gp_plans)을 읽어 표시 */
+let _plTok = 0;
+async function loadPolicyWidget(){
+  const site = state.site, tok = ++_plTok;
+  const put = html => { if(tok !== _plTok) return; if(html == null) delete state.widgetHTML.policy; else state.widgetHTML.policy = html; const el = document.querySelector('[data-w="policy"] .w-body'); if(el && html != null) el.innerHTML = html; };
+  if(!site){ put(null); return; }
+  const E = t => esc(String(t == null ? "" : t)), key = site.replace(/[\/\s.#$\[\]]+/g, "_"), yr = String(new Date().getFullYear());
+  try{
+    const db = SA.db;
+    const ps = await db.collection("pl_policy").orderBy("publishDate", "desc").limit(1).get();
+    const p = ps.docs[0] ? { id: ps.docs[0].id, ...ps.docs[0].data() } : null;
+    let st = "미게시", g = null;
+    if(p){
+      const sd = await db.collection("pl_site").doc(p.id + "__" + key).get();
+      if(sd.exists && sd.data().photoCount > 0) st = "게시 완료";
+      else { const o = await db.collection("pl_site").where("site", "==", site).get(); if(o.docs.some(d => d.data().photoCount > 0)) st = "재게시 필요"; }
+    }
+    const gd = await db.collection("gp_plans").doc(yr + "_" + key).get(); if(gd.exists) g = gd.data();
+    const goals = g ? (g.goals || []).filter(x => x && x.title) : [];
+    const col = st === "게시 완료" ? "#17692f" : st === "재게시 필요" ? "#8a5a00" : "#a32020", bg = st === "게시 완료" ? "#e6f4ea" : st === "재게시 필요" ? "#fff3d6" : "#fde8e8";
+    put(`<div style="font-size:12.5px;line-height:1.55">
+      ${p ? `<div style="font-weight:700;margin-bottom:3px">${E(p.version)} <span style="background:${bg};color:${col};border-radius:6px;padding:1px 7px;font-size:11.5px">${E(st)}</span></div><div style="white-space:pre-wrap;max-height:96px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px;margin-bottom:6px">${E(p.content || "")}</div>` : `<div style="color:var(--ink-soft);margin-bottom:6px">공표된 방침이 아직 없습니다.</div>`}
+      <div style="font-weight:700">${yr}년 목표${g && g.pct >= 0 ? ` <span style="font-weight:400">· 이행률 ${E(g.pct)}%</span>` : ""}</div>
+      ${goals.length ? goals.map((x, i) => `<div>${i + 1}. ${E(x.title)}${x.target ? ` (${E(x.target)})` : ""}</div>`).join("") : `<div style="color:#a32020">목표가 아직 입력되지 않았습니다.</div>`}
+      <button type="button" class="w-more" style="margin-top:6px" data-go="site.pol">게시 사진 올리기 ›</button></div>`);
+  }catch(e){
+    console.warn("policy widget", e);
+    put(`<div class="w-empty"><div class="w-hint">방침·목표를 불러오지 못했습니다. (열람 권한을 확인해 주세요)</div></div>`);
+  }
 }
 
 /* 칸에 내용 넣기:  Toolbox.setWidget("remain", "<ul>…</ul>")   /  내용 지우기: Toolbox.setWidget("remain", null) */
