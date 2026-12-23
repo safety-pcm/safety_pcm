@@ -211,7 +211,7 @@ FL.start({
       const ph = await polPhotos(p), cells = await siteCells(p);
       const hq = p.hq || [{}, {}], sp = (p.spreads || []).filter(s => s && (s.kind || s.name || s.date));
       const spRows = Array.from({ length: Math.max(5, sp.length) }, (_, i) => sp[i] || {});
-      let h = PSTY + `<div class="fm pgx"><h1 style="font-size:16pt;letter-spacing:2pt">안전보건경영방침 공표 증빙</h1><div class="meta" style="flex:none"><div>${esc(p.version || "")}</div>${FL.signBox(["작성", "승인(CSO)"])}</div>
+      let h = PSTY + `<div class="fm pgx"><h1 style="font-size:16pt;letter-spacing:2pt">안전보건경영방침 공표 증빙</h1><div class="meta" style="flex:none"><div>${esc(p.version || "")}</div>${FL.signBox()}</div>
         <table><tr><th style="width:18%">방침 승인일</th><td class="c">${esc(fm(p.approveDate))}</td><th style="width:18%">승인자</th><td class="c">${esc(p.approver || "")}</td></tr>
         <tr><th>공표일</th><td class="c">${esc(fm(p.publishDate))}</td><th>공표 담당</th><td class="c">안전보건경영실</td></tr>
         <tr><th>방침 내용</th><td colspan="3" style="text-align:left;white-space:pre-wrap">${esc(p.content || "")}</td></tr></table>
@@ -270,6 +270,12 @@ FL.start({
       const wb = new EJ.Workbook(); await wb.xlsx.load(buf.buffer);
       const [w1, w2, w3, w4] = wb.worksheets;
       /* 1. 공표 증빙 */
+      /* 결재란: 회사 기본 '작성·검토·확인·승인' 4칸 (E~H열, 같은 폭) */
+      ["A1:E3", "F1:F3"].forEach(m => { try{ w1.unMergeCells(m); }catch(e){} });
+      w1.getColumn(6).width = 13;
+      ["E", "F"].forEach(col => { [1, 2, 3].forEach(r => { w1.getCell(col + r).style = { ...w1.getCell("G" + r).style }; }); });
+      ["작성", "검토", "확인", "승인"].forEach((t, i) => setV(w1, "EFGH"[i] + "1", t));
+      w1.mergeCells("A1:D3"); w1.mergeCells("E2:E3"); w1.mergeCells("F2:F3");
       setV(w1, "C5", fm(p.approveDate)); setV(w1, "G5", p.approver || "안전보건경영최고책임자(CSO)"); setV(w1, "C6", fm(p.publishDate));
       setV(w1, "C7", p.content || ""); const c7 = w1.getCell("C7"); c7.alignment = { ...(c7.alignment || {}), wrapText: true, vertical: "top", horizontal: "left" };
       const lines = String(p.content || "").split("\n").reduce((a, l) => a + Math.max(1, Math.ceil(l.length / 34)), 0); w1.getRow(7).height = Math.max(42, lines * 16);
