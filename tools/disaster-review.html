@@ -2325,7 +2325,7 @@ async function boot(){
       const added = siteOrder.filter(id => !subscribedSiteIds.has(id));
       added.forEach(id => subscribeRecord(currentPeriod, id));
 
-      if(currentView!=='dashboard' && !siteRegistry[currentView]) currentView = 'dashboard';
+      if(currentView!=='dashboard' && currentView!=='__hq' && !siteRegistry[currentView]) currentView = 'dashboard';
       if(sameList && !added.length && (currentView==='dashboard' || document.getElementById('field-name'))){
         renderTabs();
         if(currentView==='dashboard') renderDashboard(); else syncSiteView(currentView);
@@ -2338,5 +2338,7 @@ async function boot(){
 
 boot();
 </script>
+<script src="fu-lib.js"></script>
+<script src="dr-audit.js"></script>
 
 </body></html>
