@@ -49,14 +49,14 @@ function build(c){
   const rows = (n, make) => Array.from({ length: n }, (_, i) => make(i)).join("");
 
   /* 표지 */
-  const cover = `<div class="mgr pg cover"><h1 class="ct">안전보건경영시스템 경영검토 보고</h1><div class="cd"><span>작 성 부 서 :</span><b>안전보건경영실</b></div>${logo ? `<div class="cl"><img src="${logo}" alt="대라수건설 주식회사"></div>` : ""}</div>`;
+  const cover = `<div class="mgr pg cover"><h1 class="ct">${Y}년도<br>안전보건경영시스템 경영검토 보고</h1><div class="cd"><span>작 성 부 서 :</span><b>안전보건경영실</b></div>${logo ? `<div class="cl"><img src="${logo}" alt="대라수건설 주식회사"></div>` : ""}</div>`;
 
   /* 요약 */
   const basis = lines(f.basis != null && f.basis !== "" ? f.basis : D.basis, "○");
   const sumRows = SUM_LABELS.map((l, i) => `<tr><td class="c">${esc(l)}</td><td class="t">${nl((f.sumOv || {})[i] || D.sum[i])}</td></tr>`).join("");
   const plan = (f.plan && f.plan.length ? f.plan.map(p => [p.t, p.d]) : D.plan);
   const planRows = plan.map(p => `<tr><td>○ ${nl(p[0])}</td><td>: ${nl(p[1])}</td></tr>`).join("");
-  const summary = `<div class="mgr pg pb"><div class="sbox"><div class="stt">ISO 45001 경영검토 보고(요약)</div><div class="sbd">
+  const summary = `<div class="mgr pg pb"><div class="sbox"><div class="stt">${Y}년도 ISO 45001 경영검토 보고(요약)</div><div class="sbd">
       <div class="sh">1. 추진배경</div>${lines(f.bg != null && f.bg !== "" ? f.bg : D.bg, "○")}
       <div class="sh">2. 관련근거</div>${basis}
       <div class="sh">3. 검토결과</div>${lines(f.concl != null && f.concl !== "" ? f.concl : D.concl, "○")}<div class="ln">○ 세부내용</div>
@@ -89,7 +89,7 @@ function build(c){
     }).join("");
   }
   const p2 = `<div class="mgr pg pb">${H("1. 전회 경영검토결과 및 피드백")}<div class="box" style="min-height:${cxRows.length ? 12 : 24}mm">${feed}</div>
-      ${H("2. 안전보건과 관련된 내·외부 현황사항")}<table class="pest" style="${cxRows.length ? pestCss + ";height:224mm" : "height:196mm"}"><colgroup><col style="width:${cxRows.length ? 8 : 15}%"><col style="width:${cxRows.length ? 36 : 28}%"><col style="width:${cxRows.length ? 14 : 17}%"><col style="width:${cxRows.length ? 22 : 26}%"><col style="width:${cxRows.length ? 20 : 14}%"></colgroup><tr><th>구 분</th><th>내·외부\n현안사항</th><th>이해관계자</th><th>요구사항</th><th>비 고</th></tr>${pestBody}</table></div>`;
+      ${H("2. 안전보건과 관련된 내·외부 현황사항")}<table class="pest" style="${cxRows.length ? pestCss + "" : ""}"><colgroup><col style="width:${cxRows.length ? 8 : 15}%"><col style="width:${cxRows.length ? 36 : 28}%"><col style="width:${cxRows.length ? 14 : 17}%"><col style="width:${cxRows.length ? 22 : 26}%"><col style="width:${cxRows.length ? 20 : 14}%"></colgroup><tr><th>구 분</th><th>내·외부\n현안사항</th><th>이해관계자</th><th>요구사항</th><th>비 고</th></tr>${pestBody}</table></div>`;
 
   /* 3. 목표 및 세부추진 성과측정 */
   const goals = X.goals || [], why = f.why || {};
@@ -98,13 +98,13 @@ function build(c){
     const miss = g.pct != null && g.pct < 100;
     return `<tr>${first ? `<td class="c" rowspan="${n}" style="font-weight:700">${esc(g.site)}</td>` : ""}<td class="t">${nl(g.goal)}</td><td class="t">${nl(g.tasks.map(t => "· " + t).join("\n"))}</td><td class="c">100</td><td class="c">${g.pct == null ? "" : g.pct}</td><td class="t">${miss ? nl(why[g.site + "||" + g.goal]) : ""}</td></tr>`;
   }).join("") + rows(Math.max(0, 8 - goals.length), () => `<tr><td></td><td></td><td></td><td></td><td></td><td></td></tr>`);
-  const p3 = `<div class="mgr pg pb">${H("3. 안전보건경영 목표 및 세부추진 성과측정")}<table class="goal" style="height:252mm"><colgroup><col style="width:15%"><col style="width:20%"><col style="width:27%"><col style="width:9%"><col style="width:9%"><col style="width:20%"></colgroup>
+  const p3 = `<div class="mgr pg pb">${H("3. 안전보건경영 목표 및 세부추진 성과측정")}<table class="goal"><colgroup><col style="width:15%"><col style="width:20%"><col style="width:27%"><col style="width:9%"><col style="width:9%"><col style="width:20%"></colgroup>
       <tr><th rowspan="2">현장명</th><th rowspan="2">안전보건목표</th><th rowspan="2">세부추진계획</th><th colspan="2">추 진 실 적</th><th rowspan="2">미달성 원인</th></tr><tr><th>목표치\n(%)</th><th>달성률\n(%)</th></tr>${gRows}</table></div>`;
 
   /* 4. 본사 예산편성 사용 실적 (백만원) */
   const B = X.budget || { rows: [], totAnn: 0, totEx: 0, prevAnn: 0, prevEx: 0, totMonth: Array(13).fill(0), year: +Y };
   const bRows = B.rows.map(x => `<tr><td class="c">${esc(x.id)}</td><td>${nl(x.title)}</td><td>${nl([x.apply, x.note].filter(Boolean).join(" · "))}</td><td class="n">${mil(x.prevAnn)}</td><td class="n">${mil(x.prevEx)}</td><td class="n">${mil(x.ann)}</td><td class="n">${mil(x.ex)}</td></tr>`).join("") + rows(Math.max(0, 12 - B.rows.length), i => `<tr><td class="c">${B.rows.length + i + 1}</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`);
-  const p4 = `<div class="mgr pg pb">${H(`4. ${Y}년도 본사 예산편성 사용 실적`)}<div class="unit">(단위 : 백만원)</div><table class="bud" style="height:246mm"><colgroup><col style="width:7%"><col style="width:30%"><col style="width:23%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"></colgroup>
+  const p4 = `<div class="mgr pg pb">${H(`4. ${Y}년도 본사 예산편성 사용 실적`)}<div class="unit">(단위 : 백만원)</div><table class="bud"><colgroup><col style="width:7%"><col style="width:30%"><col style="width:23%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"></colgroup>
       <tr><th colspan="3" rowspan="2">구분</th><th colspan="2">${+Y - 1}</th><th colspan="2">${Y}</th></tr><tr><th>예산</th><th>집행</th><th>예산</th><th>집행</th></tr>
       <tr><th colspan="3">계</th><td class="n b">${mil(B.prevAnn)}</td><td class="n b">${mil(B.prevEx)}</td><td class="n b">${mil(B.totAnn)}</td><td class="n b">${mil(B.totEx)}</td></tr>
       <tr><th>NO</th><th>항목</th><th>세부항목</th><td></td><td></td><td></td><td></td></tr>${bRows}
@@ -148,6 +148,7 @@ function build(c){
 
   const css = `<style>
 .mgr{font-family:'Malgun Gothic','맑은 고딕','Noto Sans KR',sans-serif;color:#000;font-size:10pt;line-height:1.45}
+.mgr{padding:0 .9mm;box-sizing:border-box}.mgr.pg.pb:not(.bdp){min-height:268mm;display:flex;flex-direction:column}.mgr.pg.pb:not(.bdp)>table.pest,.mgr.pg.pb:not(.bdp)>table.goal,.mgr.pg.pb:not(.bdp)>table.bud{flex:1 1 auto}
 .mgr.cover{display:flex;flex-direction:column;align-items:center;min-height:262mm}
 .mgr .ct{margin-top:52mm;font-size:25pt;font-weight:700;text-align:center;letter-spacing:1pt}
 .mgr .cd{margin-top:84mm;font-size:13pt;text-align:center}.mgr .cd span{letter-spacing:3pt;margin-right:8pt}.mgr .cd b{font-weight:400}
@@ -155,7 +156,7 @@ function build(c){
 .mgr .h{font-size:15pt;font-weight:700;margin:2mm 0 2.5mm}
 .mgr .unit{text-align:right;font-size:9pt;margin:0 0 1mm}
 .mgr .sbox{border:1px solid #000}.mgr .stt{border-bottom:1px solid #000;text-align:center;font-size:17pt;font-weight:700;padding:3.5mm 0;background:#fff}
-.mgr .sbox{box-sizing:border-box;width:100%}.mgr .sbd{padding:6mm 6mm 8mm;min-height:250mm;font-size:12.5pt}.mgr .sh{font-weight:700;margin-top:5mm}.mgr .sbd .sh:first-child{margin-top:0}
+.mgr .sbox{box-sizing:border-box;width:100%;flex:1;display:flex;flex-direction:column}.mgr .sbd{flex:1;padding:6mm 6mm 8mm;font-size:12.5pt}.mgr .sh{font-weight:700;margin-top:5mm}.mgr .sbd .sh:first-child{margin-top:0}
 .mgr .ln{margin:1mm 0 1mm 4mm;white-space:pre-wrap;word-break:keep-all}.mgr .ln.sub{font-weight:700;margin-top:3mm}
 .mgr .box{border:1px solid #000;padding:3.5mm 4mm;font-size:11pt;margin-bottom:3mm}.mgr .box .ln{margin-left:0}
 .mgr .ap{text-align:right;margin-top:6mm;font-size:10.5pt}
