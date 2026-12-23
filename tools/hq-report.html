@@ -403,6 +403,7 @@ table{border-collapse:collapse;width:100%}
   </div>
 </div>
 
+<script src="fu-lib.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -838,6 +839,14 @@ async function saveReport(){
       updatedAt: now, createdAt: state.createdAt
     };
     await reportsCol().doc(state.reportId).set(body);
+    /* 후속조치 관리대장 자동 등록(화면·인쇄 양식은 그대로). 관리자 권한이 없거나 실패해도 보고서 저장에는 영향 없음 */
+    try{
+      const n = String(state.findings || "").split("\n").filter(l => /^\s*(-|·|•|\d+[.)]|[①-⑩])/.test(l)).length;
+      if(window.FU && n > 0 && state.site){
+        await FU.upsertAuto(db, { id: "hq_" + state.reportId, kind: "본사 담당점검", site: state.site, noticeDate: state.d4 || state.d2 || state.d1 || FU.today(),
+          doc: `${state.kind || "점검"} ${state.d1 || ""}${state.d2 && state.d2 !== state.d1 ? "~" + state.d2 : ""} 본사점검 조치결과보고서`.replace(/\s+/g, " ").trim(), findings: n, src: "hq-report" });
+      }
+    }catch(e){ console.warn("후속조치 대장 자동 등록 생략", e); }
     dirty = false;
     $("editorTitle").textContent = state.site || "보고서";
     updateSaveStatus("저장됨 · 방금 전");
