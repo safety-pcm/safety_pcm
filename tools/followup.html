@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>후속조치 관리대장</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "fu";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+<script src="fu-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   후속조치 관리대장 (도구 키: fu, 컬렉션 fu_items)
+   - 점검 1회(또는 지시전 1건) = 1줄. 지적사항 건별 내용은 점검표·회신 문서로 갈음합니다.
+   - 구분: 본사 담당점검(월) · CSO 점검(분기) · 반기 이행점검 · 내부심사 · 경영자검토 · 지시전
+   - 회신 기한 · 미완료 건수 · 상태 · 지연일수는 자동 계산 (규칙은 fu-lib.js 맨 위 주석)
+   - 반기 이행점검·내부심사·경영자검토 결과는 해당 화면에서 저장하면 이 대장에 자동으로 1줄 등록됩니다. (auto:true)
+   - 권한: 관리자·본사담당자 = 전체 입력 / 현장담당자 = 자기 현장 행의 회신일·완료 건수만 입력 / 열람자 = 조회
+   ========================================================================= */
+FL.start({
+  key: "fu", title: "후속조치 관리대장",
+  tabs: [["l", "관리대장"], ["s", "현황 (조치율·지연)"]],
+  hashMap: { ledger: "l", status: "s" },
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc;
+    const full = ctx.role === "admin" || ctx.role === "hq";
+    let ROWS = [], EDIT = null, MYSITE = "";
+    db.collection("users").doc(ctx.uid).get().then(s => { const d = s.exists ? s.data() : {}; MYSITE = d.site || d.siteName || ""; renderL(); }).catch(() => {});
+    const fe = r => full ? ctx.canWrite() : (ctx.canWrite() && ctx.role === "field" && MYSITE && r.site === MYSITE);   /* 이 행을 (일부라도) 고칠 수 있는가 */
+    const CHIP = { "진행": "info", "지연": "bad", "확인 중": "warn", "완료": "good", "재조치": "warn" };
+    const chip = st => `<span class="tag ${CHIP[st] || "off"}">${esc(st)}</span>`;
+    const fmt = s => s ? s.slice(2).replace(/-/g, ".") : "";
+    const yr = r => (r.noticeDate || "").slice(0, 4);
+
+    const st0 = document.createElement("style");
+    st0.textContent = `.ft{width:100%;border-collapse:collapse;font-size:12px}.ft th,.ft td{border:1px solid var(--line);padding:4px 5px;vertical-align:middle;text-align:center}.ft th{background:var(--surface-2,#f3f5f7);white-space:nowrap;font-size:11.5px}.ft td.l{text-align:left}.ft tbody tr{cursor:pointer}.ft tbody tr:hover{background:#f6f9fb}.ft tr.late td{background:#fff5f5}
+      .fsum{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.fsum .tag{font-size:12.5px;padding:3px 10px}.ro{background:var(--surface-2,#f3f5f7)!important}.gx{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}@media(max-width:760px){.gx{grid-template-columns:1fr 1fr}}`;
+    document.head.appendChild(st0);
+
+    $("v-l").innerHTML = `<div class="card"><h2>후속조치 관리대장</h2>
+      <div class="filters"><select id="fYear"></select><select id="fKind"></select><select id="fSite"></select><select id="fSt"></select></div>
+      <div class="btns"><button class="sbtn pri" id="fNew" type="button">+ 새 항목</button><button class="sbtn" id="fPrint" type="button">출력 · PDF · 엑셀</button></div>
+      <div class="fsum" id="fSum"></div>
+      <div style="overflow-x:auto"><table class="ft" style="min-width:1250px"><thead><tr><th>통보일</th><th>구분</th><th>현장</th><th>근거 문서</th><th>지적</th><th>장기<br>조치</th><th>변경<br>기한</th><th>회신<br>기한</th><th>회신일</th><th>완료</th><th>미완료</th><th>확인일</th><th>확인자</th><th>상태</th><th>지연<br>일수</th><th>주간회의<br>상정일</th><th>비고</th></tr></thead><tbody id="fBody"></tbody></table></div>
+      <div class="hint">줄을 누르면 아래 입력창이 열립니다. 회신 기한 · 미완료 · 상태 · 지연일수는 자동 계산됩니다. 「자동」 표시는 점검 결과 저장 시 자동 등록된 줄입니다.</div></div>
+      <div class="card" id="fForm" style="display:none"></div>`;
+    $("v-s").innerHTML = `<div class="card"><h2>현황</h2><div class="filters"><select id="sYear"></select></div><div id="sBody"></div></div>`;
+
+    const years = () => { const s = new Set(ROWS.map(yr).filter(Boolean)); s.add(String(new Date().getFullYear())); return [...s].sort().reverse(); };
+    const opt = (v, t) => `<option value="${esc(v)}">${esc(t == null ? v : t)}</option>`;
+    function fillFilters(){
+      const keep = id => $(id).value;
+      const y1 = keep("fYear") || String(new Date().getFullYear()), y2 = keep("sYear") || y1;
+      const Y = years();
+      $("fYear").innerHTML = opt("", "전체 연도") + Y.map(y => opt(y, y + "년")).join(""); $("fYear").value = Y.includes(y1) || y1 === "" ? y1 : "";
+      $("sYear").innerHTML = Y.map(y => opt(y, y + "년")).join(""); $("sYear").value = Y.includes(y2) ? y2 : Y[0];
+      const k = keep("fKind"), s = keep("fSite"), t = keep("fSt");
+      $("fKind").innerHTML = opt("", "전체 구분") + FU.KINDS.map(x => opt(x)).join(""); $("fKind").value = k;
+      $("fSite").innerHTML = opt("", "전체 현장") + siteOpts().map(x => opt(x)).join(""); $("fSite").value = s;
+      $("fSt").innerHTML = opt("", "전체 상태") + ["진행", "지연", "확인 중", "완료", "재조치"].map(x => opt(x)).join(""); $("fSt").value = t;
+    }
+    const siteOpts = () => [...new Set([...(FL.siteList || []), "본사", ...ROWS.map(r => r.site).filter(Boolean)])];
+    const filtered = () => ROWS.filter(r => (!$("fYear").value || yr(r) === $("fYear").value) && (!$("fKind").value || r.kind === $("fKind").value) && (!$("fSite").value || r.site === $("fSite").value) && (!$("fSt").value || FU.calc(r).st === $("fSt").value));
+
+    function renderL(){
+      const L = filtered(), cnt = { "진행": 0, "지연": 0, "확인 중": 0, "완료": 0, "재조치": 0 };
+      $("fBody").innerHTML = L.length ? L.map(r => { const c = FU.calc(r); cnt[c.st]++;
+        return `<tr data-id="${esc(r.id)}" class="${c.st === "지연" ? "late" : ""}"><td>${fmt(r.noticeDate)}</td><td class="l">${esc(r.kind)}${r.auto ? ` <span class="tag off">자동</span>` : ""}</td><td>${esc(r.site)}</td><td class="l">${esc(r.doc)}</td><td>${r.findings ?? 0}</td><td>${r.longTerm ? "○" : ""}</td><td>${fmt(r.changeDue)}</td><td>${fmt(c.due)}</td><td>${fmt(r.replyDate)}</td><td>${r.doneCount ?? 0}</td><td>${c.open}</td><td>${fmt(r.confirmDate)}</td><td>${esc(r.confirmer)}</td><td>${chip(c.st)}</td><td>${c.late || ""}</td><td>${fmt(r.meetingDate)}</td><td class="l">${esc(r.note)}</td></tr>`; }).join("")
+        : `<tr><td colspan="17" style="padding:18px;color:var(--ink-faint)">해당하는 항목이 없습니다.</td></tr>`;
+      $("fSum").innerHTML = `<span class="tag off">${L.length}건</span>` + Object.entries(cnt).filter(([, n]) => n).map(([k, n]) => `<span class="tag ${CHIP[k]}">${k} ${n}</span>`).join("");
+      $("fNew").style.display = full && ctx.canWrite() ? "" : "none";
+    }
+    ["fYear", "fKind", "fSite", "fSt"].forEach(id => $(id).onchange = renderL);
+    $("fBody").onclick = e => { const tr = e.target.closest("tr[data-id]"); if(tr) openForm(ROWS.find(r => r.id === tr.dataset.id)); };
+    $("fNew").onclick = () => openForm({ id: "", noticeDate: FU.today(), kind: FU.KINDS[0], site: $("fSite").value || "", doc: "", findings: 0, longTerm: false, changeDue: "", replyDate: "", doneCount: 0, confirmDate: "", confirmer: "", meetingDate: "", note: "" });
+
+    /* ---------- 입력창 ---------- */
+    function openForm(r){
+      if(!r) return; EDIT = { ...r };
+      const edAll = full && ctx.canWrite(), edReply = fe(r) || (!r.id && edAll);
+      const dis = (all) => (all ? edAll : edReply) ? "" : "disabled";
+      const ff = $("fForm"); ff.style.display = "";
+      ff.innerHTML = `<h2>${r.id ? "항목 수정" : "새 항목"}${r.auto ? ` <span class="tag off">자동 등록</span>` : ""}</h2>
+        <div class="gx"><div><label class="first">통보일</label><input type="date" data-k="noticeDate" value="${esc(r.noticeDate)}" ${dis(1)}></div>
+        <div><label class="first">구분</label><select data-k="kind" ${dis(1)}>${FU.KINDS.map(k => `<option ${k === r.kind ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></div>
+        <div><label class="first">현장</label><select data-k="site" ${dis(1)}><option value=""></option>${siteOpts().map(s => `<option ${s === r.site ? "selected" : ""}>${esc(s)}</option>`).join("")}</select></div>
+        <div><label class="first">지적 건수</label><input type="number" min="0" data-k="findings" value="${esc(r.findings ?? 0)}" ${dis(1)}></div></div>
+        <label>근거 문서</label><input data-k="doc" value="${esc(r.doc)}" placeholder="예) 2026년 하반기 중처법 이행점검 결과 통보(2026.11.27.)" ${dis(1)}>
+        <div class="gx" style="margin-top:8px"><div><label class="first">변경 기한 (장기 조치 시)</label><input type="date" data-k="changeDue" value="${esc(r.changeDue)}" ${dis(1)}></div>
+        <div><label class="first">회신 기한 (자동)</label><input id="xDue" class="ro" readonly></div>
+        <div><label class="first">회신일</label><input type="date" data-k="replyDate" value="${esc(r.replyDate)}" ${dis(0)}></div>
+        <div><label class="first">완료 건수</label><input type="number" min="0" data-k="doneCount" value="${esc(r.doneCount ?? 0)}" ${dis(0)}></div></div>
+        <label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" data-k="longTerm" ${r.longTerm ? "checked" : ""} ${dis(1)} style="width:auto"> 장기 조치 (회신 기한을 변경 기한으로 적용)</label>
+        <div class="gx" style="margin-top:8px"><div><label class="first">확인일</label><input type="date" data-k="confirmDate" value="${esc(r.confirmDate)}" ${dis(1)}></div>
+        <div><label class="first">확인자</label><input data-k="confirmer" value="${esc(r.confirmer)}" ${dis(1)}></div>
+        <div><label class="first">주간회의 상정일</label><input type="date" data-k="meetingDate" value="${esc(r.meetingDate)}" ${dis(1)}></div>
+        <div><label class="first">미완료 · 상태 · 지연 (자동)</label><input id="xSt" class="ro" readonly></div></div>
+        <label>비고</label><textarea data-k="note" rows="2" ${dis(1)}>${esc(r.note)}</textarea>
+        <div class="btns" style="margin-top:10px"><button class="primary" type="button" id="xSave" style="width:auto;padding:10px 26px;margin:0" ${edAll || edReply ? "" : "disabled"}>저장</button><button class="sbtn" type="button" id="xClose">닫기</button>${r.id && ctx.canDelete() ? `<button class="sbtn danger" type="button" id="xDel">삭제</button>` : ""}</div>`;
+      const calc = () => { const c = FU.calc(EDIT); $("xDue").value = c.due || ""; $("xSt").value = `미완료 ${c.open}건 · ${c.st}${c.late ? ` · 지연 ${c.late}일` : ""}`; };
+      calc();
+      ff.oninput = ff.onchange = e => { const k = e.target.dataset.k; if(!k) return; EDIT[k] = e.target.type === "checkbox" ? e.target.checked : (e.target.type === "number" ? (e.target.value === "" ? 0 : +e.target.value) : e.target.value); calc(); };
+      $("xClose").onclick = () => { ff.style.display = "none"; EDIT = null; };
+      $("xSave").onclick = async () => {
+        const d = { ...EDIT }; delete d.id;
+        if(!d.noticeDate || !d.kind || !d.site){ alert("통보일 · 구분 · 현장은 꼭 입력해 주세요."); return; }
+        d.longTerm = !!d.longTerm || !!d.changeDue; d.updatedAt = new Date().toISOString();
+        try{
+          const ref = r.id ? db.collection(FU.COL).doc(r.id) : db.collection(FU.COL).doc();
+          if(!r.id) d.createdAt = d.updatedAt;
+          if(!full) { const only = { replyDate: d.replyDate || "", doneCount: +d.doneCount || 0, updatedAt: d.updatedAt }; await ref.update(only); } else await ref.set(d, { merge: true });
+          FL.banner(""); ff.style.display = "none"; EDIT = null;
+        }catch(err){ FL.onErr(err); }
+      };
+      if($("xDel")) $("xDel").onclick = async () => { if(!confirm("이 항목을 삭제할까요? 되돌릴 수 없습니다.")) return; try{ await db.collection(FU.COL).doc(r.id).delete(); ff.style.display = "none"; EDIT = null; }catch(err){ FL.onErr(err); } };
+      ff.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    /* ---------- 현황 ---------- */
+    function renderS(){
+      const y = $("sYear").value, R = ROWS.filter(r => yr(r) === y).map(r => ({ ...r, c: FU.calc(r) }));
+      const agg = L => ({ n: L.length, f: L.reduce((s, r) => s + (+r.findings || 0), 0), d: L.reduce((s, r) => s + Math.min(+r.doneCount || 0, +r.findings || 0), 0), late: L.filter(r => r.c.st === "지연").length });
+      const rate = a => a.f ? Math.round(a.d / a.f * 100) + "%" : "—";
+      const tbl = (head, rows) => `<div style="overflow-x:auto"><table class="ft"><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+      const row = (n, a, ex) => `<tr><td class="l">${esc(n)}</td><td>${a.n}</td><td>${a.f}</td><td>${a.d}</td><td>${a.f - a.d}</td><td><b>${rate(a)}</b></td><td>${a.late ? `<span class="tag bad">${a.late}</span>` : ""}</td>${ex || ""}</tr>`;
+      const H = ["", "점검 회차", "지적", "완료", "미완료", "조치율", "지연"];
+      const late = R.filter(r => r.c.st === "지연").sort((a, b) => b.c.late - a.c.late), re = R.filter(r => r.c.st === "재조치");
+      const tot = agg(R);
+      $("sBody").innerHTML = `<div class="fsum"><span class="tag off">${y}년 ${tot.n}건</span><span class="tag info">조치율 ${rate(tot)} (${tot.d}/${tot.f})</span><span class="tag ${late.length ? "bad" : "good"}">지연 ${late.length}건</span>${re.length ? `<span class="tag warn">재조치 ${re.length}건</span>` : ""}</div>
+        <h3 style="font-size:13.5px;margin:12px 0 4px">구분별</h3>${tbl(["구분", ...H.slice(1)], FU.KINDS.map(k => row(k, agg(R.filter(r => r.kind === k)))))}
+        <h3 style="font-size:13.5px;margin:14px 0 4px">현장별 (점검 회차 · 지적 · 조치율)</h3>${tbl(["현장", ...H.slice(1)], siteOpts().filter(s => R.some(r => r.site === s)).map(s => row(s, agg(R.filter(r => r.site === s)))))}
+        <h3 style="font-size:13.5px;margin:14px 0 4px">지연 목록 (주간회의 상정용)</h3>
+        ${late.length ? tbl(["현장", "구분", "통보일", "회신 기한", "지연일수", "미완료", "상정일"], late.map(r => `<tr><td>${esc(r.site)}</td><td class="l">${esc(r.kind)}</td><td>${fmt(r.noticeDate)}</td><td>${fmt(r.c.due)}</td><td><b style="color:var(--bad)">${r.c.late}일</b></td><td>${r.c.open}</td><td>${full && ctx.canWrite() ? `<input type="date" data-mt="${esc(r.id)}" value="${esc(r.meetingDate)}" style="width:140px">` : fmt(r.meetingDate)}</td></tr>`)) : `<div class="empty">지연 중인 항목이 없습니다.</div>`}
+        ${late.length ? `<div class="btns"><button class="sbtn" id="sPrint" type="button">지연 목록 출력</button></div>` : ""}`;
+      $("sBody").querySelectorAll("[data-mt]").forEach(i => i.onchange = () => db.collection(FU.COL).doc(i.dataset.mt).update({ meetingDate: i.value, updatedAt: new Date().toISOString() }).catch(FL.onErr));
+      if($("sPrint")) $("sPrint").onclick = () => FL.showDoc(`<div class="fm"><h1>후속조치 지연 목록 (주간회의 상정)</h1><div class="meta"><div>${y}년 · 기준일 ${FU.today()}</div>${FL.signBox()}</div><table><tr><th>현장</th><th>구분</th><th>근거 문서</th><th>통보일</th><th>회신 기한</th><th>지연</th><th>미완료</th></tr>${late.map(r => `<tr><td class="c">${esc(r.site)}</td><td>${esc(r.kind)}</td><td>${esc(r.doc)}</td><td class="c">${fmt(r.noticeDate)}</td><td class="c">${fmt(r.c.due)}</td><td class="c">${r.c.late}일</td><td class="c">${r.c.open}</td></tr>`).join("")}</table></div>`, false);
+    }
+    $("sYear").onchange = renderS;
+
+    $("fPrint").onclick = () => {
+      const L = filtered();
+      FL.showDoc(`<div class="fm" style="font-size:8pt"><h1 style="font-size:15pt">후속조치 관리대장</h1><div style="font-size:7.5pt;margin:2px 0 6px">※ 점검 1회(지시전 1건)마다 한 줄 기록. 지적사항별 내용은 점검표·회신 문서로 갈음. 회신 기한 = 통보일 + 14일(장기조치 승인 시 변경 기한 입력). 기준일 ${FU.today()} · ${L.length}건</div><table style="table-layout:fixed;width:100%"><colgroup><col style="width:2.49%"><col style="width:5.47%"><col style="width:6.47%"><col style="width:6.47%"><col style="width:14.93%"><col style="width:3.98%"><col style="width:3.48%"><col style="width:5.47%"><col style="width:5.47%"><col style="width:5.47%"><col style="width:3.98%"><col style="width:3.98%"><col style="width:5.47%"><col style="width:4.48%"><col style="width:4.48%"><col style="width:3.48%"><col style="width:5.47%"><col style="width:8.96%"></colgroup><tr><th>연번</th><th>통보일</th><th>구분</th><th>현장</th><th>근거 문서<br>(점검표·지시전 번호·제목)</th><th>지적<br>건수</th><th>장기<br>조치</th><th>변경 기한<br>(승인 일정)</th><th>회신 기한</th><th>회신일</th><th>완료<br>건수</th><th>미완료<br>건수</th><th>확인일</th><th>확인자</th><th>상태</th><th>지연<br>일수</th><th>주간회의<br>상정일</th><th>비고</th></tr>
+        ${L.map((r, i) => { const c = FU.calc(r); return `<tr><td class="c">${i + 1}</td><td class="c">${fmt(r.noticeDate)}</td><td class="c">${esc(r.kind)}</td><td class="c">${esc(r.site)}</td><td>${esc(r.doc)}</td><td class="c">${r.findings ?? 0}</td><td class="c">${r.longTerm ? "해당" : ""}</td><td class="c">${fmt(r.changeDue)}</td><td class="c">${fmt(c.due)}</td><td class="c">${fmt(r.replyDate)}</td><td class="c">${r.doneCount ?? 0}</td><td class="c">${c.open}</td><td class="c">${fmt(r.confirmDate)}</td><td class="c">${esc(r.confirmer)}</td><td class="c">${esc(c.st)}</td><td class="c">${c.late || ""}</td><td class="c">${fmt(r.meetingDate)}</td><td>${esc(r.note)}</td></tr>`; }).join("")}</table></div>`, true);
+    };
+
+    db.collection(FU.COL).orderBy("noticeDate", "desc").onSnapshot(s => { ROWS = s.docs.map(d => ({ id: d.id, ...d.data() })); fillFilters(); renderL(); renderS(); FL.banner(""); }, FL.onErr);
+    FL.onSites(() => { fillFilters(); renderL(); renderS(); });
+    window.__FU = { get ROWS(){ return ROWS; } };
+  }
+});
+</script>
+</body>
+</html>
