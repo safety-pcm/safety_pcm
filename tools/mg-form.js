@@ -132,9 +132,9 @@ function build(c){
   const dec = (r.decisions || []).filter(d => (d.text || "").trim()).map(d => `<div class="ln">○ ${esc(d.cat)} ${esc(d.text.trim())}${d.action ? " (조치 필요)" : ""}</div>`).join("");
   const resText = (f.result || "").trim() ? lines(f.result) : (ops || dec ? ops + (dec ? `<div class="ln sub">[결정사항]</div>` + dec : "") : "");
   const appr = r.approvedDate ? `<div class="ap">CSO 승인일 : ${fmt(r.approvedDate)}</div>` : "";
-  const p5 = `<div class="mgr pg pb">${H("5. 재해발생 현황")}<table class="acc"><colgroup><col style="width:7%"><col style="width:19%"><col style="width:21%"><col style="width:14%"><col style="width:39%"></colgroup><tr><th>구분</th><th>현장명</th><th>협력업체</th><th>사고일</th><th>사 고 내 용</th></tr>${cRows}</table>
-      ${H("6. 경영 검토 결과")}<div class="box" style="min-height:46mm">${resText}</div>
-      ${H("7. 경영책임자 지시사항")}<div class="box" style="min-height:36mm">${lines(f.directive)}${appr}</div>
+  const p5 = `<div class="mgr pg pb p5">${H("5. 재해발생 현황")}<table class="acc"><colgroup><col style="width:7%"><col style="width:19%"><col style="width:21%"><col style="width:14%"><col style="width:39%"></colgroup><tr><th>구분</th><th>현장명</th><th>협력업체</th><th>사고일</th><th>사 고 내 용</th></tr>${cRows}</table>
+      ${H("6. 경영 검토 결과")}<div class="box">${resText}</div>
+      ${H("7. 경영책임자 지시사항")}<div class="box">${lines(f.directive)}${appr}</div>
       ${H("8. 첨부")}<div class="att"><div>[붙임 1] 수급업체 안전보건수준 평가표 (별도 첨부)</div><div>[붙임 2] 내부심사 종합 결과 보고서</div><div>[붙임 3] 중처법 반기 1회 점검 결과보고서</div></div></div>`;
 
   /* 붙임 2 · 3 (홈페이지 점검 기록) */
@@ -148,7 +148,7 @@ function build(c){
 
   const css = `<style>
 .mgr{font-family:'Malgun Gothic','맑은 고딕','Noto Sans KR',sans-serif;color:#000;font-size:10pt;line-height:1.45}
-.mgr{padding:0 .9mm;box-sizing:border-box}.mgr.pg.pb:not(.bdp){min-height:268mm;display:flex;flex-direction:column}.mgr.pg.pb:not(.bdp)>table.pest,.mgr.pg.pb:not(.bdp)>table.goal,.mgr.pg.pb:not(.bdp)>table.bud{flex:1 1 auto}
+.mgr{padding:0 .9mm;box-sizing:border-box}.mgr.pg.pb:not(.bdp){min-height:268mm;display:flex;flex-direction:column}.mgr.pg.pb:not(.bdp)>table.pest,.mgr.pg.pb:not(.bdp)>table.goal{flex:1 1 auto}.mgr .bud tr{height:14mm}.mgr .bud tr:last-child{height:9mm}.mgr.p5 .box{flex:1 1 0;min-height:28mm;margin-bottom:2mm}
 .mgr.cover{display:flex;flex-direction:column;align-items:center;min-height:262mm}
 .mgr .ct{margin-top:52mm;font-size:25pt;font-weight:700;text-align:center;letter-spacing:1pt}
 .mgr .cd{margin-top:84mm;font-size:13pt;text-align:center}.mgr .cd span{letter-spacing:3pt;margin-right:8pt}.mgr .cd b{font-weight:400}
