@@ -69,10 +69,10 @@ async function pumui(db, year){
   const now = new Date(), maxM = year === now.getFullYear() ? now.getMonth() + 1 : 12;
   const [bc, resq] = await Promise.all([safe(db.collection("ex_config").doc("budget" + year).get(), null), safe(db.collection("ex_config").where("kind", "==", "res").get(), { docs: [] })]);
   const d = bc && bc.exists ? bc.data() : {}, items = d.items || DEF_ITEMS, manual = String(d.pumui || "").trim();
-  if(manual) return { text: manual, lines: manual.split("\n").filter(x => x.trim()) };
+  if(manual) return { text: manual, lines: manual.split("\n").filter(x => x.trim()), memo: String(d.memo || "").trim(), maxM };
   const res = resq.docs.map(x => x.data()).filter(r => String(r.date || "").startsWith(year + "-") && Number(String(r.date).slice(5, 7)) <= maxM).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.createdAt < b.createdAt ? -1 : 1));
   const lines = res.map((r, i) => { const it = items.find(x => String(x.id) === String(r.itemId)); return (i + 1) + ". " + String(r.date).slice(0, 7).replace("-", ".") + ". " + (r.title || "") + (r.amount > 0 ? " " + Math.round(r.amount).toLocaleString("ko-KR") + "원" : "") + (r.tag ? "(" + r.tag + ")" : "") + (it ? "_" + it.title : ""); });
-  return { text: lines.join("\n"), lines };
+  return { text: lines.join("\n"), lines, memo: String(d.memo || "").trim(), maxM };
 }
 
 /* ---- 재해 발생 (당사 시공 사고) ---- */

@@ -107,18 +107,18 @@ function build(c){
       <tr><th>NO</th><th>항목</th><th>세부항목</th><td></td><td></td><td></td><td></td></tr>${bRows}
       <tr><td colspan="7" class="note">※[특이사항] 산업안전보건관리비 별도</td></tr></table></div>`;
 
-  /* (가로) 본사 안전보건관리비 예산편성(세부내역) */
-  const MW = [2718, 7023, 10244, 4172, 4000], MT = 39900, MS = 3600, MR = 4242, MSUM = MW.reduce((a, b) => a + b, 0) + MT + MS + MR, pct = v => (v / MSUM * 100).toFixed(2) + "%";
-  const lr = Math.max(B.rows.length, 20);
-  const mRows = Array.from({ length: lr }, (_, i) => { const x = B.rows[i]; return x ? `<tr><td class="c">${esc(x.id)}</td><td>${nl(x.title)}</td><td>${nl([x.apply, x.note].filter(Boolean).join(" · "))}</td><td class="n">${x.ann ? won(x.ann) : ""}</td><td class="n">${x.prevEx ? won(x.prevEx) : ""}</td>${x.mm.slice(1).map(v => `<td class="n">${v ? won(v) : ""}</td>`).join("")}<td class="n b">${x.ex ? won(x.ex) : ""}</td><td class="c">${x.ann ? (x.ex / x.ann * 100).toFixed(1) + "%" : ""}</td></tr>` : `<tr><td class="c">${i + 1}</td>${"<td></td>".repeat(18)}</tr>`; }).join("");
-  const land = `<div class="mgr pg pb" data-land="1" style="page:land"><div class="lt">${Y}년도 본사 안전보건관리비 예산편성(세부내역)</div><table class="mon"><colgroup>${MW.map(w => `<col style="width:${pct(w)}">`).join("")}${Array(12).fill(`<col style="width:${pct(MT / 12)}">`).join("")}<col style="width:${pct(MS)}"><col style="width:${pct(MR)}"></colgroup>
-      <tr><th rowspan="2">NO</th><th rowspan="2">항목</th><th rowspan="2">세부항목</th><th rowspan="2">예산편성</th><th rowspan="2">전년도\n누계</th><th colspan="12">집행현황</th><th rowspan="2">합계</th><th rowspan="2">집행률</th></tr>
-      <tr>${Array.from({ length: 12 }, (_, i) => `<th>${i + 1}월</th>`).join("")}</tr>${mRows}
-      <tr><th colspan="3">합계</th><td class="n b">${B.totAnn ? won(B.totAnn) : ""}</td><td class="n b">${B.prevEx ? won(B.prevEx) : ""}</td>${B.totMonth.slice(1).map(v => `<td class="n b">${v ? won(v) : ""}</td>`).join("")}<td class="n b">${B.totEx ? won(B.totEx) : ""}</td><td class="c b">${B.totAnn ? (B.totEx / B.totAnn * 100).toFixed(1) + "%" : ""}</td></tr></table></div>`;
-
-  /* 지출결의서 품의 내용 (월별 관리표 하단과 동일) — 세부내역 바로 뒤 가로 면 */
-  const PM = X.pumui, pmL = PM && PM.lines && PM.lines.length ? PM.lines : [];
-  const pumuiPg = pmL.length ? `<div class="mgr pg pb" data-land="1" style="page:land"><div class="lt">${Y}년도 본사 안전보건관리비 지출결의서 품의 내용</div><div class="box" style="min-height:150mm;font-size:10pt;line-height:1.55">${pmL.map(x => `<div class="ln">${esc(x)}</div>`).join("")}</div></div>` : "";
+  /* (가로 1면) 본사 안전보건 예산 월별 관리표 — 「본사 경비·예산 관리」 인쇄본과 동일 (표 + 지출결의서 품의 내용 + 비고) */
+  const PM = X.pumui || {}, pmL = PM.lines || [], nowD = new Date(), bm = +Y === nowD.getFullYear() ? nowD.getMonth() + 1 : 12, acct = n => n < 0 ? "(" + won(-n) + ")" : won(n);
+  const bdR = B.rows.map(x => { const mm = x.mm.map((v, i) => i > bm ? 0 : v), ex = mm.slice(1).reduce((a, v) => a + v, 0); return { ...x, mm, ex }; });
+  const bdTot = Array(13).fill(0); bdR.forEach(x => { for(let i = 1; i <= 12; i++) bdTot[i] += x.mm[i]; });
+  const bdEx = bdR.reduce((a, x) => a + x.ex, 0);
+  const BW = [4, 22, 8, 7, 11].concat(Array(12).fill(7.2), [10.5, 11, 6, 7]), BWS = BW.reduce((a, b) => a + b, 0);
+  const bdRows = bdR.map(x => `<tr><td class="c">${esc(x.id)}</td><td class="l">${nl(x.title)}</td><td class="c">${nl(x.apply)}</td><td class="c">${nl(x.note)}</td><td class="n bl">${x.ann ? won(x.ann) : ""}</td>${x.mm.slice(1).map(v => `<td class="n">${v ? won(v) : ""}</td>`).join("")}<td class="n">${x.ex ? won(x.ex) : "-"}</td><td class="n rem">${acct(x.ann - x.ex)}</td><td class="c">${x.ann ? (x.ex / x.ann * 100).toFixed(1) + "%" : ""}</td><td></td></tr>`).join("");
+  const land = `<div class="mgr pg pb bdp" data-land="1" style="page:land"><div class="bdtop"><div class="bdti">본사 안전보건 예산 월별 관리표 (${Y}년 ${bm}월)</div><table class="bdap"><tr><td rowspan="2" class="al">결<br>재</td><th>담 당</th><th>검 토</th><th>확 인</th><th>승 인</th></tr><tr><td></td><td></td><td></td><td></td></tr></table></div>
+      <table class="bdt"><colgroup>${BW.map(w => `<col style="width:${(w / BWS * 100).toFixed(2)}%">`).join("")}</colgroup><tr class="hd"><th>No</th><th>항목</th><th>적용</th><th>비고</th><th>연간예산(원)</th>${Array.from({ length: 12 }, (_, i) => `<th>${i + 1}월</th>`).join("")}<th>집행 누계</th><th class="rem">잔여예산</th><th>집행률</th><th>비고</th></tr>${bdRows}
+      <tr class="tot"><td></td><td>계</td><td></td><td></td><td class="n">${won(B.totAnn)}</td>${bdTot.slice(1).map(v => `<td class="n">${v ? won(v) : "-"}</td>`).join("")}<td class="n">${won(bdEx)}</td><td class="n rem">${acct(B.totAnn - bdEx)}</td><td class="c">${B.totAnn ? (bdEx / B.totAnn * 100).toFixed(1) + "%" : ""}</td><td></td></tr></table>
+      <div class="bdblk"><div class="lab">지출결의서 품의 내용</div><div class="txt">${pmL.length ? pmL.map(x => esc(x)).join("<br>") : "&nbsp;"}</div></div><div class="bdblk"><div class="lab">비 고</div><div class="txt">${PM.memo ? nl(PM.memo) : "&nbsp;"}</div></div></div>`;
+  const pumuiPg = "";
 
   /* 5. 재해발생 현황 */
   const cs = X.cases || [];
@@ -165,6 +165,12 @@ function build(c){
 .mgr .pest[style*='8.5pt'] td,.mgr .pest[style*='8.5pt'] th{font-size:8.5pt;padding:1mm 1.5mm}
 .mgr .goal th,.mgr .goal td{font-size:10.5pt}.mgr .bud th,.mgr .bud td{font-size:11pt}.mgr .bud td.note{font-size:10pt;text-align:left}
 .mgr .acc td,.mgr .acc th{font-size:9.5pt;padding:.5mm 2mm;height:5.2mm;line-height:1.2}.mgr .att2 td,.mgr .att2 th{font-size:10pt}
+.mgr.bdp{font-size:6pt}.bdp .bdtop{display:flex;justify-content:space-between;align-items:flex-start}.bdp .bdti{flex:1;text-align:center;font-size:15pt;font-weight:700;padding-top:6mm;white-space:nowrap}
+.bdp table.bdap{border-collapse:collapse;width:72mm;font-size:8pt}.bdp .bdap th,.bdp .bdap td{border:1px solid #000;text-align:center;padding:0}.bdp .bdap th{height:5.5mm;font-weight:600}.bdp .bdap td{height:11mm}.bdp .bdap td.al{width:7mm;font-weight:600}
+.bdp table.bdt{border-collapse:collapse;table-layout:fixed;width:100%;margin-top:3mm}.bdp .bdt th,.bdp .bdt td{border:1px solid #000;padding:0 .4mm;height:6.6mm;overflow:hidden;white-space:nowrap;font-size:6pt}
+.bdp .bdt td.l,.bdp .bdt td.c{white-space:normal}.bdp .bdt td.n{text-align:right}.bdp .bdt td.c{text-align:center}.bdp .bdt td.l{text-align:left;font-size:7pt;line-height:1.15}.bdp .bdt td.bl{color:#1f5fbf}
+.bdp .bdt tr.hd th{background:#1f4e79;color:#fff;height:7.5mm;font-size:7pt}.bdp .bdt .rem{border-left:2px solid #000;border-right:2px solid #000;font-weight:700}.bdp .bdt tr.tot td{background:#dbe5f1;font-weight:700;height:6.8mm}
+.bdp .bdblk{display:flex;border:1px solid #000;border-top:none;font-size:7.5pt}.bdp .bdblk .lab{width:36mm;border-right:1px solid #000;display:flex;align-items:center;justify-content:center;text-align:center;padding:1mm;box-sizing:border-box}.bdp .bdblk .txt{flex:1;padding:1.2mm 2mm;line-height:1.38}
 .mgr .lt{font-size:20pt;font-weight:700;text-align:center;margin:0 0 3mm}
 .mgr .mon{font-size:7.5pt}.mgr .mon th,.mgr .mon td{font-size:7.5pt;padding:.8mm .6mm;white-space:nowrap}.mgr .mon td:nth-child(2),.mgr .mon td:nth-child(3){white-space:normal;text-align:left}.mgr .mon tr{height:6.6mm}
 @page land{size:A4 landscape;margin:10mm}
