@@ -26,7 +26,7 @@
    ========================================================================= */
 FL.start({
   key: "pl", title: "안전보건경영방침 공표·게시 증빙",
-  tabs: [["t", "현장 게시 총괄"], ["s", "현장 게시 사진"], ["b", "방침 공표(본사)"]],
+  tabs: [["t", "현장 게시 총괄"], ["s", "방침·목표 게시 사진"], ["b", "방침 공표(본사)"]],
   hashMap: { tot: "t", site: "s", pol: "b" },
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc;
@@ -58,6 +58,11 @@ FL.start({
 
     db.collection("pl_policy").orderBy("publishDate", "desc").onSnapshot(s => { POLS = s.docs.map(d => ({ id: d.id, ...d.data() })); if(!SELUSER || !POLS.find(p => p.id === SEL)) SEL = POLS[0] ? POLS[0].id : ""; FL.banner(""); renderAll(); }, FL.onErr);
     db.collection("pl_site").onSnapshot(s => { SD = {}; s.docs.forEach(d => SD[d.id] = { id: d.id, ...d.data() }); renderTot(); renderSite(true); }, FL.onErr);
+    let GP = [];
+    db.collection("gp_plans").onSnapshot(s => { GP = s.docs.map(d => ({ id: d.id, ...d.data() })); renderTot(); renderSite(true); }, e => console.warn("gp_plans", e));
+    const goalOf = site => GP.find(x => x.site === site && String(x.year) === FL.today().slice(0, 4)) || null;
+    const goalTxt = g => (g.goals || []).filter(x => x && x.title).map(x => x.title + (x.target ? ` (${x.target})` : ""));
+    const pctTxt = g => g && g.pct >= 0 ? g.pct + "%" : "-";
     FL.onSites(() => { renderTot(); const sel = $("sSite"); if(sel){ FL.fillSite(sel); if(sel.value !== SITE){ SITE = sel.value; renderSite(); } } });
 
     /* ================= 총괄 ================= */
@@ -70,10 +75,10 @@ FL.start({
       const n = k => stt.filter(x => x === k).length;
       el.innerHTML = `<div class="card"><h2>현장 게시 총괄 (5-1-2)</h2>
         <label class="first">방침 버전</label><select id="tPol">${POLS.map(x => `<option value="${x.id}"${x.id === p.id ? " selected" : ""}>${esc(label(x))}${x.id === POLS[0].id ? " · 현재" : ""}</option>`).join("")}</select>
-        <div class="chips"><span class="chip ok">게시 완료 ${n("게시 완료")}</span><span class="chip re">재게시 필요 ${n("재게시 필요")}</span><span class="chip no">미게시 ${n("미게시")}</span><span class="chip">전체 ${sites.length}곳</span></div>
-        <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:620px"><tr><th style="border:1px solid var(--line);padding:5px;width:110px">현장</th><th style="border:1px solid var(--line);padding:5px;width:86px">상태</th><th style="border:1px solid var(--line);padding:5px">게시 장소 · 촬영일</th><th style="border:1px solid var(--line);padding:5px;width:150px">사진</th></tr>
+        <div class="chips"><span class="chip ok">게시 완료 ${n("게시 완료")}</span><span class="chip re">재게시 필요 ${n("재게시 필요")}</span><span class="chip no">미게시 ${n("미게시")}</span><span class="chip">전체 ${sites.length}곳</span><span class="chip${sites.filter(x => !goalOf(x)).length ? " no" : ""}">목표 미수립 ${sites.filter(x => !goalOf(x)).length}곳</span></div>
+        <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:760px"><tr><th style="border:1px solid var(--line);padding:5px;width:110px">현장</th><th style="border:1px solid var(--line);padding:5px;width:86px">상태</th><th style="border:1px solid var(--line);padding:5px">게시 장소 · 촬영일</th><th style="border:1px solid var(--line);padding:5px;width:190px">올해 목표 · 이행률</th><th style="border:1px solid var(--line);padding:5px;width:150px">사진</th></tr>
         ${sites.map((s, i) => { const d = SD[sid(p.id, s)]; const ps = d ? (d.posts || []).filter(x => x && (x.place || x.date)) : [];
-          return `<tr><td style="border:1px solid var(--line);padding:5px"><b>${esc(s)}</b>${ctx.canWrite() ? `<br><button type="button" class="sbtn" style="margin-top:4px;padding:3px 7px;font-size:11.5px" data-up="${esc(s)}">사진 올리기</button>` : ""}</td><td style="border:1px solid var(--line);padding:5px;text-align:center">${tag(stt[i])}</td><td style="border:1px solid var(--line);padding:5px;font-size:13px">${ps.length ? ps.map(x => `${esc(x.place || "")} · ${esc(fm(x.date))}`).join("<br>") : `<span style="color:var(--ink-soft)">—</span>`}</td><td style="border:1px solid var(--line);padding:3px"><div class="ph" data-ph="pl_site/${esc(sid(p.id, s))}/photos">${d && d.photoCount ? "…" : ""}</div></td></tr>`; }).join("")}</table></div>
+          return `<tr><td style="border:1px solid var(--line);padding:5px"><b>${esc(s)}</b>${ctx.canWrite() ? `<br><button type="button" class="sbtn" style="margin-top:4px;padding:3px 7px;font-size:11.5px" data-up="${esc(s)}">사진 올리기</button>` : ""}</td><td style="border:1px solid var(--line);padding:5px;text-align:center">${tag(stt[i])}</td><td style="border:1px solid var(--line);padding:5px;font-size:13px">${ps.length ? ps.map(x => `${esc(x.place || "")} · ${esc(fm(x.date))}`).join("<br>") : `<span style="color:var(--ink-soft)">—</span>`}</td><td style="border:1px solid var(--line);padding:5px;font-size:12.5px">${(() => { const g = goalOf(s); if(!g) return `<span style="color:var(--bad,#a32020)">목표 미수립</span>`; const t = goalTxt(g); return `${t.length ? t.map(esc).join("<br>") : "-"}<div style="color:var(--ink-soft);margin-top:2px">이행률 ${esc(pctTxt(g))}</div>`; })()}</td><td style="border:1px solid var(--line);padding:3px"><div class="ph" data-ph="pl_site/${esc(sid(p.id, s))}/photos">${d && d.photoCount ? "…" : ""}</div></td></tr>`; }).join("")}</table></div>
         <div class="btns"><button class="primary" type="button" data-act="xlsx">엑셀 내보내기 (5-1-2 양식)</button><button class="sbtn" type="button" data-act="pdf">PDF 출력 · 인쇄 (원본 양식)</button></div>
         <div class="hint">엑셀·PDF에는 방침 서명본, 그룹웨어 공지, 본사 게시 사진, 교육·회의 전파, 현장 게시 사진이 원본 양식대로 들어갑니다.</div></div>
         <div class="card"><h2>5-1-2 양식 미리보기 (총괄표)</h2><div class="hint" style="margin-top:0">제공해 주신 엑셀 양식과 같은 구성입니다. 현장이 사진을 올리면 아래 현장 게시 칸이 자동으로 채워집니다.</div><div class="paper fm" id="tForm" style="padding:14px 12px;border:1px solid var(--line);overflow-x:auto">불러오는 중…</div></div>`;
@@ -94,7 +99,7 @@ FL.start({
     });
 
     /* ================= 현장 게시 ================= */
-    $("v-s").innerHTML = `<div class="card"><h2>현장 게시 사진 (5-2-1)</h2>${location.hash.slice(1) === "site" ? "" : `<button type="button" class="sbtn" id="sBack" style="margin-bottom:6px" onclick="FL.show('t')">← 총괄로 돌아가기</button>`}<div id="sSiteW"><label class="first">현장</label><select id="sSite"></select></div><div id="sBody"></div></div>`;
+    $("v-s").innerHTML = `<div class="card"><h2>방침·목표 게시 사진 (5-2-1)</h2>${location.hash.slice(1) === "site" ? "" : `<button type="button" class="sbtn" id="sBack" style="margin-bottom:6px" onclick="FL.show('t')">← 총괄로 돌아가기</button>`}<div id="sSiteW"><label class="first">현장</label><select id="sSite"></select></div><div id="sBody"></div></div>`;
     if(location.hash.slice(1) !== "site") $("sSite").dataset.dup = "1"; /* 본사 화면에는 왼쪽 '현장 선택'이 없으므로 현장 선택칸을 숨기지 않음 */
     $("sSite").onchange = () => { SITE = $("sSite").value; renderSite(); };
     async function renderSite(soft){
@@ -112,7 +117,8 @@ FL.start({
       const ro = !ctx.canWrite(), dis = ro ? "disabled" : "";
       el.innerHTML = `<div style="margin:8px 0">${tag(s)} <span style="font-size:12.5px;color:var(--ink-soft)">현재 방침: ${esc(label(p))}</span></div>
         <div class="pc">${esc(p.content || "(방침 내용 미입력)")}</div>
-        <div class="hint">위 방침이 잘 읽히도록 가까이서 촬영하고, 게시 장소와 촬영일을 적어 주세요. 현장당 1~2장.</div>
+        ${(() => { const g = goalOf(SITE), t = g ? goalTxt(g) : []; return `<div class="pc" style="margin-top:6px;max-height:none"><b>${esc(SITE)} ${FL.today().slice(0, 4)}년 안전보건 목표</b> <span style="font-size:11.5px;color:var(--ink-soft)">(목표·세부추진계획에서 자동 연동)</span>${t.length ? "\n" + t.map((x, i) => `${i + 1}. ${esc(x)}`).join("\n") + `\n이행률 ${esc(pctTxt(g))}` : `\n<span style="color:#a32020">목표가 아직 입력되지 않았습니다. 「목표·세부추진계획」에서 먼저 입력해 주세요.</span>`}</div>`; })()}
+        <div class="hint">방침과 목표가 한 장에 함께 보이도록 가까이서 촬영하고, 게시 장소와 촬영일을 적어 주세요. 현장당 1~2장.</div>
         <div class="g2">${[0, 1].map(i => `<div class="card" style="margin:8px 0"><h2 style="font-size:14px">사진 ${i + 1}${i ? " (선택)" : ""}</h2><div id="pk${i}"></div><label>게시 장소</label><input data-pi="${i}" data-f="place" value="${esc(posts[i].place)}" placeholder="예: 현장사무소 입구 게시판" ${dis}><label>촬영일</label><input data-pi="${i}" data-f="date" type="date" value="${esc(posts[i].date)}" ${dis}></div>`).join("")}</div>
         <button class="primary" type="button" id="sSave" ${dis}>저장</button>`;
       [0, 1].forEach(i => { if(!ro) mkPick($(`pk${i}`), stores[i], 1, () => { PK.dirty = true; }); else $(`pk${i}`).innerHTML = FL.imgs(stores[i].map(data => ({ data }))); });
