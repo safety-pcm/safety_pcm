@@ -49,7 +49,7 @@ function build(c){
   const rows = (n, make) => Array.from({ length: n }, (_, i) => make(i)).join("");
 
   /* 표지 */
-  const cover = `<div class="mgr pg cover"><h1 class="ct">${Y}년도<br>안전보건경영시스템 경영검토 보고</h1><div class="cd"><span>작 성 부 서 :</span><b>안전보건경영실</b></div>${logo ? `<div class="cl"><img src="${logo}" alt="대라수건설 주식회사"></div>` : ""}</div>`;
+  const cover = `<div class="mgr pg cover"><h1 class="ct">안전보건경영시스템 경영검토 보고</h1><div class="cy">(${Y}년도)</div><div class="cd"><span>작 성 부 서 :</span><b>안전보건경영실</b></div>${logo ? `<div class="cl"><img src="${logo}" alt="대라수건설 주식회사"></div>` : ""}</div>`;
 
   /* 요약 */
   const basis = lines(f.basis != null && f.basis !== "" ? f.basis : D.basis, "○");
@@ -151,7 +151,7 @@ function build(c){
 .mgr{padding:0 .9mm;box-sizing:border-box}.mgr.pg.pb:not(.bdp){min-height:268mm;display:flex;flex-direction:column}.mgr.pg.pb:not(.bdp)>table.pest,.mgr.pg.pb:not(.bdp)>table.goal{flex:1 1 auto}.mgr .bud tr{height:14mm}.mgr .bud tr:last-child{height:9mm}.mgr.p5 .box{flex:1 1 0;min-height:28mm;margin-bottom:2mm}
 .mgr.cover{display:flex;flex-direction:column;align-items:center;min-height:262mm}
 .mgr .ct{margin-top:52mm;font-size:25pt;font-weight:700;text-align:center;letter-spacing:1pt}
-.mgr .cd{margin-top:84mm;font-size:13pt;text-align:center}.mgr .cd span{letter-spacing:3pt;margin-right:8pt}.mgr .cd b{font-weight:400}
+.mgr .cy{margin-top:6mm;font-size:18pt;text-align:center}.mgr .cd{margin-top:70mm;font-size:13pt;text-align:center}.mgr .cd span{letter-spacing:3pt;margin-right:8pt}.mgr .cd b{font-weight:400}
 .mgr .cl{margin-top:34mm;text-align:center}.mgr .cl img{width:150mm;height:auto}
 .mgr .h{font-size:15pt;font-weight:700;margin:2mm 0 2.5mm}
 .mgr .unit{text-align:right;font-size:9pt;margin:0 0 1mm}
