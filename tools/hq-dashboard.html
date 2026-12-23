@@ -11,6 +11,7 @@
 <script>window.TOOL_KEY = "hd";</script>
 <script src="../auth.js"></script>
 <script src="field-lib.js"></script>
+<script src="fu-lib.js"></script>
 </head>
 <body>
 <script>
@@ -43,7 +44,12 @@ FL.start({
       ]);
       let pcCfg = { cycles: {}, na: {} }; try{ const s = await db.collection("pc_meetings").doc("_config").get(); if(s.exists) pcCfg = { cycles: s.data().cycles || {}, na: s.data().na || {} }; }catch(e){ if(!failed.includes("협의체 회의")) failed.push("협의체 설정"); }
       let ss = []; try{ const s = await db.collection("sc_sites").get(); ss = s.docs.map(d => ({ id: d.id, ...d.data() })); }catch(e){ failed.push("산안비 기본정보"); }
-      D = { ap, dl, pt, ca, si, mr, cl, ss, ac, ds, ct, gp, pl, pls, pm: pm.filter(x => x.id !== "_config"), po, pcCfg }; loadedAt = FL.nowInput().replace("T", " "); busy = false; render();
+      const ex = { rec: [], aud: [], fu: [], mg: null };
+      try{ const s = await db.collection("records").get(); ex.rec = s.docs.map(d => ({ id: d.id, ...d.data() })); }catch(e){ failed.push("반기 이행점검"); }
+      try{ const s = await db.collection("dr_audit").get(); ex.aud = s.docs.map(d => ({ id: d.id, ...d.data() })); }catch(e){}
+      try{ const s = await db.collection(FU.COL).get(); ex.fu = s.docs.map(d => ({ id: d.id, ...d.data() })); }catch(e){ failed.push("후속조치 대장"); }
+      try{ const s = await db.collection("mg_reviews").doc(String(new Date().getFullYear())).get(); ex.mg = s.exists ? s.data() : null; }catch(e){}
+      D = { ap, dl, pt, ca, si, mr, cl, ss, ac, ds, ct, gp, pl, pls, pm: pm.filter(x => x.id !== "_config"), po, pcCfg, ex }; loadedAt = FL.nowInput().replace("T", " "); busy = false; render();
     }
 
 
@@ -135,6 +141,7 @@ FL.start({
         <div class="btns"><button class="sbtn pri" id="btnReload" type="button" data-act="reload">새로고침</button><button class="sbtn" type="button" data-act="print">현황표 출력</button></div>
         <div class="hint">기준: ${esc(loadedAt)} · 현장 ${rows.length}곳 · 즉시 확인 ${bad}건 · 점검 필요 ${warn}건${failed.length ? ` · <b style="color:var(--bad)">읽지 못한 기록: ${esc(failed.join(", "))}</b>` : ""}</div></div>
         <div class="card"><h2>확인 필요</h2>${all.length ? all.sort((a, b) => (a.cls === "bad" ? 0 : 1) - (b.cls === "bad" ? 0 : 1)).map(x => `<div style="margin:5px 0">${chip(x.cls, x.cls === "bad" ? "즉시" : "확인")} <b>${esc(x.site)}</b> — ${esc(x.t)}</div>`).join("") : `<div class="empty">확인이 필요한 항목이 없습니다.</div>`}</div>
+        ${schedCard(rows)}
         ${plCard(rows)}
         ${pcCard(rows)}
         <div class="card"><h2>현장별 현황</h2><div style="overflow-x:auto"><table style="width:100%;min-width:1040px;border-collapse:collapse">
@@ -153,6 +160,26 @@ FL.start({
         </table></div></div>`;
     }
 
+    /* 연간 점검 일정(반기 이행점검 → 내부심사 → 경영자검토 → 방침·목표) + 후속조치 지연 */
+    function schedCard(rows){
+      const ex = D.ex || { rec: [], aud: [], fu: [], mg: null }, t = today(), Y = t.slice(0, 4), n = rows.length;
+      const answered = r => Object.keys(r).some(k => /^r\d+$/.test(k) && r[k] && r[k].rating);
+      const inspDone = h => ex.rec.filter(r => r.id.startsWith(Y + "-" + h + "__") && !r.id.endsWith("__overall") && answered(r)).length;
+      const audDone = ex.aud.filter(a => a.period === Y + "-H2" && Object.values(a.items || {}).some(x => x && x.r)).length;
+      const gpN = D.gp.filter(g => String(g.year) === Y).length, mg = ex.mg;
+      const days = d => Math.round((new Date(d + "T00:00:00") - new Date(t + "T00:00:00")) / 864e5);
+      const row = (name, due, done, prog) => { const left = days(due); const c = done ? "good" : left < 0 ? "bad" : left <= 30 ? "warn" : "off", tx = done ? "완료" : left < 0 ? `기한 ${-left}일 경과` : left === 0 ? "오늘 마감" : `D-${left}`; return `<tr><td style="text-align:left">${esc(name)}</td><td class="c">${due.slice(5).replace("-", "/")}</td><td class="c">${esc(prog)}</td><td class="c">${chip(c, tx)}</td></tr>`; };
+      const late = ex.fu.map(r => ({ r, c: FU.calc(r) })).filter(x => x.c.st === "지연").sort((a, b) => b.c.late - a.c.late);
+      return `<div class="card"><h2>연간 점검 일정 · 후속조치</h2><div class="hint" style="margin-top:0">반기 이행점검 → 내부심사(하반기) → 경영자검토(12월) → 다음 해 방침·목표 반영 · ${Y}년 기준</div>
+        <table style="width:100%;border-collapse:collapse;font-size:13px"><tr><th style="text-align:left">일정</th><th>기한</th><th>진행</th><th>상태</th></tr>
+        ${row("상반기 중처법 이행점검 완료", Y + "-06-30", inspDone("H1") >= n && n > 0, `${inspDone("H1")}/${n}곳`)}
+        ${row("하반기 이행점검 + 내부심사 완료", Y + "-11-30", inspDone("H2") >= n && audDone >= n + 1 && n > 0, `점검 ${inspDone("H2")}/${n}곳 · 내부심사 ${audDone}/${n + 1}`)}
+        ${row("경영자검토 (CSO 승인)", Y + "-12-31", !!(mg && mg.approvedDate), mg ? (mg.approvedDate ? "승인 " + mg.approvedDate : "작성 중") : "미작성")}
+        ${row("다음 해 방침 초안 (12월 셋째 주)", Y + "-12-21", !!(mg && mg.next && mg.next.policyNext), mg && mg.next && mg.next.policyNext ? "반영 체크" : "-")}
+        ${(() => { const nextY = gpN >= n && n > 0 && t > Y + "-01-31", gy = nextY ? String(+Y + 1) : Y, gn = D.gp.filter(g => String(g.year) === gy).length; return row(`${gy}년 목표·세부추진계획 공표 (1월 31일)`, gy + "-01-31", gn >= n && n > 0, `${gn}/${n}곳 작성`); })()}</table>
+        <div style="margin-top:10px">${late.length ? chip("bad", "후속조치 지연 " + late.length + "건") : chip("good", "후속조치 지연 없음")} <span class="hint">주간회의 상정 대상 · 후속조치 관리대장</span></div>
+        ${late.slice(0, 6).map(x => `<div style="margin:4px 0;font-size:13px">· <b>${esc(x.r.site)}</b> ${esc(x.r.kind)} — ${esc(x.r.doc || "")} <span style="color:var(--bad)">(${x.c.late}일 지연, 미완료 ${x.c.open}건)</span></div>`).join("")}</div>`;
+    }
     function plCard(rows){
       const cur = (D.pl || [])[0]; if(!cur) return "";
       const n = k => rows.filter(r => r.plSt === k).length, no = rows.filter(r => !r.gp);
