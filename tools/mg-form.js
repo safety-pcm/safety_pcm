@@ -78,7 +78,7 @@ function build(c){
       return list.map((x, i) => {
         const note = [x.r ? "대응: " + x.r : "", x.n].filter(Boolean).join("\n");
         return `<tr>${i === 0 ? `<td class="c" rowspan="${list.length}" style="font-weight:700">${esc(g)}</td>` : ""}` + (st
-          ? `${i === 0 ? `<td class="t" rowspan="${list.length}"></td>` : ""}<td class="t">${nl(x.t)}</td><td class="t">${nl(String(x.c).replace(/^요구사항\s*[:：]\s*/, ""))}</td>`
+          ? `<td class="t" colspan="2" style="font-weight:700">${nl(x.t)}</td><td class="t">${nl(String(x.c).replace(/^요구사항\s*[:：]\s*/, ""))}</td>`
           : `<td class="t" colspan="3">${nl(x.t + (x.c ? " : " + x.c : ""))}</td>`) + `<td class="t">${nl(note)}</td></tr>`;
       }).join("");
     }).join("");
@@ -89,7 +89,7 @@ function build(c){
     }).join("");
   }
   const p2 = `<div class="mgr pg pb">${H("1. 전회 경영검토결과 및 피드백")}<div class="box" style="min-height:${cxRows.length ? 12 : 24}mm">${feed}</div>
-      ${H("2. 안전보건과 관련된 내·외부 현황사항")}<table class="pest" style="${cxRows.length ? pestCss + "" : ""}"><colgroup><col style="width:${cxRows.length ? 8 : 15}%"><col style="width:${cxRows.length ? 36 : 28}%"><col style="width:${cxRows.length ? 14 : 17}%"><col style="width:${cxRows.length ? 22 : 26}%"><col style="width:${cxRows.length ? 20 : 14}%"></colgroup><tr><th>구 분</th><th>내·외부\n현안사항</th><th>이해관계자</th><th>요구사항</th><th>비 고</th></tr>${pestBody}</table></div>`;
+      ${H("2. 안전보건과 관련된 내·외부 현황사항")}<table class="pest" style="${cxRows.length ? pestCss + "" : ""}"><colgroup><col style="width:${cxRows.length ? 8 : 15}%"><col style="width:${cxRows.length ? 22 : 28}%"><col style="width:${cxRows.length ? 14 : 17}%"><col style="width:${cxRows.length ? 36 : 26}%"><col style="width:${cxRows.length ? 20 : 14}%"></colgroup><tr><th>구 분</th><th>내·외부\n현안사항</th><th>이해관계자</th><th>요구사항</th><th>비 고</th></tr>${pestBody}</table></div>`;
 
   /* 3. 목표 및 세부추진 성과측정 */
   const goals = X.goals || [], why = f.why || {};
