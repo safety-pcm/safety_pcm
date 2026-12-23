@@ -201,9 +201,9 @@ FL.start({
       return cells;
     }
     /* 출력 양식: 쪽마다 A4 한 장을 꽉 채우고(사진 칸이 남는 높이를 차지), 선은 1px 가는 선 하나만 씁니다 */
-    const PSTY = `<style>.pgx{height:268mm;display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden;color:#000;font-size:10pt}.pgx+.pgx{break-before:page;page-break-before:always}.pgx h1{margin:0 0 6pt;flex:none}.pgx .lb{margin:7pt 0 3pt;font-weight:700;flex:none}.pgx table{flex:none;margin-bottom:0}
-      .pgx .pb1{position:relative;border:1px solid #000;box-sizing:border-box;min-height:0}.pgx .pbi{position:absolute;inset:1.5mm;display:flex;gap:2mm;align-items:center;justify-content:center}.pgx .pbi img{max-width:100%;max-height:100%;object-fit:contain;min-width:0}
-      .pgx .gr{display:grid;flex:1 1 0;min-height:0;border:solid #000;border-width:1px 0 0 1px;box-sizing:border-box}.pgx .gr>div{border:solid #000;border-width:0 1px 1px 0;padding:2pt 4pt;display:flex;align-items:center;justify-content:center;text-align:center;box-sizing:border-box;min-width:0;min-height:0;position:relative;font-size:9.5pt;word-break:break-all}.pgx .gr>.l{background:#eee;font-weight:700}.pgx .gr>.ph{padding:0}
+    const PSTY = `<style>.pgx{height:262mm;display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden;color:#000;font-size:10pt}.pgx+.pgx{break-before:page;page-break-before:always}.pgx h1{margin:0 0 6pt;flex:none}.pgx .lb{margin:7pt 0 3pt;font-weight:700;flex:none}.pgx table{flex:none;margin-bottom:0}
+      .pgx .pb1{position:relative;border:1px solid #000;box-sizing:border-box;min-height:0}.pgx .pbi{position:absolute;left:1.5mm;right:1.5mm;top:1.5mm;bottom:1.5mm;width:auto!important;height:auto;display:flex;gap:2mm;align-items:center;justify-content:center}.pgx .pbi img{max-width:100%;max-height:100%;width:auto!important;height:auto!important;object-fit:contain;min-width:0;border:0!important;display:block;margin:0 auto}
+      .pgx .gr{display:grid;flex:1 1 0;min-height:0;border:solid #000;border-width:1px 0 0 1px;box-sizing:border-box}.pgx .gr>div{border:solid #000;border-width:0 1px 1px 0;padding:2pt 4pt;display:flex;align-items:center;justify-content:center;text-align:center;box-sizing:border-box;min-width:0;min-height:0;position:relative;font-size:9.5pt;word-break:break-all}.pgx .gr>.l{background:#eee;font-weight:700}.pgx .gr>.pcl{padding:0}
       @media print{body{padding:0!important}}</style>`;
     const pimg = imgs => `<div class="pbi">${imgs.map(u => `<img src="${u}" alt="">`).join("")}</div>`;
     const TH = "border:1px solid #000;padding:3px;background:#f0f0f0", TD = "border:1px solid #000;padding:3px";
@@ -217,9 +217,9 @@ FL.start({
         <tr><th>방침 내용</th><td colspan="3" style="text-align:left;white-space:pre-wrap">${esc(p.content || "")}</td></tr></table>
         <div class="lb">1. 서명본 방침 <span style="font-weight:400;font-size:8.5pt">(CSO 서명과 날짜 확인)</span></div><div class="pb1" style="flex:3 1 0">${pimg(ph.sign)}</div>
         <div class="lb">2. 그룹웨어 공지 — 공지일 ${esc(fm(p.noticeDate))}${p.noticeTitle ? " · " + esc(p.noticeTitle) : ""}</div><div class="pb1" style="flex:2 1 0">${pimg(ph.notice)}</div></div>`;
-      h += `<div class="fm pgx"><h1 style="font-size:16pt;letter-spacing:2pt">안전보건경영방침 게시·전파 증빙</h1>
+      h += `<div class="fm pgx pb"><h1 style="font-size:16pt;letter-spacing:2pt">안전보건경영방침 게시·전파 증빙</h1>
         <div class="lb" style="margin-top:0">3. 본사 게시 사진</div>
-        <div class="gr" style="grid-template-columns:15% 35% 15% 35%;grid-template-rows:auto minmax(0,1fr) auto">${[0, 1].map(i => `<div class="l">게시 장소 ${["①", "②"][i]}</div><div>${esc((hq[i] || {}).place || "")}</div>`).join("")}${[0, 1].map(i => `<div class="ph" style="grid-column:span 2">${pimg(ph["hq" + i])}</div>`).join("")}${[0, 1].map(i => `<div class="l">촬영일</div><div>${esc(fm((hq[i] || {}).date))}</div>`).join("")}</div>
+        <div class="gr" style="grid-template-columns:15% 35% 15% 35%;grid-template-rows:auto minmax(0,1fr) auto">${[0, 1].map(i => `<div class="l">게시 장소 ${["①", "②"][i]}</div><div>${esc((hq[i] || {}).place || "")}</div>`).join("")}${[0, 1].map(i => `<div class="pcl" style="grid-column:span 2">${pimg(ph["hq" + i])}</div>`).join("")}${[0, 1].map(i => `<div class="l">촬영일</div><div>${esc(fm((hq[i] || {}).date))}</div>`).join("")}</div>
         <div class="lb">4. 교육·회의 전파</div>
         <table style="table-layout:fixed"><tr><th style="width:15%">구분</th><th style="width:22%">일자</th><th>교육·회의명</th><th style="width:18%">참석 인원</th></tr>${spRows.map(s => `<tr style="height:8mm"><td class="c">${esc(s.kind || "")}</td><td class="c">${esc(fm(s.date))}</td><td>${esc(s.name || "")}</td><td class="c">${esc(s.count || "")}</td></tr>`).join("")}</table><div style="font-size:8.5pt;margin-top:3pt;flex:none">교육일지 또는 회의록을 함께 첨부한다. (참석자 서명 포함)</div></div>`;
       for(let i = 0; i < Math.max(1, cells.length); i += 6){
@@ -227,9 +227,9 @@ FL.start({
         let g = "";
         for(let r = 0; r < 3; r++){ const a = pg[r * 2], b = pg[r * 2 + 1];
           g += `<div class="l">현장명</div><div>${esc(a ? a.site : "")}</div><div class="l">현장명</div><div>${esc(b ? b.site : "")}</div>
-            <div class="ph" style="grid-column:span 2">${pimg(a ? [a.data] : [])}</div><div class="ph" style="grid-column:span 2">${pimg(b ? [b.data] : [])}</div>
+            <div class="pcl" style="grid-column:span 2">${pimg(a ? [a.data] : [])}</div><div class="pcl" style="grid-column:span 2">${pimg(b ? [b.data] : [])}</div>
             <div class="l">장소·촬영일</div><div>${esc(a ? a.text : "")}</div><div class="l">장소·촬영일</div><div>${esc(b ? b.text : "")}</div>`; }
-        h += `<div class="fm pgx"><h1 style="font-size:16pt;letter-spacing:2pt">안전보건경영방침 현장 게시 사진</h1><div class="lb" style="margin-top:0">5. 현장 게시 사진 <span style="font-weight:400;font-size:8.5pt">(현장별 1~2장, 방침이 보이게 촬영)</span></div>
+        h += `<div class="fm pgx pb"><h1 style="font-size:16pt;letter-spacing:2pt">안전보건경영방침 현장 게시 사진</h1><div class="lb" style="margin-top:0">5. 현장 게시 사진 <span style="font-weight:400;font-size:8.5pt">(현장별 1~2장, 방침이 보이게 촬영)</span></div>
           <div class="gr" style="grid-template-columns:15% 35% 15% 35%;grid-template-rows:auto minmax(0,1fr) auto auto minmax(0,1fr) auto auto minmax(0,1fr) auto">${g}</div></div>`;
       }
       return h;
