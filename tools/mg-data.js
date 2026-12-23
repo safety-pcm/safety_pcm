@@ -87,5 +87,12 @@ async function goals(db, year){
   return out;
 }
 
-window.MGD = { budget, cases, goals, load: async (db, year) => { const [b, c, g] = await Promise.all([budget(db, year), cases(db, year), goals(db, year)]); return { budget: b, cases: c, goals: g }; } };
+/* ---- 현안사항 및 이해관계자 요구사항 (mg_reviews/cx_연도) ---- */
+async function cx(db, year){
+  const s = await safe(db.collection("mg_reviews").doc("cx_" + year).get(), null);
+  const d = s && s.exists ? s.data() : null;
+  return d && d.rows && d.rows.length ? d.rows.map(x => ({ g: x.g || "", t: x.t || "", c: x.c || "", r: x.r || "", o: x.o || "", n: x.n || "" })) : [];
+}
+
+window.MGD = { budget, cases, goals, cx, load: async (db, year) => { const [b, c, g, x] = await Promise.all([budget(db, year), cases(db, year), goals(db, year), cx(db, year)]); return { budget: b, cases: c, goals: g, cx: x }; } };
 })();

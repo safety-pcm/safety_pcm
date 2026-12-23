@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>현안사항 및 이해관계자 요구사항</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "mg";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   현안사항 및 이해관계자 요구사항 (4-1-1, 연 1회 · 매년 12월 갱신)
+   - 안전보건경영실이 전사 기준 1장 작성 → 본사안전팀장 검토 → CSO 승인 → 경영자검토(P-17) 입력자료
+   - 저장: mg_reviews 컬렉션의 문서 cx_연도 (경영자검토와 같은 관리자 전용 컬렉션 — 규칙 변경 없음)
+   - 경영자검토 보고서 「2. 안전보건과 관련된 내·외부 현황사항」은 이 표에서 자동으로 채워짐
+   - 권한: 관리자 (도구 키 mg)
+   ========================================================================= */
+const SEED2026 = [{"g": "내부 이슈", "t": "CSO 체제 전환", "c": "CSO 지정(2026.07.01), 이사회 승인(07.27), 임명(08.01). CEO는 지원, 안전보건 권한은 CSO가 전결(위임전결표)", "r": "P-02, P-03", "o": "안전보건경영실", "n": ""}, {"g": "내부 이슈", "t": "문서체계 개정", "c": "CSO 체제에 맞춰 매뉴얼·절차서·지침서·업무분장표·위임전결표 개정. 개정본은 현장을 방문하여 설명하고 배포", "r": "P-10, P-09", "o": "안전보건경영실", "n": "2027.02 이사회 승인본 기준"}, {"g": "내부 이슈", "t": "예산", "c": "도급순위 146위로 현장 산안비 본사사용비(5%) 사용 불가. 안전보건경영실 예산은 별도 편성하고 총액은 이사회 승인", "r": "P-08", "o": "안전보건경영실", "n": "2027 예산안 작성 중"}, {"g": "내부 이슈", "t": "현장 현황 (진행 중 6개)", "c": "자체발주(시행·시공) 4개: 동두천, 전주 금암, 완주 삼례, 영종도 / 관공서 발주 2개: 오류천, 경부고속철도. 현장 담당제로 관리", "r": "P-11, P-19", "o": "안전보건경영실", "n": "발주 구분은 적용범위 붙임 1 참조"}, {"g": "내부 이슈", "t": "현장 현황 (착공·예정)", "c": "정읍(자체발주) 2026.12 착공 / 2027년 예정: 서울 상봉동, 전주 만성동(자체발주). 착공 전 선임·위험성평가·법정 계획서 준비와 적용범위 편입 필요", "r": "P-03, P-05, P-06", "o": "안전보건경영실", "n": "착공 시 현장 파일철·배포문서 지급"}, {"g": "내부 이슈", "t": "시행사 겸 시공사", "c": "자체발주 현장은 당사가 시행사이자 시공사. 협력업체 선정·계약, 분리발주 시 안전보건조정자 지정 필요", "r": "P-14, P-03", "o": "안전보건경영실·공무팀", "n": "분리발주 있는 현장 확인"}, {"g": "내부 이슈", "t": "재해 현황 (2026)", "c": "산업재해 19건, 중대재해 0건. 현장별: 전주 금암 10, 영종도 4, 동두천 4, 완주 삼례 1. 구분: 휴업 3일 이상 10, 경미 1, 확인불가 4, 미분류 1, 질병성 4(동두천 1, 전주 금암 3)", "r": "P-05, P-18, I-11, P-15", "o": "안전보건경영실", "n": "재해 현황 화면(현장별) 기준. 오류천·경부고속철도는 해당 없음. 기간·건수 확정 후 갱신"}, {"g": "내부 이슈", "t": "이행점검 결과 (2026 하반기)", "c": "4개 현장(동두천·삼례·영종도·금암) 점검: 평균 이행률 75.4%, 미흡 32문항. 매뉴얼에 규정된 사항이 현장에서 이행되지 않는 것이 공통 문제", "r": "P-19, P-15, P-18", "o": "안전보건경영실", "n": "오류천·경부고속철도는 점검 대상 여부 확인"}, {"g": "외부 이슈", "t": "법령 개정 (시행 완료)", "c": "안전보건규칙 개정: 폭염작업 휴식(2025.7.17), 용접방화포 성능인증 제품(2025.9.1), 밀폐공간 가스농도 측정기 지급(2025.12.1). 산안법 개정(2026.10.27 공포): 건설공사 기간 연장 사유에 폭염·한파 명문화", "r": "I-17, I-07, I-10, P-14", "o": "안전보건경영실", "n": "지침서 반영 완료"}, {"g": "외부 이슈", "t": "법령 개정 (위험성평가)", "c": "「사업장 위험성평가에 관한 지침」 전부개정(고시 제2026-73호, 2026.11.04). 2027.1.1부터 위험성평가 과태료 신설(공사금액 50억 이상 현장): 미실시 최대 1,000만원, 참여·공유 위반 최대 500만원, 기록·보존 위반 최대 300만원", "r": "P-05, P-10", "o": "안전보건경영실", "n": "지침 원문 대조 후 P-05 확정"}, {"g": "외부 이슈", "t": "법령 개정 (작업중지)", "c": "2027.4.28 작업중지권 확대: 급박한 위험 우려 시에도 가능, 근로자대표·명예산업안전감독관도 요구 가능, 노동부 작업중지명령 요건 확대", "r": "I-12, P-13", "o": "안전보건경영실", "n": "4.28 이전 배포·교육"}, {"g": "외부 이슈", "t": "법령 개정 (산안비)", "c": "2027.4.28 산안비 계상 의무가 도급인까지 확대되고 수급인은 사용명세서 작성·보존, 목적 외 사용 금지. 당사는 발주자 겸 도급인", "r": "P-08, P-14", "o": "안전보건경영실·공무팀", "n": "하위법령(고시) 확정 전"}, {"g": "외부 이슈", "t": "법령 개정 (공시)", "c": "안전보건 현황 공시(산안법 제10조의2): 당사 대상, 2027.4.30까지 등록, 미공시 시 1,000만원 이하 과태료. 6.1부터 국민에게 공개", "r": "P-15, P-06", "o": "안전보건경영실", "n": "재해 대장 정합성 선결"}, {"g": "외부 이슈", "t": "법령 개정 (제재 강화)", "c": "2027.4.28 반복 사망사고 과징금(1년간 3명 이상 사망 시 영업이익 5% 이내), 사업 등록 말소·취소 요청 근거 신설. 2027.1.28 신고포상금(전 업종)", "r": "P-06, P-11, P-19, P-17", "o": "안전보건경영실", "n": "직접 조항 신설 없이 법규 등록·점검에 반영"}, {"g": "외부 이슈", "t": "입찰·평가 환경", "c": "협력업체 안전보건 평가(민간 등급 SA·SH) 제출 중심 입찰 요건. ISO 45001 인증 시 입찰 신인도 가점(1.6점), 2027년 인증 추진", "r": "P-14, P-17", "o": "안전보건경영실", "n": "2027 계획 목표"}, {"g": "이해관계자", "t": "고용노동부 등 행정기관", "c": "요구사항: 법정 계획서 제출, 재해 발생 보고, 점검·감독 대응, 안전보건 현황 공시", "r": "P-06, P-18", "o": "안전보건경영실", "n": ""}, {"g": "이해관계자", "t": "이사회·CEO", "c": "요구사항: 안전 및 보건에 관한 계획 이사회 보고·승인(산안법 제14조), 반기 이행점검 결과 보고, 안전보건 예산 승인", "r": "P-07, P-19, P-08", "o": "CSO", "n": ""}, {"g": "이해관계자", "t": "협력업체", "c": "요구사항: 평가 기준 사전 공개, 산안비·공사기간 반영, 민간 평가 등급 제출 안내", "r": "P-14", "o": "공무팀", "n": "협력업체 안내서(2026.11.19 배부)"}, {"g": "이해관계자", "t": "근로자 (당사·협력업체)", "c": "요구사항: 산안법상 안전보건 조치와 의견청취(노사협의체·안전보건협의체로 갈음). 별도로 접수된 요구는 현재 없음", "r": "P-04, P-05", "o": "현장 안전관리자", "n": "접수된 의견이 생기면 추가"}];
+FL.start({
+  key: "mg", title: "현안사항 및 이해관계자 요구사항",
+  tabs: [["c", "현안사항·이해관계자"]],
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc, W = ctx.canWrite();
+    const thisYear = new Date().getFullYear(), GROUPS = ["내부 이슈", "외부 이슈", "이해관계자"];
+    let Y = String(thisYear), D = null;
+    const st0 = document.createElement("style");
+    st0.textContent = `.cxx textarea,.cxx input,.cxx select{width:100%;box-sizing:border-box;font:inherit}.cxx textarea{min-height:46px}.cxx table{width:100%;border-collapse:collapse;font-size:13px}.cxx th,.cxx td{border:1px solid var(--line);padding:4px 6px;vertical-align:top}.cxx th{background:var(--surface-2,#f3f5f7);text-align:center}.cxx .hint{font-size:12.5px;color:#667;margin:6px 0}`;
+    document.head.appendChild(st0);
+    $("v-c").innerHTML = `<div class="card cxx"><h2>현안사항 및 이해관계자 요구사항 (연 1회 · 12월 갱신)</h2>
+      <div class="filters"><select id="cYear"></select><span id="cInfo" class="sub" style="font-size:12.5px"></span></div>
+      <div class="hint">작성 → 본사안전팀장 검토 → CSO 승인 → 경영자검토(P-17) 입력자료 · 결재본은 본사 4-1 파일철 4-1-1 (3년 보존). 이해관계자 줄은 「요구사항:」으로 시작하고, 대응 방안에는 절차서·지침서 번호를 씁니다. 법적 요구사항 상세 목록은 P-06 법규등록 관리대장을 따릅니다.</div>
+      <div class="btns"><button class="sbtn" id="cAdd" type="button">+ 행 추가</button><button class="sbtn" id="cSave" type="button">저장</button><button class="sbtn" id="cPrint" type="button">출력 · PDF · 엑셀</button><span id="cMsg" class="sub"></span></div>
+      <div style="margin:8px 0"><label class="first">작성일자</label><input id="cDate" style="max-width:200px"></div>
+      <div id="cBody"></div></div>`;
+    $("cYear").innerHTML = [thisYear + 1, thisYear, thisYear - 1].map(y => `<option value="${y}">${y}년</option>`).join(""); $("cYear").value = Y;
+    if(!W){ $("cAdd").style.display = "none"; $("cSave").style.display = "none"; }
+
+    const blankRow = () => ({ g: "내부 이슈", t: "", c: "", r: "", o: "", n: "" });
+    function draw(){
+      const rows = D.rows;
+      $("cDate").value = D.date || ""; $("cDate").disabled = !W;
+      $("cBody").innerHTML = `<table><colgroup><col style="width:9%"><col style="width:12%"><col><col style="width:12%"><col style="width:9%"><col style="width:13%"><col style="width:${W ? 74 : 0}px"></colgroup><tr><th>구 분</th><th>항 목</th><th>내용 (현안사항 / 이해관계자의 요구사항)</th><th>대응 방안<br>(관련 절차서)</th><th>담당</th><th>비 고</th>${W ? "<th></th>" : ""}</tr>
+        ${rows.map((x, i) => `<tr data-i="${i}"><td><select data-k="g" ${W ? "" : "disabled"}>${GROUPS.map(g => `<option ${g === x.g ? "selected" : ""}>${g}</option>`).join("")}</select></td><td><textarea data-k="t" ${W ? "" : "disabled"}>${esc(x.t)}</textarea></td><td><textarea data-k="c" style="min-height:70px" ${W ? "" : "disabled"}>${esc(x.c)}</textarea></td><td><textarea data-k="r" ${W ? "" : "disabled"}>${esc(x.r)}</textarea></td><td><textarea data-k="o" ${W ? "" : "disabled"}>${esc(x.o)}</textarea></td><td><textarea data-k="n" ${W ? "" : "disabled"}>${esc(x.n)}</textarea></td>${W ? `<td style="white-space:nowrap"><button class="sbtn" data-up="${i}" type="button" title="위로">↑</button><button class="sbtn" data-dn="${i}" type="button" title="아래로">↓</button><button class="sbtn" data-del="${i}" type="button" title="삭제">×</button></td>` : ""}</tr>`).join("")}</table>`;
+      const mv = (i, d) => { collect(); const j = i + d; if(j < 0 || j >= D.rows.length) return; [D.rows[i], D.rows[j]] = [D.rows[j], D.rows[i]]; draw(); };
+      $("cBody").querySelectorAll("[data-up]").forEach(b => b.onclick = () => mv(+b.dataset.up, -1));
+      $("cBody").querySelectorAll("[data-dn]").forEach(b => b.onclick = () => mv(+b.dataset.dn, 1));
+      $("cBody").querySelectorAll("[data-del]").forEach(b => b.onclick = () => { collect(); D.rows.splice(+b.dataset.del, 1); draw(); });
+      $("cInfo").textContent = D.updatedAt ? "마지막 저장 " + D.updatedAt.slice(0, 16).replace("T", " ") + (D.updatedBy ? " · " + D.updatedBy : "") : "저장 전 (아래 내용은 초안입니다)";
+    }
+    function collect(){
+      D.rows = [...document.querySelectorAll("#cBody tr[data-i]")].map(tr => { const o = {}; tr.querySelectorAll("[data-k]").forEach(e => { o[e.dataset.k] = e.value; }); return o; });
+      D.date = $("cDate").value; return D;
+    }
+    async function save(){
+      const d = collect(); d.year = +Y; d.updatedAt = new Date().toISOString(); d.updatedBy = ctx.name || "";
+      d.rows = d.rows.filter(x => (x.t || "").trim() || (x.c || "").trim());
+      try{ await db.collection("mg_reviews").doc("cx_" + Y).set(d); $("cMsg").textContent = "저장했습니다. 경영자검토 보고서 2번 항목에 반영됩니다."; draw(); }
+      catch(e){ $("cMsg").textContent = "저장 실패: " + (e.message || e); }
+    }
+    function print(){
+      const d = collect(), rows = d.rows.filter(x => (x.t || "").trim() || (x.c || "").trim());
+      const html = `<style>.cxp{font-family:'Malgun Gothic','맑은 고딕',sans-serif;font-size:9pt}.cxp table.t{width:100%;border-collapse:collapse;table-layout:fixed}.cxp table.t th,.cxp table.t td{border:1px solid #000;padding:2px 4px;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;vertical-align:middle;font-size:9pt}.cxp table.t th{background:#E7E6E6;text-align:center;font-weight:700}.cxp table.t td.c{text-align:center}.cxp table.top{width:100%;border-collapse:collapse;table-layout:fixed;margin-bottom:2mm}.cxp table.top td{border:0;vertical-align:middle}</style>
+      <div class="cxp"><table class="top"><colgroup><col style="width:70%"><col style="width:30%"></colgroup><tr><td style="text-align:center"><h1 style="font-size:18pt;margin:0">현안사항 및 이해관계자 요구사항</h1></td><td style="text-align:right">${FL.signBox()}</td></tr></table>
+      <div style="margin:0 0 2mm">작성일자 : ${esc(d.date || "")}</div>
+      <table class="t"><colgroup><col style="width:7%"><col style="width:12%"><col style="width:41%"><col style="width:13%"><col style="width:9%"><col style="width:18%"></colgroup><tr><th>구 분</th><th>항 목</th><th>내용 (현안사항 / 이해관계자의 요구사항)</th><th>대응 방안(관련 절차서)</th><th>담당</th><th>비 고</th></tr>
+      ${rows.map(x => `<tr><td class="c">${esc(x.g)}</td><td class="c">${esc(x.t)}</td><td>${esc(x.c)}</td><td class="c">${esc(x.r)}</td><td class="c">${esc(x.o)}</td><td>${esc(x.n)}</td></tr>`).join("")}</table></div>`;
+      FL.showDoc(html, true);
+    }
+    async function open(){
+      $("cBody").innerHTML = "<p class='sub'>불러오는 중…</p>";
+      const s = await db.collection("mg_reviews").doc("cx_" + Y).get().catch(() => ({ exists: false }));
+      if(s.exists) D = s.data();
+      else {
+        const p = await db.collection("mg_reviews").doc("cx_" + (+Y - 1)).get().catch(() => ({ exists: false }));
+        D = p.exists ? { rows: p.data().rows, date: "", fromPrev: true } : { rows: Y === "2026" ? SEED2026.map(x => ({ ...x })) : [blankRow()], date: Y === "2026" ? "2026.12." : "" };
+      }
+      draw();
+      if(!s.exists) $("cMsg").textContent = D.fromPrev ? (+Y - 1) + "년 내용을 불러왔습니다. 갱신 후 저장하세요." : (Y === "2026" ? "2026년 작성본(엑셀)을 불러왔습니다. 확인 후 저장하세요." : "");
+    }
+    $("cYear").onchange = () => { Y = $("cYear").value; $("cMsg").textContent = ""; open().catch(FL.onErr); };
+    $("cAdd").onclick = () => { collect(); D.rows.push(blankRow()); draw(); };
+    $("cSave").onclick = save; $("cPrint").onclick = print;
+    window.__CX = { get D(){ return D; } };
+    open().catch(FL.onErr);
+  }
+});
+</script>
+</body>
+</html>

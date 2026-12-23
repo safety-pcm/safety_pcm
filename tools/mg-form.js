@@ -67,12 +67,26 @@ function build(c){
   const prevT = (c.prevText || "").trim();
   const feed = prevT ? lines(prevT, "○") : `<div class="ln">※ 전 회차 경영검토 결과 및 피드백 없음.</div>`;
   const ctx = (f.ctx || []).filter(x => x && (x.a || x.b || x.c || x.d));
-  const pestBody = PEST.map((p, k) => {
-    const list = ctx.filter(x => +x.k === k), n = Math.max(PEST_MIN[k], list.length);
-    return Array.from({ length: n }, (_, i) => { const x = list[i] || {}; return `<tr>${i === 0 ? `<td class="c" rowspan="${n}" style="font-weight:700;font-size:9pt">${esc(p[0])}\n${esc(p[1])}</td>` : ""}<td class="t">${nl(x.a)}</td><td class="t">${nl(x.b)}</td><td class="t">${nl(x.c)}</td><td class="t">${nl(x.d)}</td></tr>`; }).join("");
-  }).join("");
+  const cxRows = X.cx || [];
+  let pestBody, pestCss = "";
+  if(cxRows.length){   /* 「현안사항 및 이해관계자 요구사항」 표에서 자동 구성 */
+    pestCss = "font-size:8.5pt";
+    const order = ["내부 이슈", "외부 이슈", "이해관계자"], gs = order.concat([...new Set(cxRows.map(x => x.g))].filter(g => !order.includes(g)));
+    pestBody = gs.map(g => {
+      const list = cxRows.filter(x => x.g === g); if(!list.length) return "";
+      return list.map((x, i) => {
+        const st = g === "이해관계자", note = [x.r ? "대응: " + x.r : "", x.n].filter(Boolean).join("\n");
+        return `<tr>${i === 0 ? `<td class="c" rowspan="${list.length}" style="font-weight:700">${esc(g)}</td>` : ""}<td class="t">${st ? "" : nl(x.t + (x.c ? " : " + x.c : ""))}</td><td class="t">${st ? nl(x.t) : ""}</td><td class="t">${st ? nl(String(x.c).replace(/^요구사항\s*[:：]\s*/, "")) : ""}</td><td class="t">${nl(note)}</td></tr>`;
+      }).join("");
+    }).join("");
+  } else {
+    pestBody = PEST.map((p, k) => {
+      const list = ctx.filter(x => +x.k === k), n = Math.max(PEST_MIN[k], list.length);
+      return Array.from({ length: n }, (_, i) => { const x = list[i] || {}; return `<tr>${i === 0 ? `<td class="c" rowspan="${n}" style="font-weight:700;font-size:9pt">${esc(p[0])}\n${esc(p[1])}</td>` : ""}<td class="t">${nl(x.a)}</td><td class="t">${nl(x.b)}</td><td class="t">${nl(x.c)}</td><td class="t">${nl(x.d)}</td></tr>`; }).join("");
+    }).join("");
+  }
   const p2 = `<div class="mgr pg pb">${H("1. 전회 경영검토결과 및 피드백")}<div class="box" style="min-height:24mm">${feed}</div>
-      ${H("2. 안전보건과 관련된 내·외부 현황사항")}<table class="pest" style="height:196mm"><colgroup><col style="width:15%"><col style="width:28%"><col style="width:17%"><col style="width:26%"><col style="width:14%"></colgroup><tr><th>구 분</th><th>내·외부\n현안사항</th><th>이해관계자</th><th>요구사항</th><th>비 고</th></tr>${pestBody}</table></div>`;
+      ${H("2. 안전보건과 관련된 내·외부 현황사항")}<table class="pest" style="${cxRows.length ? pestCss : "height:196mm"}"><colgroup><col style="width:${cxRows.length ? 11 : 15}%"><col style="width:${cxRows.length ? 41 : 28}%"><col style="width:${cxRows.length ? 11 : 17}%"><col style="width:${cxRows.length ? 21 : 26}%"><col style="width:${cxRows.length ? 16 : 14}%"></colgroup><tr><th>구 분</th><th>내·외부\n현안사항</th><th>이해관계자</th><th>요구사항</th><th>비 고</th></tr>${pestBody}</table></div>`;
 
   /* 3. 목표 및 세부추진 성과측정 */
   const goals = X.goals || [], why = f.why || {};
@@ -144,6 +158,7 @@ function build(c){
 .mgr th{background:#f2f2f2;font-weight:700;text-align:center}
 .mgr td.c{text-align:center}.mgr td.t{vertical-align:top}.mgr td.n{text-align:right}.mgr td.b{font-weight:700}
 .mgr .t1 th,.mgr .t1 td{font-size:10.5pt}.mgr .t2 td{border:1px solid #000;font-size:12pt;padding:2mm 3mm}
+.mgr .pest[style*='8.5pt'] td,.mgr .pest[style*='8.5pt'] th{font-size:8.5pt;padding:1mm 1.5mm}
 .mgr .goal th,.mgr .goal td{font-size:10.5pt}.mgr .bud th,.mgr .bud td{font-size:11pt}.mgr .bud td.note{font-size:10pt;text-align:left}
 .mgr .acc td,.mgr .acc th{font-size:9.5pt;padding:.5mm 2mm;height:5.2mm;line-height:1.2}.mgr .att2 td,.mgr .att2 th{font-size:10pt}
 .mgr .lt{font-size:20pt;font-weight:700;text-align:center;margin:0 0 3mm}

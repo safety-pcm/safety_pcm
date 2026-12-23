@@ -147,7 +147,7 @@ FL.start({
         ${MGF.SUM_LABELS.map((l, i) => `<tr><td>○ 세부내용 — ${esc(l)}</td><td><input data-so="${i}" value="${esc((f.sumOv || {})[i] || "")}" placeholder="${esc(D.sum[i])}" ${dis}></td></tr>`).join("")}
         ${plan.map((p, i) => `<tr><td>4. 향후계획 ${i + 1}</td><td style="display:grid;grid-template-columns:2fr 1fr;gap:6px"><input data-pt="${i}" value="${esc(p.t)}" ${dis}><input data-pd="${i}" value="${esc(p.d)}" placeholder="일정·비고 (: 뒤에 표시)" ${dis}></td></tr>`).join("")}
         </table>
-        <h3 style="font-size:14px">2. 안전보건과 관련된 내·외부 현황사항</h3><div id="mCtx"></div>
+        <h3 style="font-size:14px">2. 안전보건과 관련된 내·외부 현황사항</h3>${(A.ex && A.ex.cx && A.ex.cx.length) ? `<p class="sub">본사 메뉴 「현안사항·이해관계자 요구사항」(${Y}년, ${A.ex.cx.length}행)에서 자동으로 채워집니다. 아래 표는 그 자료가 없을 때만 사용합니다.</p>` : `<p class="sub">「현안사항·이해관계자 요구사항」을 저장하면 보고서 2번이 자동으로 채워집니다. 그 전까지는 아래 표를 사용합니다.</p>`}<div id="mCtx"></div>
         ${W ? `<div class="btns"><button class="sbtn" id="mCtxAdd" type="button">+ 행 추가</button></div>` : ""}
         <h3 style="font-size:14px">3. 안전보건경영 목표 및 세부추진 성과측정 <span class="sub" style="font-weight:400">(현장 목표·추진계획 자동, 미달성 원인만 입력)</span></h3>
         ${goals.length ? `<table class="fx"><tr><th>현장</th><th>목표</th><th style="width:70px">달성률</th><th>미달성 원인</th></tr>${goals.map(g => `<tr><td>${esc(g.site)}</td><td>${esc(g.goal)}</td><td align=center>${g.pct == null ? "-" : g.pct + "%"}</td><td>${g.pct != null && g.pct < 100 ? `<input data-why="${esc(g.site + "||" + g.goal)}" value="${esc((f.why || {})[g.site + "||" + g.goal] || "")}" ${dis}>` : "<span class='sub'>달성</span>"}</td></tr>`).join("")}</table>` : `<p class="sub">${Y}년 목표·세부추진계획 입력이 없습니다.</p>`}
