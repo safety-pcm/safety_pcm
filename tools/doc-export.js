@@ -39,6 +39,7 @@ function blocks(root){
   (function walk(n){
     for(const el of n.children){
       if(el.tagName === "STYLE" || el.tagName === "SCRIPT") continue;
+      const n0 = out.length;
       if(isBreak(el)) out.push({ t: "brk" });
       const st = el.getAttribute("style") || "";
       if(el.tagName === "TABLE") out.push({ t: "tbl", el });
@@ -46,6 +47,7 @@ function blocks(root){
       else if(el.querySelector("table")) walk(el);
       else if(el.querySelector("img")){ const s = txt(el); if(s) out.push({ t: "txt", s }); el.querySelectorAll("img").forEach(i => out.push({ t: "img", el: i })); }
       else { const s = txt(el); if(s) out.push({ t: "txt", s, h1: el.tagName === "H1", big: /^H[1-4]$/.test(el.tagName) || el.classList.contains("sec") || /font-weight:\s*(700|800|900|bold)/.test(st) }); }
+      if(el.hasAttribute("data-land")) for(let q = n0; q < out.length; q++) out[q].land = true;   /* 가로 쪽(혼합 방향 문서) */
     }
   })(root);
   return out;
@@ -121,13 +123,14 @@ async function xlsx(html, land){
   for(let i = 0; i < list.length; i++){
     const first = list[i].find(b => b.t === "txt"); let nm = (first ? first.s.split("\n")[0] : "문서 " + (i + 1)).replace(/[\\\/?*\[\]:]/g, " ").trim().slice(0, 28) || "문서 " + (i + 1);
     if(used[nm]) nm = nm.slice(0, 25) + " " + (++used[nm]); else used[nm] = 1;
-    await fillSheet(wb, wb.addWorksheet(nm), list[i], land);
+    await fillSheet(wb, wb.addWorksheet(nm), list[i], land || list[i].some(b => b.land));
   }
   const buf = await wb.xlsx.writeBuffer();
   save(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), fname(html, "xlsx"));
 }
 
-async function pdf(el, html, land){
+async function pdf(el, html, land, asBuf){
+  if(html && !asBuf && /data-land/.test(html)) return pdfMixed(html);
   await load(CDN_PDF);
   if(!el && !html) throw new Error("저장할 문서가 없습니다.");
   /* 화면(모달) 크기가 아니라 인쇄와 같은 A4 폭의 별도 화면을 만들어 캡처 → 선·글자 위치가 인쇄와 같아짐 */
@@ -140,14 +143,35 @@ async function pdf(el, html, land){
   try{
     await Promise.all([...box.querySelectorAll("img")].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
     await new Promise(r => setTimeout(r, 150));
-    await window.html2pdf().set({
+    const out = await window.html2pdf().set({
       margin: [M, M, M, M], filename: fname(html || el.innerHTML, "pdf"), image: { type: "jpeg", quality: 0.98 },
       html2canvas: { scale: 2.5, useCORS: true, backgroundColor: "#ffffff", scrollX: 0, scrollY: 0,
         onclone: d => { d.querySelectorAll("*").forEach(e => { const c = d.defaultView.getComputedStyle(e); ["Top","Right","Bottom","Left"].forEach(x => { const w = parseFloat(c["border"+x+"Width"]); if (w > 0.5) e.style["border"+x+"Width"] = "0.5px"; }); }); } },
       jsPDF: { unit: "mm", format: "a4", orientation: land ? "landscape" : "portrait" },
       pagebreak: { mode: ["css", "legacy"], before: ".pb", avoid: ["tr", "img"] }
-    }).from(box).save();
+    }).from(box)[asBuf ? "outputPdf" : "save"](asBuf ? "arraybuffer" : undefined);
+    return asBuf ? out : undefined;
   } finally { wrap.remove(); }
+}
+
+/* 가로·세로 쪽이 섞인 문서(최상위 요소에 data-land 표시) → 방향별로 PDF 를 만들어 한 파일로 합침 */
+const CDN_PDFLIB = "https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js";
+async function pdfMixed(html){
+  await Promise.all([load(CDN_PDF), load(CDN_PDFLIB)]);
+  const root = parse(html), styles = Array.from(root.children).filter(e => e.tagName === "STYLE").map(e => e.outerHTML).join(""), segs = [];
+  Array.from(root.children).forEach(el => {
+    if(el.tagName === "STYLE" || el.tagName === "SCRIPT") return;
+    const L = el.hasAttribute("data-land"), last = segs[segs.length - 1];
+    if(last && last.land === L) last.els.push(el); else segs.push({ land: L, els: [el] });
+  });
+  const merged = await PDFLib.PDFDocument.create();
+  for(const sg of segs){
+    const first = sg.els[0]; first.classList.remove("pb"); first.style.pageBreakBefore = "auto";   /* 쪽 맨 앞의 강제 쪽나눔은 빈 쪽을 만들므로 제거 */
+    const buf = await pdf(null, styles + sg.els.map(e => e.outerHTML).join(""), sg.land, true);
+    const part = await PDFLib.PDFDocument.load(buf), pages = await merged.copyPages(part, part.getPageIndices());
+    pages.forEach(p => merged.addPage(p));
+  }
+  save(new Blob([await merged.save()], { type: "application/pdf" }), fname(html, "pdf"));
 }
 
 /* 출력 화면 버튼 연결 (공통): 버튼 id 로 연결 */
