@@ -679,7 +679,7 @@ async function loadPolicyWidget(){
     const col = st === "게시 완료" ? "#17692f" : st === "재게시 필요" ? "#8a5a00" : "#a32020", bg = st === "게시 완료" ? "#e6f4ea" : st === "재게시 필요" ? "#fff3d6" : "#fde8e8";
     put(`<div style="font-size:12.5px;line-height:1.55">
       ${p ? `<div style="font-weight:700;margin-bottom:3px">${E(p.version)} <span style="background:${bg};color:${col};border-radius:6px;padding:1px 7px;font-size:11.5px">${E(st)}</span></div><div style="white-space:pre-wrap;max-height:96px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px;margin-bottom:6px">${E(p.content || "")}</div>` : `<div style="color:var(--ink-soft);margin-bottom:6px">공표된 방침이 아직 없습니다.</div>`}
-      <div style="font-weight:700">${yr}년 목표${g && g.pct >= 0 ? ` <span style="font-weight:400">· 이행률 ${E(g.pct)}%</span>` : ""}</div>
+      <div style="font-weight:700">${yr}년 목표${g && g.pct >= 0 ? ` <span style="font-weight:400">· 연간 달성률 ${E(g.pct)}%</span>` : ""}</div>
       ${goals.length ? goals.map((x, i) => `<div>${i + 1}. ${E(x.title)}${x.target ? ` (${E(x.target)})` : ""}</div>`).join("") : `<div style="color:#a32020">목표가 아직 입력되지 않았습니다.</div>`}
       <button type="button" class="w-more" style="margin-top:6px" data-go="site.pol">게시 사진 올리기 ›</button></div>`);
   }catch(e){
