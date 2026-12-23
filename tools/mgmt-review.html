@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>경영자검토</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "mg";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+<script src="fu-lib.js"></script>
+<script src="dr-items.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   경영자검토 (도구 키: mg, 컬렉션 mg_reviews, 문서 id = 검토 연도)
+   - 연 1회(12월). CSO 승인 → 다음 해 조직상황분석·방침(12월 셋째 주 초안)·목표(1/31 공표)·이사회 안전보건계획에 반영
+   - 1부(자동): 하반기 이행점검 결과 / 내부심사 부적합 — records, dr_audit 에서 읽어 옴
+   - 2부(검토사항): 자동 집계 + 검토 의견 입력, 결정사항 ①②③, 다음 해 반영 체크
+   - 조치 필요 결정사항은 후속조치 관리대장에 구분 「경영자검토」 1줄로 자동 등록 (id mg_연도)
+   - 승인일이 입력된 검토는 저장 시점의 1부·자동 집계를 보관해 그대로 출력(나중에 점검 자료가 바뀌어도 보고서는 유지)
+   - 권한: 관리자 작성·수정 (도구 키 mg)
+   ========================================================================= */
+FL.start({
+  key: "mg", title: "경영자검토",
+  tabs: [["m", "경영자검토"]],
+  onReady(ctx){
+    const { db } = ctx, $ = FL.$, esc = FL.esc, W = ctx.canWrite();
+    const thisYear = new Date().getFullYear();
+    const fmt = s => s ? s.slice(0, 4) + "." + s.slice(5, 7) + "." + s.slice(8, 10) : "";
+    const ITEMS9 = [
+      ["prev", "이전 경영자검토 조치 상태", true], ["ctx", "내·외부 현안과 이해관계자 요구 (조직상황 분석표)", false],
+      ["goal", "방침·목표 달성 정도", true], ["perf", "성과측정(모니터링) 결과", false],
+      ["audit", "내부심사·후속조치 결과", true], ["edu", "교육·훈련 결과", false],
+      ["part", "근로자 참여·협의 결과", false], ["res", "자원(인력·시설·예산)의 충족성", false], ["comm", "이해관계자 의사소통", false]
+    ];
+    const NEXT = [["ctxNext", "조직상황 분석 개정"], ["policyNext", "안전보건방침 개정 (12월 셋째 주 초안)"], ["goalNext", "목표·세부추진계획 (1월 31일 공표)"], ["boardNext", "이사회 안전보건계획 반영"]];
+    const CATS = ["① 안전보건 성과", "② 필요한 자원·개선사항", "③ 법 개정·환경 변화 대응 계획"];
+    let Y = String(thisYear), R = null, AUTO = null, sites = {};
+
+    const st0 = document.createElement("style");
+    st0.textContent = `.mgx textarea{width:100%;box-sizing:border-box;min-height:54px}.mgx table{width:100%;border-collapse:collapse;font-size:13px}.mgx th,.mgx td{border:1px solid var(--line);padding:6px 8px;vertical-align:top}.mgx th{background:var(--surface-2,#f3f5f7);text-align:center}.mgx .auto{background:var(--surface-2,#f6f8fa);font-size:12.5px;line-height:1.55}.mgx h3{margin:18px 0 6px;font-size:15px}.dec{display:grid;grid-template-columns:190px 1fr 90px 28px;gap:6px;margin:5px 0;align-items:start}.dec textarea{min-height:40px}@media(max-width:700px){.dec{grid-template-columns:1fr}}`;
+    document.head.appendChild(st0);
+
+    $("v-m").innerHTML = `<div class="card mgx"><h2>경영자검토 (연 1회 · 12월)</h2>
+      <div class="filters"><select id="mYear"></select><span id="mInfo" class="sub" style="font-size:12.5px"></span></div>
+      <div class="btns"><button class="sbtn" id="mReload" type="button">자동 집계 다시 불러오기</button><button class="sbtn" id="mPrint" type="button">출력 · PDF · 엑셀</button></div>
+      <div id="mBody"></div></div>`;
+    $("mYear").innerHTML = [thisYear + 1, thisYear, thisYear - 1, thisYear - 2].map(y => `<option value="${y}">${y}년 경영자검토</option>`).join("");
+    $("mYear").value = Y;
+
+    /* ---------- 자동 집계 ---------- */
+    async function loadAuto(){
+      const y = +Y, per = y + "-H2";
+      const [reg, fu, ad, gp, prevSnap] = await Promise.all([
+        db.collection("siteRegistry").orderBy("order").get(), db.collection(FU.COL).get(),
+        db.collection("dr_audit").get().catch(() => ({ docs: [] })), db.collection("gp_plans").get().catch(() => ({ docs: [] })),
+        db.collection("mg_reviews").doc(String(y - 1)).get().catch(() => ({ exists: false }))
+      ]);
+      sites = {}; reg.docs.forEach(d => sites[d.id] = d.data().name || d.id);
+      const recs = await Promise.all(reg.docs.map(d => db.doc("records/" + per + "__" + d.id).get().then(s => ({ id: d.id, d: s.exists ? s.data() : null })).catch(() => ({ id: d.id, d: null }))));
+      const insp = recs.filter(r => r.d).map(r => { const c = DR_SCORE(r.d); return { site: sites[r.id], inspector: r.d.inspector || "", date: r.d.date || "", score: c.score, weight: c.weight, pct: c.pct, answered: c.answered, low: c.low.map(x => ({ no: x.it.sec + "-" + x.it.no, title: x.it.title, note: x.note })) }; }).filter(x => x.answered > 0);
+      const done = insp.filter(x => x.pct != null), avg = done.length ? done.reduce((a, x) => a + x.pct, 0) / done.length : null;
+      const audit = ad.docs.filter(d => d.data().period === per).map(d => { const a = d.data(), t = a.target === "HQ" ? "본사" : (sites[a.target] || a.target); const it = a.items || {}; const ng = [], ob = [];
+        (window.DRA ? [] : []); Object.keys(it).forEach(k => { const r = it[k]; if(r.r === "부적합") ng.push({ id: k, note: r.note || "" }); else if(r.r === "관찰") ob.push({ id: k, note: r.note || "" }); });
+        return { target: t, auditor: a.auditor || "", auditorType: a.auditorType || "", date: a.date || "", ng, ob }; });
+      const fus = fu.docs.map(d => d.data()).filter(r => (r.noticeDate || "").slice(0, 4) === Y);
+      const sum = rows => { const f = rows.reduce((a, r) => a + (+r.findings || 0), 0), dn = rows.reduce((a, r) => a + Math.min(+r.doneCount || 0, +r.findings || 0), 0); return { n: rows.length, f, dn, late: rows.filter(r => FU.calc(r).st === "지연").length, pct: f ? Math.round(dn / f * 100) : null }; };
+      const fuAll = sum(fus), fuKinds = FU.KINDS.map(k => ({ kind: k, ...sum(fus.filter(r => r.kind === k)) })).filter(x => x.n);
+      const goals = gp.docs.map(d => d.data()).filter(g => String(g.year) === Y).map(g => ({ site: g.site || "", pct: g.pct == null || g.pct < 0 ? null : g.pct }));
+      let prev = null;
+      if(prevSnap.exists){ const p = prevSnap.data(), line = fu.docs.find(d => d.id === "mg_" + (y - 1)); prev = { decisions: (p.decisions || []).filter(x => x.action), line: line ? { ...line.data(), c: FU.calc(line.data()) } : null, year: y - 1 }; }
+      return { insp, avg, audit, fuAll, fuKinds, goals, prev, at: new Date().toISOString() };
+    }
+    const ITNAME = { c41: "4.1 조직상황 분석 반영", c62: "6.2 목표·추진계획 달성도", c75: "7.5 문서 최신본·개정 이력", c813: "8.1.3 변경관리", c91: "9.1 성과측정·모니터링", c102: "10.2 시정조치 이행" };
+    const pc = v => v == null ? "-" : Math.round(v * 10) / 10 + "%";
+
+    function autoText(k, A){
+      if(k === "prev"){
+        if(!A.prev) return "이전 연도(" + (+Y - 1) + "년) 경영자검토 기록 없음";
+        const n = A.prev.decisions.length, l = A.prev.line;
+        return `${A.prev.year}년 경영자검토 조치 필요 결정사항 ${n}건` + (l ? ` · 대장 상태 ${l.c.st} (완료 ${l.doneCount || 0}/${l.findings || 0}건${l.c.late ? ", " + l.c.late + "일 지연" : ""})` : " · 대장 미등록");
+      }
+      if(k === "goal"){
+        if(!A.goals.length) return Y + "년 목표·세부추진계획 입력 없음";
+        const v = A.goals.filter(g => g.pct != null);
+        return A.goals.map(g => `${g.site} ${g.pct == null ? "미입력" : pc(g.pct)}`).join(" · ") + (v.length ? ` (평균 ${pc(v.reduce((a, g) => a + g.pct, 0) / v.length)})` : "");
+      }
+      if(k === "audit"){
+        const f = A.fuAll;
+        return `후속조치 관리대장 ${Y}년 ${f.n}회 · 지적 ${f.f}건 · 완료 ${f.dn}건 · 조치율 ${f.pct == null ? "-" : f.pct + "%"} · 지연 ${f.late}회\n` + A.fuKinds.map(x => `${x.kind} ${x.n}회(지적 ${x.f}, 완료 ${x.dn})`).join(" / ");
+      }
+      return "";
+    }
+
+    /* ---------- 화면 ---------- */
+    const blank = () => ({ year: +Y, reviewDate: "", writer: ctx.name || "", approvedDate: "", opinions: {}, decisions: [], next: {}, snap: null });
+    function draw(){
+      const r = R || blank(), A = (r.approvedDate && r.snap) ? r.snap : AUTO, frozen = !!(r.approvedDate && r.snap);
+      if(!A){ $("mBody").innerHTML = "<p class='sub'>자동 집계를 불러오는 중…</p>"; return; }
+      $("mInfo").textContent = frozen ? "승인 완료 · 승인 시점 자료로 고정됨" : "자동 집계 기준 " + A.at.slice(0, 16).replace("T", " ");
+      $("mBody").innerHTML = `
+      <h3>1부. 하반기 점검 결과 (자동)</h3>
+      <div class="auto"><b>가. 중처법 반기 이행점검 (${Y}년 하반기)</b>
+        ${A.insp.length ? `<table><tr><th>현장</th><th>점검일</th><th>점검자</th><th>득점/배점</th><th>이행률</th><th>미흡 문항</th></tr>${A.insp.map(x => `<tr><td>${esc(x.site)}</td><td align=center>${fmt(x.date)}</td><td>${esc(x.inspector)}</td><td align=center>${x.score}/${x.weight}</td><td align=center>${pc(x.pct)}</td><td>${x.low.length ? x.low.map(l => esc(l.no + " " + l.title)).join("<br>") : "없음"}</td></tr>`).join("")}<tr><th colspan=4>평균</th><th>${pc(A.avg)}</th><th></th></tr></table>` : "<div>하반기 이행점검 기록이 없습니다.</div>"}
+        <br><b>나. 내부심사 (ISO 45001) 부적합</b>
+        ${A.audit.length ? `<table><tr><th>대상</th><th>심사자</th><th>심사일</th><th>부적합</th><th>관찰</th><th>부적합 내용</th></tr>${A.audit.map(x => `<tr><td>${esc(x.target)}</td><td>${esc(x.auditor)}${x.auditorType ? " (" + esc(x.auditorType) + ")" : ""}</td><td align=center>${fmt(x.date)}</td><td align=center>${x.ng.length}</td><td align=center>${x.ob.length}</td><td>${x.ng.length ? x.ng.map(n => esc(ITNAME[n.id] || n.id) + (n.note ? " — " + esc(n.note) : "")).join("<br>") : "없음"}</td></tr>`).join("")}</table>` : "<div>하반기 내부심사 기록이 없습니다.</div>"}
+      </div>
+      <h3>2부. 검토사항</h3>
+      <table><tr><th style="width:24%">검토 항목</th><th style="width:30%">자동 집계</th><th>검토 의견</th></tr>
+      ${ITEMS9.map(([k, t, auto]) => `<tr><td>${esc(t)}</td><td class="auto">${auto ? esc(autoText(k, A)).replace(/\n/g, "<br>") : "<span class='sub'>직접 입력</span>"}</td><td><textarea data-op="${k}" ${W ? "" : "disabled"}>${esc((r.opinions || {})[k] || "")}</textarea></td></tr>`).join("")}</table>
+      <h3>결정사항</h3><div id="mDec"></div>
+      ${W ? `<div class="btns"><button class="sbtn" id="mAddDec" type="button">+ 결정사항 추가</button></div>` : ""}
+      <h3>다음 해 반영 (체크)</h3>
+      <div>${NEXT.map(([k, t]) => `<label style="display:block;margin:4px 0"><input type="checkbox" data-nx="${k}" ${(r.next || {})[k] ? "checked" : ""} ${W ? "" : "disabled"} style="width:auto"> ${esc(t)}</label>`).join("")}</div>
+      <div class="gx" style="margin-top:14px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+        <div><label class="first">검토일</label><input type="date" id="mDate" value="${esc(r.reviewDate || "")}" ${W ? "" : "disabled"}></div>
+        <div><label class="first">작성자</label><input id="mWriter" value="${esc(r.writer || "")}" ${W ? "" : "disabled"}></div>
+        <div><label class="first">CSO 승인일</label><input type="date" id="mAppr" value="${esc(r.approvedDate || "")}" ${W ? "" : "disabled"}></div></div>
+      ${W ? `<div class="btns" style="margin-top:12px"><button class="sbtn pri" id="mSave" type="button">저장</button><span id="mMsg" class="sub"></span></div>` : ""}`;
+      drawDec(r.decisions || []);
+      if($("mAddDec")) $("mAddDec").onclick = () => { collect(); R.decisions.push({ cat: CATS[0], text: "", action: true }); drawDec(R.decisions); };
+      if($("mSave")) $("mSave").onclick = save;
+    }
+    function drawDec(list){
+      $("mDec").innerHTML = list.length ? list.map((d, i) => `<div class="dec" data-i="${i}"><select data-f="cat" ${W ? "" : "disabled"}>${CATS.map(c => `<option ${c === d.cat ? "selected" : ""}>${c}</option>`).join("")}</select><textarea data-f="text" ${W ? "" : "disabled"} placeholder="결정 내용">${esc(d.text || "")}</textarea><label style="font-size:12.5px"><input type="checkbox" data-f="action" ${d.action ? "checked" : ""} ${W ? "" : "disabled"} style="width:auto"> 조치 필요</label>${W ? `<button type="button" class="sbtn" data-del="${i}" title="삭제">×</button>` : ""}</div>`).join("") : "<p class='sub'>결정사항이 없습니다.</p>";
+      $("mDec").querySelectorAll("[data-del]").forEach(b => b.onclick = () => { collect(); R.decisions.splice(+b.dataset.del, 1); drawDec(R.decisions); });
+    }
+    function collect(){
+      R = R || blank();
+      document.querySelectorAll("[data-op]").forEach(t => { (R.opinions = R.opinions || {})[t.dataset.op] = t.value; });
+      document.querySelectorAll("[data-nx]").forEach(c => { (R.next = R.next || {})[c.dataset.nx] = c.checked; });
+      R.decisions = [...document.querySelectorAll("#mDec .dec")].map(row => ({ cat: row.querySelector("[data-f=cat]").value, text: row.querySelector("[data-f=text]").value, action: row.querySelector("[data-f=action]").checked }));
+      if($("mDate")){ R.reviewDate = $("mDate").value; R.writer = $("mWriter").value; R.approvedDate = $("mAppr").value; }
+      return R;
+    }
+    async function save(){
+      const r = collect(); r.year = +Y;
+      if(r.approvedDate && !r.snap) r.snap = AUTO;
+      if(!r.approvedDate) r.snap = null;
+      r.updatedAt = new Date().toISOString(); r.updatedBy = ctx.name || "";
+      try{
+        await db.collection("mg_reviews").doc(Y).set(r);
+        const n = r.decisions.filter(d => d.action && (d.text || "").trim()).length;
+        if(n > 0) await FU.upsertAuto(db, { id: "mg_" + Y, kind: "경영자검토", site: "본사", noticeDate: r.approvedDate || r.reviewDate || FU.today(), doc: `${Y}년 경영자검토 조치 필요 결정사항 ${n}건`, findings: n, src: "mg" });
+        $("mMsg").textContent = "저장했습니다." + (n > 0 ? ` 조치 필요 ${n}건이 후속조치 관리대장에 등록(갱신)되었습니다.` : "");
+      }catch(e){ $("mMsg").textContent = "저장 실패: " + (e.message || e); }
+    }
+
+    /* ---------- 출력 ---------- */
+    $("mPrint").onclick = () => {
+      const r = collect(), A = (r.approvedDate && r.snap) ? r.snap : AUTO; if(!A) return;
+      const line = t => esc(t || "").replace(/\n/g, "<br>");
+      FL.showDoc(`<div class="fm"><h1>경영자 검토 보고서</h1><div class="meta"><div>${Y}년 · 검토일 ${fmt(r.reviewDate) || "　"} · 작성 ${esc(r.writer || "")}</div>${FL.signBox()}</div>
+        <h2 style="font-size:12pt;margin:8px 0 3px">1부. 하반기 점검 결과</h2>
+        <div style="font-size:9.5pt;margin:2px 0">가. 중처법 반기 이행점검 (${Y}년 하반기)</div>
+        <table><tr><th>현장</th><th>점검일</th><th>점검자</th><th>득점/배점</th><th>이행률</th><th>미흡 문항</th></tr>
+        ${A.insp.map(x => `<tr><td class="c">${esc(x.site)}</td><td class="c">${fmt(x.date)}</td><td class="c">${esc(x.inspector)}</td><td class="c">${x.score}/${x.weight}</td><td class="c">${pc(x.pct)}</td><td>${x.low.length ? x.low.map(l => esc(l.no + " " + l.title)).join("<br>") : "없음"}</td></tr>`).join("") || `<tr><td colspan=6 class="c">기록 없음</td></tr>`}
+        <tr><th colspan=4>평균</th><th>${pc(A.avg)}</th><th></th></tr></table>
+        <div style="font-size:9.5pt;margin:6px 0 2px">나. 내부심사(ISO 45001) 부적합</div>
+        <table><tr><th>대상</th><th>심사자</th><th>심사일</th><th>부적합</th><th>관찰</th><th>부적합 내용</th></tr>
+        ${A.audit.map(x => `<tr><td class="c">${esc(x.target)}</td><td class="c">${esc(x.auditor)}</td><td class="c">${fmt(x.date)}</td><td class="c">${x.ng.length}</td><td class="c">${x.ob.length}</td><td>${x.ng.length ? x.ng.map(n => esc(ITNAME[n.id] || n.id) + (n.note ? " — " + esc(n.note) : "")).join("<br>") : "없음"}</td></tr>`).join("") || `<tr><td colspan=6 class="c">기록 없음</td></tr>`}</table>
+        <h2 style="font-size:12pt;margin:10px 0 3px">2부. 검토사항</h2>
+        <table><tr><th style="width:22%">검토 항목</th><th style="width:30%">자동 집계</th><th>검토 의견</th></tr>
+        ${ITEMS9.map(([k, t, auto]) => `<tr><td>${esc(t)}</td><td>${auto ? line(autoText(k, A)) : ""}</td><td>${line((r.opinions || {})[k])}</td></tr>`).join("")}</table>
+        <h2 style="font-size:12pt;margin:10px 0 3px">결정사항</h2>
+        <table><tr><th style="width:26%">구분</th><th>결정 내용</th><th style="width:10%">조치 필요</th></tr>
+        ${(r.decisions || []).map(d => `<tr><td>${esc(d.cat)}</td><td>${line(d.text)}</td><td class="c">${d.action ? "○" : ""}</td></tr>`).join("") || `<tr><td colspan=3 class="c">　</td></tr>`}</table>
+        <h2 style="font-size:12pt;margin:10px 0 3px">다음 해 반영</h2>
+        <table><tr>${NEXT.map(([k, t]) => `<td>${(r.next || {})[k] ? "☑" : "☐"} ${esc(t)}</td>`).join("")}</tr></table>
+        <div style="margin-top:10px;font-size:10pt">CSO 승인일: ${fmt(r.approvedDate) || "　　　　　"}</div></div>`, false);
+    };
+
+    async function open(){
+      $("mBody").innerHTML = "<p class='sub'>불러오는 중…</p>";
+      const [s, a] = await Promise.all([db.collection("mg_reviews").doc(Y).get().catch(() => ({ exists: false })), loadAuto()]);
+      R = s.exists ? s.data() : null; AUTO = a; draw();
+    }
+    $("mYear").onchange = () => { Y = $("mYear").value; open().catch(FL.onErr); };
+    $("mReload").onclick = async () => { collect(); AUTO = await loadAuto(); draw(); };
+    window.__MG = { get R(){ return R; }, get AUTO(){ return AUTO; } };
+    open().catch(FL.onErr);
+  }
+});
+</script>
+</body>
+</html>
