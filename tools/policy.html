@@ -236,7 +236,7 @@ FL.start({
     }
     function summaryHtml(p){
       const sites = FL.siteList;
-      return `<div class="fm"><h1 style="font-size:16pt;letter-spacing:2pt">안전보건경영방침 현장 게시 총괄표</h1><div class="meta"><div>${esc(label(p))}</div>${FL.signBox(["작성", "검토", "승인"])}</div>
+      return `<div class="fm"><h1 style="font-size:16pt;letter-spacing:2pt">안전보건경영방침 현장 게시 총괄표</h1><div class="meta"><div>${esc(label(p))}</div>${FL.signBox()}</div>
         <table><tr><th>현장</th><th>상태</th><th>게시 장소</th><th>촬영일</th></tr>${sites.map(s => { const d = SD[sid(p.id, s)], ps = d ? (d.posts || []).filter(x => x && x.place) : [];
           return `<tr><td class="c">${esc(s)}</td><td class="c">${esc(status(p, s))}</td><td style="text-align:left">${ps.map(x => esc(x.place)).join("<br>")}</td><td class="c">${ps.map(x => esc(fm(x.date))).join("<br>")}</td></tr>`; }).join("")}</table>
         <p style="margin-top:6px;font-size:9pt">게시 완료 ${sites.filter(s => status(p, s) === "게시 완료").length} / 전체 ${sites.length}곳</p></div>`;

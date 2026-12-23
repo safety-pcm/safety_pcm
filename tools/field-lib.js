@@ -111,7 +111,7 @@ FL.DOC_CSS = `
 .fm th,.fm td{border:1px solid #000;padding:3pt 4pt;vertical-align:middle;word-break:break-all;white-space:pre-wrap}
 .fm th{background:#eee;font-weight:700;text-align:center}
 .fm td.c{text-align:center}.fm td.t{vertical-align:top}.fm td.h{height:34pt}
-.fm .sign{width:auto;margin:0 0 0 auto;flex:none}.fm .sign th,.fm .sign td{width:56pt;text-align:center;font-size:8.5pt}.fm .sign td{height:34pt}.fm .sign th.v{width:18pt}
+.fm .sign{width:auto;margin:0 2px 0 auto;flex:none}.fm .sign th,.fm .sign td{width:76px;text-align:center;font-size:8.5pt}.fm .sign td{height:46px}.fm .sign th.v{width:24px}
 .fm .sec{font-weight:900;margin:7pt 0 3pt;font-size:10pt}
 .fm .note{font-size:8pt;margin:3pt 0}
 .fm .ph{display:flex;flex-wrap:wrap;gap:6pt}.fm .ph div{width:48%;font-size:8pt}.fm .ph img{width:100%;height:150pt;object-fit:cover;border:1px solid #000;display:block}
@@ -119,7 +119,7 @@ FL.DOC_CSS = `
 .fm tr{page-break-inside:avoid}
 `;
 let docLand = false, docHtml = "";
-FL.signBox = labels => { labels = labels || ["작성","검토","확인","승인"]; return `<table class="sign" style="width:${18 + labels.length * 56}pt;table-layout:fixed;border:1px solid #000"><tr><th class="v" rowspan="2">결<br>재</th>${labels.map(l => `<th>${esc(l)}</th>`).join("")}</tr><tr>${labels.map(() => "<td></td>").join("")}</tr></table>`; };
+FL.signBox = labels => { labels = labels || ["작성","검토","확인","승인"]; return `<table class="sign" style="width:${24 + labels.length * 76}px;table-layout:fixed;border:1px solid #000"><tr><th class="v" rowspan="2">결<br>재</th>${labels.map(l => `<th>${esc(l)}</th>`).join("")}</tr><tr>${labels.map(() => "<td></td>").join("")}</tr></table>`; };
 /* ---- 출력용 현장명: 현장 기본정보의 '현장명(정식 명칭)'을 모든 출력물에 자동 반영 ---- */
 const FLBASE = (document.currentScript && document.currentScript.src || "").replace(/[^\/]*$/, "");
 FL.siteFull = {}; let cfgSites = {};
