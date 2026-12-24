@@ -502,11 +502,11 @@ function itemMonthly(it, year){
 }
 function bdBase(){ const y = Number($("bdYear").value) || S.year; let m = Number($("bdMonth").value); if(!m) m = (y === new Date().getFullYear()) ? new Date().getMonth() + 1 : 12; return { y, m }; }
 function bdModel(y, m){
-  const items = S.items || DEF_ITEMS;
+  const items = (S.items || DEF_ITEMS).filter(it => !it.site);
   const rows = items.map(it => { const mm = itemMonthly(it, y).map((v, i) => i > m ? 0 : v); const ex = mm.slice(1).reduce((s, v) => s + v, 0); return { it, mm, ex, ann:Number(it.annual) || 0 }; });
   const totM = Array(13).fill(0); let totA = 0, totE = 0;
   rows.forEach(r => { for(let i = 1; i <= 12; i++) totM[i] += r.mm[i]; totA += r.ann; totE += r.ex; });
-  return { y, m, rows, totM, totA, totE, res:resOf(y, m) };
+  return { y, m, rows, totM, totA, totE, siteRows:(S.items || DEF_ITEMS).filter(it => it.site), res:resOf(y, m) };
 }
 function bdLines(M){
   const items = S.items || DEF_ITEMS;
@@ -529,6 +529,11 @@ function renderBd(){
   });
   h += `<tr class="tot"><td></td><td>계</td><td></td><td></td><td class="n">${won(M.totA)}</td>` + M.totM.slice(1).map(v => `<td class="n">${v ? won(v) : ""}</td>`).join("") +
     `<td class="n">${won(M.totE)}</td><td class="n">${acct(M.totA - M.totE)}</td><td class="n">${M.totA ? (M.totE / M.totA * 100).toFixed(1) + "%" : ""}</td><td></td></tr>`;
+  if(M.siteRows.length){
+    h += `<tr><td colspan="21" style="background:#eef2f7;font-weight:700">현장 안전관리비 정산 항목 (참고) — 산업안전보건관리비로 정산되어 본사 집행·계에는 포함하지 않습니다</td></tr>`;
+    M.siteRows.forEach(it => { h += `<tr style="background:#fafafa"><td>${it.id}</td><td>${esc(it.title)}</td><td>${esc(it.apply || "")}</td><td>${esc(it.note || "")}</td><td class="n"><input type="number" data-ann="${it.id}" value="${Number(it.annual) || ""}" style="width:104px"></td><td colspan="16"></td></tr>`; });
+    h += `<tr class="tot"><td></td><td>현장정산 소계</td><td></td><td></td><td class="n">${won(M.siteRows.reduce((t, it) => t + (Number(it.annual) || 0), 0))}</td><td colspan="16"></td></tr>`;
+  }
   $("bdTbl").innerHTML = h;
   const un = ymSum(y, t => classify(t) === "미분류").reduce((s, v) => s + v, 0);
   $("bdWarn").innerHTML = (un ? `<span class="chip warn">미분류 ${won(un)}원</span> 은 예산에 반영되지 않았습니다. 거래내역에서 분류를 지정하거나 분류규칙을 추가하세요. ` : "") + (over.length ? `<span class="chip bad">예산초과</span> ${esc(over.join(", "))}` : "");

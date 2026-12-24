@@ -56,12 +56,13 @@ async function budget(db, year){
     return a;
   };
   const itemsOf = s => (s && s.exists && s.data().items) ? s.data().items : DEF_ITEMS;
-  const model = (items, y) => items.map(it => { const mm = monthly(it, y); const ex = mm.slice(1).reduce((s, v) => s + v, 0); return { id: it.id, title: it.title || "", apply: it.apply || "", note: it.note || "", ann: Number(it.annual) || 0, mm, ex }; });
+  const model = (items, y) => items.map(it => { const mm = monthly(it, y); const ex = mm.slice(1).reduce((s, v) => s + v, 0); return { id: it.id, title: it.title || "", apply: it.apply || "", note: it.note || "", site: !!it.site, ann: Number(it.annual) || 0, mm, ex }; });
   const cur = model(itemsOf(bc), year), prev = model(itemsOf(bp), year - 1);
   const pv = {}; prev.forEach(r => { pv[String(r.id)] = r; });
   cur.forEach(r => { const p = pv[String(r.id)]; r.prevAnn = p ? p.ann : 0; r.prevEx = p ? p.ex : 0; });
   const sum = (rows, k) => rows.reduce((s, r) => s + (r[k] || 0), 0);
-  return { year, rows: cur, totAnn: sum(cur, "ann"), totEx: sum(cur, "ex"), prevAnn: sum(prev, "ann"), prevEx: sum(prev, "ex"), totMonth: Array.from({ length: 13 }, (_, i) => i ? cur.reduce((s, r) => s + r.mm[i], 0) : 0) };
+  const main = cur.filter(r => !r.site), site = cur.filter(r => r.site);
+  return { year, rows: main, siteRows: site, siteAnn: sum(site, "ann"), totAnn: sum(main, "ann"), totEx: sum(main, "ex"), prevAnn: sum(prev, "ann"), prevEx: sum(prev, "ex"), totMonth: Array.from({ length: 13 }, (_, i) => i ? main.reduce((s, r) => s + r.mm[i], 0) : 0) };
 }
 
 /* ---- 지출결의서 품의 내용 (월별 관리표 하단과 동일: 직접 입력값 우선, 없으면 등록된 지출결의서로 자동) ---- */
