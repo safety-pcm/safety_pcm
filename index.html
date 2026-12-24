@@ -414,22 +414,28 @@ const MODES = {
         { id:"hq.sites",   title:"현장 등록·현황", icon:"building", key:"dev", url:"tools/site-registry.html" },
         { id:"hq.compare", title:"현장 현황 집계",  icon:"chart", key:"hd", url:"tools/hq-dashboard.html" },
         { id:"hq.accstats", title:"산업재해 통계",   icon:"chart", key:"ac", url:"tools/incident-stats.html" },
-        { id:"hq.pol", title:"방침 공표·게시 증빙(5-1-2)", icon:"check", key:"pl", url:"tools/policy.html", hash:"tot" } ] },
+        { id:"hq.pol", title:"방침 공표·게시 증빙(5-1-2)", icon:"check", key:"pl", url:"tools/policy.html", hash:"tot" },
+        { id:"hq.cost", title:"산안비 현장별 총괄", icon:"file", key:"sc", url:"tools/cost-summary.html" },
+        { id:"hq.hc", title:"협력업체 평가(본사)", icon:"building", key:"hc", url:"tools/hq-contractor.html" } ] },
       { label: "점검·심사", items: [
         { id:"hq.report", title:"본사점검 보고서 관리",      icon:"file",  key:"hq", url:"tools/hq-report.html" },
         { id:"hq.review", title:"중대재해 이행점검 서류심사", icon:"shield", key:"dr", url:"tools/disaster-review.html" },
         { id:"hq.fu", title:"후속조치 관리대장", icon:"check", key:"fu", url:"tools/followup.html", hash:"ledger" },
       { id:"hq.cx", title:"현안사항·이해관계자 요구사항", icon:"check", key:"mg", url:"tools/context-issues.html" },
+      { id:"hq.goal", title:"전사 목표·추진계획", icon:"chart", key:"hg", url:"tools/hq-goal.html" },
       { id:"hq.mg", title:"경영자검토", icon:"check", key:"mg", url:"tools/mgmt-review.html" } ] },
       { label: "위험성평가", items: [
         { id:"hq.ra", title:"위험성평가 현황(총괄)", icon:"alert", key:"ra", url:"tools/hq-risk-stats.html" } ] },
       { label: "회의·기록", items: [
         { id:"hq.minutes", title:"회의록", icon:"note", key:"mt", url:"tools/meeting-minutes.html" },
-        { id:"hq.expense", title:"본사 경비·예산 관리", icon:"file", key:"ex", url:"tools/expense.html" } ] },
+        { id:"hq.expense", title:"본사 경비·예산 관리", icon:"file", key:"ex", url:"tools/expense.html" },
+        { id:"hq.dc", title:"지시전·공문", icon:"chat", key:"dc", url:"tools/directive.html" },
+        { id:"hq.edu", title:"본사 교육·자격", icon:"cap", key:"ed", url:"tools/hq-edu.html" } ] },
       { label: "법무·거버넌스", items: [
-        { id:"hq.legal", title:"법률자문 미팅일지",     icon:"book", key:"dev" },
+        { id:"hq.legal", title:"법률자문 미팅일지",     icon:"book", key:"lg", url:"tools/legal-meeting.html" },
         { id:"hq.rev",   title:"법규·문서 개정관리",     icon:"book", key:"lw", url:"tools/revision.html", hash:"rev" },
-        { id:"hq.gov",   title:"안전보건 관리체계 문서", icon:"folder", key:"dev" } ] }
+        { id:"hq.gov",   title:"안전보건 관리체계 문서", icon:"folder", key:"gv", url:"tools/gov-docs.html" },
+        { id:"hq.rc",    title:"보존연한·양식 관리", icon:"folder", key:"rc", url:"tools/records.html" } ] }
     ]
   }
 };
