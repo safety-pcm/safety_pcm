@@ -600,7 +600,7 @@ $("resTbl").addEventListener("click", async e => {
 });
 async function bdAttach(M){
   const out = [];
-  for(let i = 0; i < M.res.length; i++){ const r = M.res[i]; if(!r.hasImg) continue; const s = await db.collection("ex_imgs").doc(r.id).get(); if(!s.exists) continue; const arr = [s.data().data].concat(s.data().extra || []); out.push({ i, src:await mergeCrop(arr) }); }
+  for(let i = 0; i < M.res.length; i++){ const r = M.res[i]; if(!r.hasImg) continue; const s = await db.collection("ex_imgs").doc(r.id).get(); if(!s.exists) continue; const arr = [s.data().data].concat(s.data().extra || []); out.push({ i, src:arr.length > 1 ? await mergeImgs(arr) : arr[0] }); }
   return out;
 }
 async function bdPrint(){
