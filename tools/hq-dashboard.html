@@ -104,6 +104,11 @@ FL.start({
       /* 서류 현황(파일철) */
       const ds = D.ds.filter(x => x.site === site && x.status !== "해당없음"); r.dsN = ds.length; r.dsOver = ds.filter(x => x.due && x.due < t).length; r.dsMiss = ds.filter(x => x.status === "미보유").length;
       if(r.dsOver) r.flags.push(["warn", `서류 갱신 기한 경과 ${r.dsOver}건`]);
+      /* 반기 제출 서류(8-3-2 비상대응훈련 · 9-1-7 업무수행 평가표) — 반기 마지막 두 달(5·6월, 11·12월)에 이번 반기 작성일이 없으면 알림 (P-13 4.1, P-15 4.3) */
+      { const hs = t.slice(0, 4) + (+t.slice(5, 7) <= 6 ? "-01-01" : "-07-01"), hl = +t.slice(5, 7) <= 6 ? "상반기" : "하반기";
+        [["8-3-2", "비상대응훈련 결과보고서"], ["9-1-7", "안전보건관계자 업무수행 평가표"]].forEach(([c, n]) => {
+          const d = D.ds.find(x => x.site === site && x.code === c); if(d && d.status === "해당없음") return; if(![5, 6, 11, 12].includes(+t.slice(5, 7))) return; /* 반기 마지막 두 달에만 알림 */
+          if(!d || !d.date || d.date < hs) r.flags.push(["warn", `${hl} ${n}(${c}) 미확인 — 현장 서류 현황에 작성일 입력 필요`]); }); }
       /* 협력업체(8-2) */
       const ct = D.ct.filter(x => x.site === site && x.active !== false), hy = t.slice(0, 4) + (+t.slice(5, 7) <= 6 ? "-상반기" : "-하반기"); r.ctN = ct.length;
       r.ctDoc = ct.filter(x => !x.planDate || !x.pledgeDate).length; r.ctEval = ct.filter(x => !(x.evals || []).some(e => e.period === hy)).length;

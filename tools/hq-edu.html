@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>본사 교육·자격 관리</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "ed";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+<script src="ledger-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   본사 교육·자격 관리 (도구 키: ed) — 본사 캐비넷 7-2-1 · 7-2-2 · 9-3-2
+   - 교육계획·실적 (ed_plans)  : 연간 전사 교육계획과 실시 결과 (DRSC-SHM-P-09 4.1). 출력은 원본 [붙임 3] 연간 안전교육계획서 양식
+       · 사내 임직원 안전교육 연 2회 이상, 안전관리자 분기 교육, 현장소장 교육, 동·하절기 교육 등
+   - 인력 교육 이수·자격 (ed_certs) : 안전보건 인력 직무·전문화·심사원 교육 이수 (DRSC-SHM-P-09 4.4) — 원본 [붙임 2]는 현장 근로자용이라 별개
+       · 다음 기한 자동 계산: 직무교육(보수) 2년, 전문화교육 1년, ISO 45001 심사원 양성 3년
+       · 내부심사원 자격(9-3-2): 심사원 양성과정 또는 사내 내부심사원 교육 이수 (DRSC-SHM-P-16 5.3.5)
+   ※ 현장 근로자 교육일지는 현장 메뉴의 「안전교육 일지」에서 관리합니다.
+   ========================================================================= */
+FL.start({
+  key: "ed", title: "본사 교육·자격 관리",
+  tabs: [["p", "교육계획·실적 (7-2-1)"], ["c", "인력 교육 이수·자격 (7-2-2)"]],
+  hashMap: { "7-2-1": "p", "7-2-2": "c", "9-3-2": "c" },
+  onReady(ctx){
+    const esc = FL.esc, tag = LG.tag;
+    const PKIND = ["사내 임직원 안전교육(연 2회 이상)", "안전관리자 분기 교육", "현장소장 안전보건 교육(연 1회)", "동절기 교육", "하절기 교육", "법령 개정 전달 교육", "기타"];
+    const ym = () => FL.today().slice(0, 7);
+    LG.ledger(ctx, {
+      view: "p", col: "ed_plans", title: "연간 안전교육계획 및 실적", code: "DRSC-SHM-P-09 [붙임 3]", cab: "7-2-1",
+      intro: "연초에 계획 월을 넣고, 실시하면 실시일·인원을 채웁니다. 계획 월이 지났는데 실시일이 없으면 「미실시」로 표시됩니다. 교육 결과(교육일지·사진)는 7-2-1 철에 보관합니다.",
+      year: "planMonth", sort: (a, b) => String(a.planMonth || "").localeCompare(String(b.planMonth || "")),
+      fields: [
+        { k: "planMonth", l: "계획 월", t: "text", req: true, ph: "YYYY-MM", def: ym },
+        { k: "kind", l: "교육과정", t: "sel", o: PKIND, w: 2, req: true },
+        { k: "target", l: "대상", t: "text", ph: "예: 본사 임직원, 현장 안전관리자" },
+        { k: "title", l: "교육내용", t: "text", w: 3, req: true },
+        { k: "hours", l: "교육시간(h)", t: "num" },
+        { k: "doneDate", l: "실시일", t: "date" },
+        { k: "people", l: "인원", t: "num" },
+        { k: "teacher", l: "교육강사", t: "text" },
+        { k: "method", l: "방법", t: "sel", o: ["집체", "온라인", "현장 순회", "회의 병행"] },
+        { k: "result", l: "결과·효과 파악", t: "ta", w: 4, ph: "교육 효과 파악 내용 → 다음 계획에 반영 (P-09 4.5)" }
+      ],
+      before: r => { if(!/^\d{4}-\d{2}$/.test(r.planMonth || "")) return "계획 월은 2027-03 처럼 적어 주세요."; },
+      cols: [
+        { k: "planMonth", l: "계획 월", w: "9%", c: 1 }, { k: "kind", l: "구분", w: "22%" }, { k: "title", l: "교육내용" },
+        { k: "target", l: "대상", w: "13%" }, { k: "doneDate", l: "실시일", w: "10%", c: 1 }, { k: "people", l: "인원", w: "6%", c: 1 }
+      ],
+      filters: [{ k: "kind", l: "구분", o: PKIND }],
+      /* 출력: 원본 [붙임 3] 「년도 연간 안전교육계획서」 — 구분·교육과정·교육강사·교육내용·교육시간·교육대상 + 1~12월 (○ 계획, ● 실시) */
+      print: (rows, filt) => {
+        const y = filt.__y || String(new Date().getFullYear());
+        const L = rows.filter(r => String(r.planMonth || "").startsWith(y)), G = [];
+        L.forEach(r => { const k = [r.kind, r.title, r.teacher, r.target, r.hours].join("|"); let g = G.find(x => x.k === k);
+          if(!g){ g = { k, r, m: {} }; G.push(g); } const mo = +String(r.planMonth).slice(5, 7); g.m[mo] = r.doneDate ? "●" : (g.m[mo] || "○"); });
+        const rowsH = G.map((g, i) => `<tr><td class="c" style="height:38pt">${i + 1}</td><td>${esc(g.r.teacher ? g.r.kind : g.r.kind)}</td><td>${esc(g.r.teacher || "")}</td><td>${esc(g.r.title)}</td><td class="c">${esc(g.r.hours ? g.r.hours + "h" : "")}</td><td>${esc(g.r.target || "")}</td>${Array.from({ length: 12 }, (_, m) => `<td class="c">${g.m[m + 1] || ""}</td>`).join("")}</tr>`).join("");
+        const blank = ("<tr>" + "<td style=\"height:38pt\"></td>".repeat(18) + "</tr>").repeat(Math.max(0, 10 - G.length));
+        return { land: true, html: `<div class="fm"><div style="border:1px solid #000;padding:5pt;text-align:center;font-size:19pt;font-weight:900;letter-spacing:2pt;margin-bottom:8pt">${esc(y)}년도 연간 안전교육계획서</div>
+          <table><thead><tr><th rowspan="2" style="width:4%">구분</th><th rowspan="2" style="width:13%">교육과정</th><th rowspan="2" style="width:9%">교육강사</th><th rowspan="2" style="width:15%">교육내용</th><th rowspan="2" style="width:6%">교육시간</th><th rowspan="2" style="width:10%">교육대상</th><th colspan="12"></th></tr>
+          <tr>${Array.from({ length: 12 }, (_, m) => `<th>${m + 1}</th>`).join("")}</tr></thead><tbody>${rowsH}${blank}</tbody></table>
+          <div class="note">○ 계획 · ● 실시 · DRSC-SHM-P-09 [붙임 3]</div></div>` };
+      },
+      status: r => r.doneDate ? { t: "실시", c: "good" } : (r.planMonth < ym() ? { t: "미실시", c: "bad" } : r.planMonth === ym() ? { t: "이번 달", c: "warn" } : { t: "계획", c: "off" }),
+      summary: rows => { const done = rows.filter(r => r.doneDate).length, emp = rows.filter(r => r.kind === PKIND[0] && r.doneDate).length;
+        return `<div class="b"><b>${done}/${rows.length}</b><span>실시 / 계획</span></div><div class="b"${emp < 2 ? ' style="border-color:var(--hazard)"' : ""}><b>${emp}회</b><span>사내 임직원 교육 (연 2회 이상)</span></div>`; },
+      land: true
+    });
+
+    const CKIND = [
+      ["직무교육(신규)", 2], ["직무교육(보수)", 2], ["안전보건 전문화교육", 1], ["ISO 45001 심사원 양성", 3],
+      ["ISO 45001 인증실무", 0], ["사내 내부심사원 교육", 2], ["건설업 기초안전보건교육", 0], ["기타", 0]
+    ];
+    const yrs = k => (CKIND.find(x => x[0] === k) || [])[1] || 0;
+    const auditor = r => r.kind === "ISO 45001 심사원 양성" || r.kind === "사내 내부심사원 교육";
+    LG.ledger(ctx, {
+      view: "c", col: "ed_certs", title: "안전보건 인력 교육 이수 현황", code: "DRSC-SHM-P-09 4.4 안전관계자의 적격성 관리", cab: "7-2-2 · 9-3-2",
+      intro: "안전보건경영실 구성원과 안전보건 인력의 법정 직무교육·전문화교육·심사원 교육 이수를 적습니다. 다음 기한이 자동 계산되고, 60일 안에 다가오면 「임박」으로 표시됩니다. 심사원 양성 또는 사내 내부심사원 교육 이수자는 내부심사원 자격 현황(9-3-2)에 나옵니다. 현장 선임자 직무교육은 「선임 현황 대장」에서 관리합니다.",
+      year: "doneDate",
+      fields: [
+        { k: "name", l: "성명", t: "text", req: true },
+        { k: "org", l: "소속·직책", t: "text", ph: "예: 안전보건경영실 차장" },
+        { k: "kind", l: "교육 과정", t: "sel", o: CKIND.map(x => x[0]), w: 2, req: true },
+        { k: "course", l: "과정명·기관", t: "text", w: 2, ph: "예: 안전관리자 보수교육 / 대한산업안전협회" },
+        { k: "doneDate", l: "이수일", t: "date", req: true },
+        { k: "nextDue", l: "다음 기한", t: "date", hint: "비우면 과정별 주기로 자동 계산" },
+        { k: "certKept", l: "수료증", t: "chk", cl: "수료증 사본 보관", def: true },
+        { k: "note", l: "비고", t: "text", w: 3 }
+      ],
+      before: r => { const n = yrs(r.kind); r.due = r.nextDue || (n ? LG.addYears(r.doneDate, n) : ""); r.auditor = auditor(r); },
+      cols: [
+        { k: "name", l: "성명", w: "10%", c: 1 }, { k: "org", l: "소속·직책", w: "17%" }, { k: "kind", l: "교육 과정", w: "18%" },
+        { k: "course", l: "과정명·기관" }, { k: "doneDate", l: "이수일", w: "10%", c: 1 }, { k: "due", l: "다음 기한", w: "10%", c: 1 }
+      ],
+      filters: [{ k: "kind", l: "과정", o: CKIND.map(x => x[0]) }, { k: "name", l: "성명", o: rows => [...new Set(rows.map(r => r.name).filter(Boolean))].sort() }],
+      status: r => !r.due ? { t: "기한 없음", c: "off" } : r.due < FL.today() ? { t: "기한 지남", c: "bad" } : r.due <= FL.addDays(FL.today(), 60) ? { t: "임박", c: "warn" } : { t: "유효", c: "good" },
+      summary: (rows, all) => {
+        const latest = {}; all.filter(r => r.auditor).forEach(r => { const k = r.name; if(!latest[k] || String(r.doneDate) > String(latest[k].doneDate)) latest[k] = r; });
+        const aud = Object.values(latest), ok = aud.filter(r => !r.due || r.due >= FL.today());
+        const over = all.filter(r => r.due && r.due < FL.today()).length;
+        return `<div class="b"><b>${ok.length}명</b><span>내부심사원 자격 유효 (9-3-2)</span></div>
+          <div class="b"${over ? ' style="border-color:var(--bad)"' : ""}><b>${over}건</b><span>기한 지남</span></div>
+          ${aud.length ? `<div class="hint" style="align-self:center">심사원: ${aud.map(r => esc(r.name) + (r.due && r.due < FL.today() ? "(만료)" : "")).join(", ")}</div>` : ""}`; },
+      land: true
+    });
+  }
+});
+
+</script>
+</body>
+</html>

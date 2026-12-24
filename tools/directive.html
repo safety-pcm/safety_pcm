@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>지시전·공문 관리</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "dc";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+<script src="ledger-lib.js"></script>
+<script src="fu-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   지시전·공문 관리 (도구 키: dc) — 본사 캐비넷 7-3-3 · 7-3-4
+   - 지시전 (dc_orders)  : 그룹웨어 지시전·게시판 지시 발행 기록 (DRSC-SHM-P-04 4.10)
+       · 회신 요구 지시전은 대상 현장마다 후속조치 관리대장(fu_items)에 「지시전」 1줄씩 자동 등록 → 회신 기한 = 발행일 + 14일 (P-18)
+   - 공문 (dc_letters)   : 외부 공문 접수·발송대장 (DRSC-SHM-P-10 [붙임 4·5], 5.1.6.1)
+       · 외부기관 지적 공문은 여기서 회신 기한·발송번호로 관리 (후속조치 관리대장에는 넣지 않음)
+       · 현장이 직접 받은 시정지시서는 본사 보고 후 여기 등록
+   - 시기별 지시 (계산)  : 지침서 I-14~I-18 시기별 안전관리 지시전 발행 여부 (근거 문서에 지침 번호를 적으면 자동 확인)
+   ========================================================================= */
+FL.start({
+  key: "dc", title: "지시전·공문 관리",
+  tabs: [["d", "지시전 (7-3-3)"], ["l", "공문 접수·발송 (7-3-4)"], ["s", "시기별 지시 일정"]],
+  hashMap: { "7-3-3": "d", "7-3-4": "l" },
+  onReady(ctx){
+    const { db } = ctx, esc = FL.esc, tag = LG.tag;
+    const due14 = d => d ? FL.addDays(d, 14) : "";
+    let ORD = [];
+    LG.ledger(ctx, {
+      view: "d", col: "dc_orders", title: "지시전 발행대장", code: "DRSC-SHM-P-04 4.10", cab: "7-3-3",
+      intro: "본사가 그룹웨어 지시전·게시판으로 내린 지시를 적습니다. 「회신 요구」를 체크하면 대상 현장마다 후속조치 관리대장에 1줄씩 자동 등록되고, 회신 기한은 발행일부터 14일입니다. 현장 회신 출력본은 7-3-3 철에 보관합니다.",
+      year: "date",
+      fields: [
+        { k: "date", l: "발행일", t: "date", req: true, def: FL.today },
+        { k: "no", l: "문서번호", t: "text", ph: "그룹웨어 번호" },
+        { k: "kind", l: "구분", t: "sel", o: ["지시전", "게시판 지시", "공지"], def: "지시전", blank: false },
+        { k: "basis", l: "근거 문서", t: "text", ph: "예: I-14 동절기, P-11, 법령 개정" },
+        { k: "title", l: "제목", t: "text", w: 4, req: true },
+        { k: "sites", l: "대상 현장", t: "sites", w: 4, def: ["전체 현장"] },
+        { k: "needReply", l: "회신 요구", t: "chk", cl: "현장 회신을 받는 지시 (후속조치 관리대장 자동 등록)", w: 2 },
+        { k: "replyDue", l: "회신 기한", t: "date", hint: "비우면 발행일 + 14일", hide: r => !r.needReply },
+        { k: "note", l: "비고", t: "text", w: 4 }
+      ],
+      before: r => { if(!r.sites || !r.sites.length) return "대상 현장을 선택해 주세요."; r.due = r.needReply ? (r.replyDue || due14(r.date)) : ""; },
+      after: async (r, id, db) => {
+        if(!r.needReply || !window.FU) return;
+        const sites = r.sites.includes("전체 현장") ? FL.siteList : r.sites;
+        for(const s of sites){
+          await FU.upsertAuto(db, { id: "dc_" + id + "__" + FL.key(s), kind: "지시전", site: s, noticeDate: r.date, doc: `지시전 ${r.no || ""} ${r.title}`.replace(/\s+/g, " ").trim(), findings: 1, src: "dc" });
+          if(r.replyDue && r.replyDue !== due14(r.date)) await db.collection(FU.COL).doc("dc_" + id + "__" + FL.key(s)).set({ changeDue: r.replyDue }, { merge: true });
+        }
+      },
+      cols: [
+        { k: "date", l: "발행일", w: "11%", c: 1 }, { k: "no", l: "번호", w: "10%", c: 1 }, { k: "title", l: "제목" },
+        { k: "sites", l: "대상", w: "18%" }, { k: "basis", l: "근거", w: "12%" },
+        { k: "due", l: "회신 기한", w: "11%", c: 1, f: r => r.needReply ? esc(r.due || "") : "-" }
+      ],
+      status: r => !r.needReply ? { t: "회신 없음", c: "off" } : (r.due && r.due < FL.today() ? { t: "기한 경과", c: "warn" } : { t: "회신 대기", c: "info" }),
+      summary: (rows, all) => { const y = String(new Date().getFullYear()), ys = all.filter(r => String(r.date || "").startsWith(y));
+        return `<div class="b"><b>${ys.length}건</b><span>${y} 발행</span></div><div class="b"><b>${ys.filter(r => r.needReply).length}건</b><span>회신 요구</span></div>
+          <div class="hint" style="align-self:center">회신 확인·지연 관리는 「후속조치 관리대장」(구분: 지시전)에서 합니다.</div>`; },
+      onRows: rows => { ORD = rows; renderSeason(); },
+      land: true
+    });
+
+    LG.ledger(ctx, {
+      view: "l", col: "dc_letters", title: "공문 접수·발송대장", code: "DRSC-SHM-P-10 [붙임 4·5]", cab: "7-3-4",
+      intro: "외부기관(노동부·발주처·감리 등) 공문을 접수·발송 순서대로 적습니다. 지적·시정 요구가 있는 공문은 「회신 필요」를 체크하고 회신 기한과 회신 발송번호를 적습니다. 현장이 직접 받은 시정지시서도 본사 보고 후 여기 등록합니다.",
+      year: "date",
+      fields: [
+        { k: "io", l: "구분", t: "sel", o: ["접수", "발송"], def: "접수", blank: false, re: 1 },
+        { k: "date", l: "일자", t: "date", req: true, def: FL.today },
+        { k: "no", l: "문서번호", t: "text", hint: "접수: 발신기관 문서번호 그대로" },
+        { k: "org", l: "기관", t: "text", req: true, ph: "예: 의정부지청, LH, 감리단" },
+        { k: "title", l: "제목", t: "text", w: 3, req: true },
+        { k: "site", l: "관련 현장", t: "sel", o: () => ["본사"].concat(FL.siteList) },
+        { k: "needReply", l: "회신 필요", t: "chk", cl: "지적·시정 요구 등 회신이 필요한 공문", w: 2, hide: r => r.io !== "접수" },
+        { k: "replyDue", l: "회신 기한", t: "date", hide: r => r.io !== "접수" || !r.needReply },
+        { k: "replyDate", l: "회신일", t: "date", hide: r => r.io !== "접수" || !r.needReply },
+        { k: "replyNo", l: "회신 발송번호", t: "text", hide: r => r.io !== "접수" || !r.needReply },
+        { k: "handler", l: "인수자", t: "text" },
+        { k: "note", l: "비고", t: "text", w: 3 }
+      ],
+      cols: [
+        { k: "io", l: "구분", w: "6%", c: 1 }, { k: "date", l: "일자", w: "10%", c: 1 }, { k: "no", l: "문서번호", w: "13%" }, { k: "org", l: "기관", w: "12%" },
+        { k: "title", l: "제목" }, { k: "site", l: "현장", w: "10%" },
+        { k: "replyDue", l: "회신 기한", w: "10%", c: 1, f: r => r.needReply ? esc(r.replyDue || "미정") : "-" },
+        { k: "replyNo", l: "회신번호", w: "10%", f: r => r.needReply ? esc(r.replyNo || "") : "-" }
+      ],
+      filters: [{ k: "io", l: "구분", o: ["접수", "발송"] }],
+      /* 출력: 원본 [붙임 5] 문서발송대장 양식(NO·일자·발신처·문서번호·제목·인수자·비고). 접수대장도 같은 칸으로 출력 */
+      print: (rows, filt) => {
+        const one = io => { const L = rows.filter(r => r.io === io); if(filt.io && filt.io !== io) return "";
+          const bi = r => [r.note, r.needReply ? `회신기한 ${r.replyDue || "미정"}${r.replyDate ? " / 회신 " + r.replyDate + (r.replyNo ? " " + r.replyNo : "") : ""}` : "", r.site && r.site !== "본사" ? r.site : ""].filter(Boolean).join("\n");
+          const blank = Math.max(0, 24 - L.length);
+          return `<div class="fm${io === "발송" && (!filt.io) ? " pb" : ""}"><div style="border:1.5px solid #1d3a5f;padding:8pt;text-align:center;font-size:17pt;margin-bottom:8pt">문서${io}대장</div>
+            <table><thead><tr><th style="width:6%">NO</th><th style="width:11%">${io}일자</th><th style="width:13%">${io === "접수" ? "발신처" : "수신처"}</th><th style="width:15%">문서번호</th><th>제&nbsp;&nbsp;목</th><th style="width:9%">인수자</th><th style="width:15%">비&nbsp;&nbsp;고</th></tr></thead>
+            <tbody>${L.map((r, i) => `<tr><td class="c" style="height:24pt">${i + 1}</td><td class="c">${esc(r.date)}</td><td>${esc(r.org)}</td><td>${esc(r.no || "")}</td><td>${esc(r.title)}</td><td class="c">${esc(r.handler || "")}</td><td style="font-size:8pt">${esc(bi(r))}</td></tr>`).join("")}
+            ${"<tr>" + "<td style=\"height:24pt\"></td>".repeat(7) + "</tr>"}${("<tr>" + "<td style=\"height:24pt\"></td>".repeat(7) + "</tr>").repeat(Math.max(0, blank - 1))}</tbody></table>
+            <div class="note">DRSC-SHM-P-10 [붙임 ${io === "접수" ? 4 : 5}]</div></div>`; };
+        return { html: one("접수") + one("발송") };
+      },
+      status: r => r.io !== "접수" || !r.needReply ? { t: "", c: "" } : r.replyDate ? { t: "회신 완료", c: "good" } : (r.replyDue && r.replyDue < FL.today() ? { t: "지연", c: "bad" } : { t: "회신 대기", c: "warn" }),
+      summary: (rows, all) => { const open = all.filter(r => r.io === "접수" && r.needReply && !r.replyDate), late = open.filter(r => r.replyDue && r.replyDue < FL.today());
+        return `<div class="b"><b>${open.length}건</b><span>회신 대기</span></div><div class="b"${late.length ? ' style="border-color:var(--bad)"' : ""}><b>${late.length}건</b><span>회신 기한 지남</span></div>`; },
+      land: true
+    });
+
+    /* ---------- 시기별 지시 일정 (지침서 I-14 ~ I-18) ---------- */
+    const SEASON = [
+      { id: "I-15", name: "해빙기", period: "2월 말 ~ 4월 초", month: 2, kw: ["I-15", "해빙기"] },
+      { id: "I-16", name: "수해방지(우기)", period: "6월 1일 ~ 10월 1일", month: 5, kw: ["I-16", "수해", "우기", "장마"] },
+      { id: "I-17", name: "혹서기(폭염)", period: "6월 ~ 9월", month: 6, kw: ["I-17", "혹서", "폭염", "온열"] },
+      { id: "I-14", name: "동절기", period: "12월 ~ 2월", month: 11, kw: ["I-14", "동절기", "한파", "혹한"] },
+      { id: "I-18", name: "미세먼지", period: "12월 ~ 3월", month: 11, kw: ["I-18", "미세먼지"] }
+    ];
+    function renderSeason(){
+      const host = FL.$("v-s"); if(!host) return;
+      const y = new Date().getFullYear(), m = new Date().getMonth() + 1;
+      const hit = s => ORD.filter(r => String(r.date || "").startsWith(String(y)) && s.kw.some(k => (String(r.basis || "") + " " + String(r.title || "")).includes(k)));
+      host.innerHTML = `<div class="card"><h2>${y}년 시기별 안전관리 지시전 (지침서 I-14 ~ I-18)</h2>
+        <div class="hint" style="margin:0 0 10px">지시전 발행대장의 근거 문서나 제목에 지침 번호(예: I-14) 또는 「동절기」 같은 말이 있으면 발행한 것으로 봅니다. 발행 권장 월은 각 지침의 적용 기간 시작 전 달입니다.</div>
+        <div class="lg-wrap"><table class="lg-tbl"><thead><tr><th>지침</th><th>시기</th><th>적용 기간</th><th>발행 권장</th><th>${y} 발행</th><th>상태</th></tr></thead><tbody>
+        ${SEASON.map(s => { const h = hit(s), st = h.length ? tag("발행", "good") : (m > s.month ? tag("미발행", "bad") : m === s.month ? tag("이번 달 발행", "warn") : tag("예정", "off"));
+          return `<tr><td>${s.id}</td><td><b>${esc(s.name)}</b></td><td>${esc(s.period)}</td><td>${s.month}월</td><td>${h.map(r => esc(r.date + " " + (r.no || ""))).join("<br>") || "-"}</td><td>${st}</td></tr>`; }).join("")}
+        </tbody></table></div></div>`;
+    }
+    renderSeason();
+  }
+});
+
+</script>
+</body>
+</html>

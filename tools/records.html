@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>보존연한·양식 관리</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "rc";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+<script src="ledger-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   보존연한·양식 관리 (도구 키: rc) — 본사 캐비넷 7-4
+   - 보존연한표 (rc_retention) : DRSC-SHM-P-10 [붙임 1] 문서 및 기록물 보존 연한표
+       · 출력은 원본 양식 그대로: 「1. 본사 안전팀」「2. 현장」 표, 서식명 / 보존기간(년) / 비고
+       · 「기본 목록 넣기」: 현행 붙임 1 원본 항목(본사 20, 현장 16)을 한 번에 등록
+   - 양식 등록대장 (rc_forms)  : DRSC-SHM-P-10 [붙임 3] 양식등록대장 + 툴박스 화면 대응
+       · 출력은 원본 양식 그대로: NO / 서식번호 / 서식명 / 제정일자·승인 / 개정내역 1~3(내역, 일자/승인)
+       · 화면에서는 양식마다 대응하는 툴박스 화면과 일치 여부를 함께 관리 (매뉴얼 ↔ 홈페이지 대응표)
+   ========================================================================= */
+const RET_SEED = [{"area": "1. 본사 안전팀", "order": 1, "name": "안전보건경영시스템 매뉴얼", "keep": "영구"}, {"area": "1. 본사 안전팀", "order": 2, "name": "안전보건경영시스템 절차서/지침서", "keep": "영구"}, {"area": "1. 본사 안전팀", "order": 3, "name": "공종별 안전작업지침", "keep": "영구"}, {"area": "1. 본사 안전팀", "order": 4, "name": "문서분류 목록표", "keep": "영구"}, {"area": "1. 본사 안전팀", "order": 5, "name": "공문접수", "keep": "3년"}, {"area": "1. 본사 안전팀", "order": 6, "name": "공문발송", "keep": "3년"}, {"area": "1. 본사 안전팀", "order": 7, "name": "기안지(품의, 보고)", "keep": "3년"}, {"area": "1. 본사 안전팀", "order": 8, "name": "안전보건경영계획 관련", "keep": "3년"}, {"area": "1. 본사 안전팀", "order": 9, "name": "안전보건경영계획 작성자료", "keep": "3년"}, {"area": "1. 본사 안전팀", "order": 10, "name": "재해발생보고 및 재발방지대책 관련", "keep": "3년"}, {"area": "1. 본사 안전팀", "order": 11, "name": "안전보건관계자 인사명령 관련", "keep": "3년"}, {"area": "1. 본사 안전팀", "order": 12, "name": "안전보건관계자 직무교육 관련", "keep": "3년"}, {"area": "1. 본사 안전팀", "order": 13, "name": "본사 산업안전보건관리비 사용", "keep": "3년"}, {"area": "1. 본사 안전팀", "order": 14, "name": "안전보건관련 정기업무보고", "keep": "3년"}, {"area": "1. 본사 안전팀", "order": 15, "name": "일일/주간/월간 업무보고", "keep": "3년"}, {"area": "1. 본사 안전팀", "order": 16, "name": "월간 현장 안전보건점검 보고서", "keep": "3년"}, {"area": "1. 본사 안전팀", "order": 17, "name": "상/하반기 현장 안전보건평가", "keep": "3년"}, {"area": "1. 본사 안전팀", "order": 18, "name": "상/하반기 협력업체 안전보건평가", "keep": "3년"}, {"area": "1. 본사 안전팀", "order": 19, "name": "대표이사 이사회 보고 및 승인", "keep": "3년"}, {"area": "1. 본사 안전팀", "order": 20, "name": "산업재해예방활동 실적평가", "keep": "3년"}, {"area": "2. 현장", "order": 1, "name": "안전보건경영시스템 매뉴얼", "keep": "영구"}, {"area": "2. 현장", "order": 2, "name": "안전보건경영시스템 절차서/지침서", "keep": "영구"}, {"area": "2. 현장", "order": 3, "name": "산업안전보건관리비 사용내역서", "keep": "준공후 1년"}, {"area": "2. 현장", "order": 4, "name": "위험성 평가 관련(등록부, 회의록, 평가표)", "keep": "준공후 3년"}, {"area": "2. 현장", "order": 5, "name": "신규채용자 안전교육일지", "keep": "준공후 3년"}, {"area": "2. 현장", "order": 6, "name": "관리감독자 안전교육일지", "keep": "준공후 3년"}, {"area": "2. 현장", "order": 7, "name": "근로자 특별안전교육일지", "keep": "준공후 3년"}, {"area": "2. 현장", "order": 8, "name": "근로자 정기안전교육일지", "keep": "준공후 3년"}, {"area": "2. 현장", "order": 9, "name": "물질안전보건자료 교육일지", "keep": "준공후 3년"}, {"area": "2. 현장", "order": 10, "name": "특수형태근로종사자 안전교육일지", "keep": "준공후 3년"}, {"area": "2. 현장", "order": 11, "name": "노사협의체 회의록", "keep": "준공후 2년"}, {"area": "2. 현장", "order": 12, "name": "노사합동안전점검 및 조치 결과", "keep": "준공후 2년"}, {"area": "2. 현장", "order": 13, "name": "작업환경측정 관련", "keep": "준공후 5년"}, {"area": "2. 현장", "order": 14, "name": "일반건강검진 관련", "keep": "준공후 5년"}, {"area": "2. 현장", "order": 15, "name": "특수건강검진 관련", "keep": "준공후 5년"}, {"area": "2. 현장", "order": 16, "name": "산업안전보건관리비 사용내역서", "keep": "준공후 1년"}];
+const FORM_SEED = [{"doc": "P-01", "att": "붙임 1", "name": "현안사항 및 이해관계자 요구사항", "page": "context-issues.html", "screen": "현안사항·이해관계자 요구사항", "match": "확인 필요", "note": ""}, {"doc": "P-02", "att": "붙임 1", "name": "안전보건경영방침 및 목표", "page": "policy.html", "screen": "방침 공표·게시 증빙", "match": "확인 필요", "note": ""}, {"doc": "P-03", "att": "붙임 1", "name": "안전보건관리 조직체계도", "page": "gov-docs.html#5-2-1", "screen": "안전보건 관리체계 문서 > 본사 조직", "match": "확인 필요", "note": ""}, {"doc": "P-03", "att": "붙임 2", "name": "업무분장표", "page": "gov-docs.html#5-2-1", "screen": "안전보건 관리체계 문서 > 본사 조직", "match": "확인 필요", "note": ""}, {"doc": "P-03", "att": "붙임 3", "name": "안전보건관리책임자 선임서", "page": "appointment.html", "screen": "선임 현황 대장", "match": "확인 필요", "note": ""}, {"doc": "P-03", "att": "붙임 4", "name": "안전보건총괄책임자 지정서", "page": "appointment.html", "screen": "선임 현황 대장", "match": "확인 필요", "note": ""}, {"doc": "P-03", "att": "붙임 5", "name": "관리감독자 지정서", "page": "appointment.html", "screen": "선임 현황 대장", "match": "확인 필요", "note": ""}, {"doc": "P-03", "att": "붙임 6", "name": "안전보건 위임전결표", "page": "gov-docs.html#5-2-1", "screen": "안전보건 관리체계 문서 > 본사 조직", "match": "확인 필요", "note": ""}, {"doc": "P-04", "att": "붙임 1", "name": "안전보건협의체 회의록", "page": "participation.html#5-3-2", "screen": "근로자 협의·참여 > 5-3-2", "match": "확인 필요", "note": ""}, {"doc": "P-04", "att": "붙임 2", "name": "산업안전보건위원회(노사협의체) 회의록", "page": "participation.html#5-3-1", "screen": "근로자 협의·참여 > 5-3-1", "match": "확인 필요", "note": ""}, {"doc": "P-04", "att": "붙임 3", "name": "근로자 면담 일지(의견 접수)", "page": "participation.html#5-3-3", "screen": "근로자 협의·참여 > 5-3-3", "match": "확인 필요", "note": ""}, {"doc": "P-05", "att": "붙임 1", "name": "위험성평가 Flow-Chart", "page": "", "screen": "(흐름도 — 화면 불필요)", "match": "해당 없음", "note": ""}, {"doc": "P-05", "att": "붙임 2", "name": "최초·정기 위험성평가표, 협력사 근로자참여 수시 위험성평가표", "page": "risk-assessment.html", "screen": "위험성평가 관리", "match": "확인 필요", "note": ""}, {"doc": "P-05", "att": "붙임 3", "name": "수시 위험성평가 회의록 및 사진대지", "page": "risk-assessment.html", "screen": "위험성평가 관리 > 협의체 회의", "match": "확인 필요", "note": ""}, {"doc": "P-05", "att": "붙임 4", "name": "중점관리 위험요인 일일점검표", "page": "risk-daily.html", "screen": "중점관리 위험요인 점검", "match": "확인 필요", "note": ""}, {"doc": "P-05", "att": "붙임 5", "name": "작업 전 안전보건교육(TBM) 일지", "page": "tbm-edu.html#tbm", "screen": "TBM 일지", "match": "확인 필요", "note": ""}, {"doc": "P-06", "att": "붙임 1", "name": "안전보건 법규등록 관리대장", "page": "revision.html", "screen": "법규·문서 개정관리 > 법규", "match": "확인 필요", "note": ""}, {"doc": "P-07", "att": "붙임 1", "name": "방침 및 목표관리 Flow-Chart", "page": "", "screen": "(흐름도 — 화면 불필요)", "match": "해당 없음", "note": ""}, {"doc": "P-07", "att": "붙임 2", "name": "안전보건경영 목표 및 경영방침", "page": "policy.html", "screen": "방침 공표·게시 증빙", "match": "확인 필요", "note": ""}, {"doc": "P-07", "att": "붙임 3", "name": "안전보건경영 목표 및 세부추진계획", "page": "hq-goal.html / goal-plan.html", "screen": "전사 목표(본사) / 목표·세부추진계획(현장)", "match": "확인 필요", "note": ""}, {"doc": "P-08", "att": "붙임 1", "name": "본사 안전보건관리비 예산편성", "page": "expense.html", "screen": "본사 경비·예산 관리", "match": "확인 필요", "note": ""}, {"doc": "P-08", "att": "붙임 2", "name": "본사 안전보건관리비 사용실적", "page": "expense.html", "screen": "본사 경비·예산 관리", "match": "확인 필요", "note": ""}, {"doc": "P-08", "att": "붙임 4", "name": "본사 안전보건관리비 사용결과보고서 (원문 붙임 번호 중복 — 정리 필요)", "page": "expense.html", "screen": "본사 경비·예산 관리", "match": "확인 필요", "note": ""}, {"doc": "P-08", "att": "붙임 4", "name": "산업안전보건관리비 사용내역서", "page": "cost-use.html", "screen": "산업안전보건관리비", "match": "확인 필요", "note": ""}, {"doc": "P-09", "att": "붙임 1", "name": "안전보건 교육일지", "page": "tbm-edu.html#edu", "screen": "안전교육 일지", "match": "확인 필요", "note": ""}, {"doc": "P-09", "att": "붙임 2", "name": "근로자 교육이수 관리 대장(현장)", "page": "", "screen": "(화면 없음 — 현장 교육일지에서 집계 예정)", "match": "화면 없음", "note": ""}, {"doc": "P-09", "att": "붙임 3", "name": "연간 안전교육계획서 / 월 안전보건교육 계획서", "page": "hq-edu.html#7-2-1", "screen": "본사 교육·자격 > 교육계획·실적 (연간 계획서)", "match": "확인 필요", "note": ""}, {"doc": "P-10", "att": "붙임 1", "name": "문서 및 기록물 보존 연한표", "page": "records.html", "screen": "보존연한·양식 관리 > 보존연한표", "match": "확인 필요", "note": ""}, {"doc": "P-10", "att": "붙임 2", "name": "문서관리대장(개정 관리)", "page": "revision.html", "screen": "법규·문서 개정관리 > 개정 관리", "match": "확인 필요", "note": ""}, {"doc": "P-10", "att": "붙임 3", "name": "양식등록대장", "page": "records.html#f", "screen": "보존연한·양식 관리 > 양식 등록대장", "match": "확인 필요", "note": ""}, {"doc": "P-10", "att": "붙임 4", "name": "문서접수대장", "page": "directive.html#7-3-4", "screen": "지시전·공문 관리 > 공문", "match": "확인 필요", "note": "원본 그림이 양식등록대장과 같음 — 양식 확인 필요"}, {"doc": "P-10", "att": "붙임 5", "name": "문서발송대장", "page": "directive.html#7-3-4", "screen": "지시전·공문 관리 > 공문", "match": "확인 필요", "note": ""}, {"doc": "P-11", "att": "붙임 1", "name": "안전보건일지", "page": "daily-log.html", "screen": "일일안전일지", "match": "확인 필요", "note": ""}, {"doc": "P-11", "att": "붙임 2", "name": "현장소장 순회점검 일지", "page": "near-miss.html#pt", "screen": "현장순회점검", "match": "확인 필요", "note": ""}, {"doc": "P-11", "att": "붙임 3", "name": "경영자 안전점검 계획", "page": "", "screen": "(화면 없음 — 본사점검 보고서 관리에 점검종류 'CSO 분기점검'으로 기록)", "match": "화면 없음", "note": ""}, {"doc": "P-11", "att": "붙임 4", "name": "합동안전보건점검", "page": "doc-status.html#9-1", "screen": "현장 서류 현황 9-1 (보유 여부만)", "match": "확인 필요", "note": ""}, {"doc": "P-11", "att": "붙임 5", "name": "본사점검 조치결과보고서 (2026.12 개정안)", "page": "hq-report.html", "screen": "본사점검 보고서 관리", "match": "확인 필요", "note": ""}, {"doc": "P-13", "att": "붙임 1", "name": "비상사태 대비 및 대응 계획서", "page": "doc-status.html#8-3", "screen": "현장 서류 현황 8-3 (보유 여부만)", "match": "확인 필요", "note": ""}, {"doc": "P-13", "att": "붙임 2", "name": "비상사태 대응훈련 결과보고서", "page": "doc-status.html#8-3", "screen": "현장 서류 현황 8-3 (보유 여부만)", "match": "확인 필요", "note": ""}, {"doc": "P-14", "att": "붙임 1", "name": "적격 수급업체 평가·선정 기준", "page": "", "screen": "(기준 문서 — 사전평가 화면에 기준 점수 반영)", "match": "해당 없음", "note": ""}, {"doc": "P-14", "att": "붙임 2", "name": "평가 항목별 세부평가 기준", "page": "", "screen": "(기준 문서)", "match": "해당 없음", "note": ""}, {"doc": "P-14", "att": "붙임 3", "name": "수급업체 안전보건수준 평가표", "page": "hq-contractor.html#8-2-2", "screen": "협력업체 평가(본사) > 입찰 사전평가", "match": "확인 필요", "note": ""}, {"doc": "P-14", "att": "붙임 4", "name": "안전수칙 준수 서약서", "page": "contractor.html", "screen": "협력업체 관리 (접수일)", "match": "확인 필요", "note": ""}, {"doc": "P-14", "att": "붙임 5", "name": "안전보건관리계획서", "page": "contractor.html", "screen": "협력업체 관리 (접수일)", "match": "확인 필요", "note": ""}, {"doc": "P-15", "att": "붙임 1", "name": "월간 안전보건활동 실적 보고서", "page": "monthly-report.html", "screen": "월간 안전보건활동 실적", "match": "확인 필요", "note": ""}, {"doc": "P-15", "att": "붙임 2", "name": "안전보건관계자 업무수행 평가표", "page": "doc-status.html#9-1", "screen": "현장 서류 현황 9-1 (보유 여부만)", "match": "확인 필요", "note": ""}, {"doc": "P-15", "att": "붙임 3", "name": "안전보건경영 목표 및 세부추진 성과측정", "page": "goal-plan.html / hq-goal.html", "screen": "목표·세부추진계획 / 전사 목표", "match": "확인 필요", "note": ""}, {"doc": "P-16", "att": "붙임 1", "name": "내부심사 평가표 (2026.12 개정안: 본사 8·현장 5)", "page": "disaster-review.html", "screen": "중대재해 이행점검 서류심사 > 내부심사", "match": "확인 필요", "note": ""}, {"doc": "P-16", "att": "붙임 2", "name": "부적합 보고서", "page": "disaster-review.html", "screen": "내부심사 부적합 → 후속조치 관리대장", "match": "확인 필요", "note": ""}, {"doc": "P-17", "att": "붙임 1", "name": "경영자검토 보고서", "page": "mgmt-review.html", "screen": "경영자검토", "match": "확인 필요", "note": ""}, {"doc": "P-18", "att": "붙임 1", "name": "조치결과 보고서 (2026.12 개정안)", "page": "followup.html", "screen": "후속조치 관리대장 (회신일·완료 건수)", "match": "확인 필요", "note": ""}, {"doc": "P-18", "att": "붙임 2", "name": "후속조치 관리대장 (2026.12 개정안)", "page": "followup.html", "screen": "후속조치 관리대장", "match": "확인 필요", "note": ""}, {"doc": "P-19", "att": "붙임 1~8", "name": "반기 이행점검 및 평가 개선점검표", "page": "compliance-check.html / disaster-review.html", "screen": "중처법 반기 이행점검 / 서류심사", "match": "확인 필요", "note": ""}, {"doc": "P-19", "att": "붙임 9", "name": "항목별 배점 및 점수표", "page": "compliance-check.html", "screen": "중처법 반기 이행점검", "match": "확인 필요", "note": ""}, {"doc": "P-19", "att": "붙임 10", "name": "개선조치 결과보고서", "page": "compliance-check.html", "screen": "중처법 반기 이행점검 > 개선조치 결과", "match": "확인 필요", "note": ""}, {"doc": "I-01", "att": "붙임 1", "name": "보호구 지급대장", "page": "doc-status.html#8-1", "screen": "현장 서류 현황 8-1 (보유 여부만)", "match": "확인 필요", "note": ""}, {"doc": "I-05", "att": "붙임 1", "name": "유해위험 기계기구별 방호장치 목록표", "page": "", "screen": "(화면 없음)", "match": "화면 없음", "note": ""}, {"doc": "I-07", "att": "붙임 1", "name": "안전작업허가서(일반위험·화기·밀폐·고소·중장비 등)", "page": "work-permit.html", "screen": "안전작업허가서", "match": "확인 필요", "note": ""}, {"doc": "I-08", "att": "붙임 2", "name": "MSDS 목록표", "page": "doc-status.html#8-1", "screen": "현장 서류 현황 8-1 (보유 여부만)", "match": "확인 필요", "note": ""}, {"doc": "I-10", "att": "붙임 2", "name": "밀폐공간 현황표", "page": "", "screen": "(화면 없음)", "match": "화면 없음", "note": ""}, {"doc": "I-11", "att": "붙임 1", "name": "재해발생보고서", "page": "incident-docs.html", "screen": "재해 발생 보고·조사", "match": "확인 필요", "note": ""}, {"doc": "I-11", "att": "붙임 2", "name": "산업재해조사표", "page": "incident-docs.html", "screen": "재해 발생 보고·조사", "match": "확인 필요", "note": ""}, {"doc": "I-11", "att": "붙임 3", "name": "목격자 진술서", "page": "incident-docs.html", "screen": "재해 발생 보고·조사", "match": "확인 필요", "note": ""}, {"doc": "I-11", "att": "붙임 4", "name": "재발방지 대책 보고서", "page": "incident-docs.html", "screen": "재해 발생 보고·조사", "match": "확인 필요", "note": ""}, {"doc": "I-11", "att": "붙임 5", "name": "아차사고 관리대장", "page": "near-miss.html#lg", "screen": "아차사고 관리대장", "match": "확인 필요", "note": ""}, {"doc": "I-12", "att": "붙임 1", "name": "작업중지 요청 기록대장", "page": "participation.html#5-3-3", "screen": "근로자 협의·참여 > 5-3-3 (구분: 작업중지 요청)", "match": "확인 필요", "note": ""}];
+FL.start({
+  key: "rc", title: "보존연한·양식 관리",
+  tabs: [["r", "보존연한표 (P-10 붙임 1)"], ["f", "양식 등록대장·화면 대응 (P-10 붙임 3)"]],
+  hashMap: { "7-4": "r" },
+  onReady(ctx){
+    const esc = FL.esc;
+    const AREA = ["1. 본사 안전팀", "2. 현장"];
+    const rkey = r => (r.area || "") + "|" + (r.name || "");
+    LG.ledger(ctx, {
+      view: "r", col: "rc_retention", title: "문서 및 기록물 보존 연한표", code: "DRSC-SHM-P-10 [붙임 1]", cab: "7-4-2",
+      intro: "서식별 보존기간입니다. 「기본 목록 넣기」를 누르면 현행 붙임 1의 원본 항목(본사 20, 현장 16)이 그대로 들어갑니다. 출력도 원본 양식 모양(본사 안전팀·현장 두 표)으로 나옵니다. 법정 근거는 화면에서만 보이는 참고 칸입니다.",
+      sort: (a, b) => String(a.area).localeCompare(String(b.area)) || (FL.num(a.order) - FL.num(b.order)),
+      fields: [
+        { k: "area", l: "구분", t: "sel", o: AREA, def: AREA[0], blank: false, w: 2 },
+        { k: "order", l: "순번", t: "num" },
+        { k: "keep", l: "보존기간", t: "text", req: true, ph: "예: 3년, 준공후 3년, 영구" },
+        { k: "name", l: "서식명", t: "text", w: 4, req: true },
+        { k: "note", l: "비고", t: "text", w: 2 },
+        { k: "law", l: "법정 근거(화면 참고용)", t: "text", w: 2, ph: "예: 산안법 제164조" }
+      ],
+      cols: [{ k: "area", l: "구분", w: "13%" }, { k: "order", l: "순번", w: "6%", c: 1 }, { k: "name", l: "서식명" }, { k: "keep", l: "보존기간", w: "14%", c: 1 }, { k: "note", l: "비고", w: "16%" }, { k: "law", l: "법정 근거", w: "16%" }],
+      filters: [{ k: "area", l: "구분", o: AREA }],
+      seed: { label: "기본 목록 넣기 (현행 붙임 1)", rows: rows => { const have = new Set(rows.map(rkey)); return RET_SEED.filter(r => !have.has(rkey(r))); } },
+      print: rows => {
+        const tbl = (a, i) => { const L = rows.filter(r => r.area === a); if(!L.length) return "";
+          const h = Math.min(30, Math.floor(640 / Math.max(L.length, 16)));
+          return `<div class="${i ? "pb" : ""}"><div class="meta"><div>DRSC-SHM-P-10 [붙임 1]</div></div><h1 style="font-size:16pt;letter-spacing:2pt">문서 및 기록물 보존 연한표</h1><div class="sec">${esc(a)}</div><table><thead><tr><th>서 식 명</th><th style="width:20%">보존기간(년)</th><th style="width:16%">비고</th></tr></thead>
+            <tbody>${L.map(r => `<tr><td style="height:${h}pt">${esc(r.name)}</td><td class="c">${esc(r.keep)}</td><td>${esc(r.note || "")}</td></tr>`).join("")}</tbody></table></div>`; };
+        return { html: `<div class="fm">${AREA.filter(a => rows.some(r => r.area === a)).map(tbl).join("")}</div>` };
+      }
+    });
+
+    const MATCH = ["확인 필요", "일치", "차이 있음", "화면 없음", "해당 없음"];
+    const fkey = r => (r.doc || "") + "|" + (r.att || "") + "|" + (r.name || "");
+    const order = d => (d || "").replace(/^([MPI])-(\d+)/, (m, a, n) => ({ M: 1, P: 2, I: 3 }[a]) + n.padStart(3, "0"));
+    const fno = r => (r.doc ? "DRSC-SHM-" + r.doc : "") + (r.att ? " " + r.att : "");
+    LG.ledger(ctx, {
+      view: "f", col: "rc_forms", title: "양식등록대장", code: "DRSC-SHM-P-10 [붙임 3]", cab: "7-4-1",
+      intro: "절차서·지침서의 [붙임] 양식을 등록하고 개정 이력(최대 3회)을 적습니다. 출력은 원본 양식등록대장 모양 그대로입니다. 화면에서는 양식마다 대응하는 툴박스 화면과 일치 여부를 함께 관리합니다. 「차이 있음」「화면 없음」이 남아 있으면 매뉴얼과 홈페이지가 아직 다르다는 뜻입니다.",
+      sort: (a, b) => order(a.doc).localeCompare(order(b.doc)) || String(a.att).localeCompare(String(b.att), "ko", { numeric: true }),
+      fields: [
+        { k: "doc", l: "문서", t: "text", req: true, ph: "예: P-10" },
+        { k: "att", l: "붙임 번호", t: "text", req: true, ph: "예: 붙임 4" },
+        { k: "estDate", l: "제정일자", t: "date" },
+        { k: "estBy", l: "제정 승인", t: "text", ph: "예: CSO" },
+        { k: "name", l: "서식명", t: "text", w: 4, req: true },
+        { k: "r1", l: "개정 1 내역", t: "text", w: 2 }, { k: "r1d", l: "개정 1 일자/승인", t: "text", w: 2, ph: "예: 2027-02-20 / CSO" },
+        { k: "r2", l: "개정 2 내역", t: "text", w: 2 }, { k: "r2d", l: "개정 2 일자/승인", t: "text", w: 2 },
+        { k: "r3", l: "개정 3 내역", t: "text", w: 2 }, { k: "r3d", l: "개정 3 일자/승인", t: "text", w: 2 },
+        { k: "page", l: "툴박스 화면 파일", t: "text", ph: "예: hq-report.html" },
+        { k: "screen", l: "화면 이름", t: "text", w: 2 },
+        { k: "match", l: "일치 여부", t: "sel", o: MATCH, def: "확인 필요", blank: false },
+        { k: "diff", l: "차이 내용·조치", t: "ta", w: 2, ph: "예: 화면 점검종류가 양식과 다름 → 화면 수정 (2026-12-24)" },
+        { k: "note", l: "비고", t: "ta", w: 2 }
+      ],
+      cols: [{ k: "doc", l: "문서", w: "7%", c: 1 }, { k: "att", l: "붙임", w: "8%", c: 1 }, { k: "name", l: "서식명" }, { k: "screen", l: "툴박스 화면", w: "26%" }, { k: "r1", l: "개정", w: "6%", c: 1, f: r => [r.r1, r.r2, r.r3].filter(Boolean).length ? [r.r1, r.r2, r.r3].filter(Boolean).length + "회" : "" }],
+      filters: [{ k: "match", l: "일치 여부", o: MATCH }, { k: "doc", l: "문서", o: rows => [...new Set(rows.map(r => r.doc).filter(Boolean))].sort((a, b) => order(a).localeCompare(order(b))) }],
+      status: r => ({ t: r.match || "확인 필요", c: { "일치": "good", "차이 있음": "bad", "화면 없음": "warn", "해당 없음": "off" }[r.match] || "info" }),
+      summary: (rows, all) => { const c = k => all.filter(r => (r.match || "확인 필요") === k).length, base = all.filter(r => r.match !== "해당 없음").length;
+        return `<div class="b"><b>${base ? Math.round(c("일치") / base * 100) : 0}%</b><span>매뉴얼·홈페이지 일치율 (${c("일치")}/${base})</span></div>
+          <div class="b"><b>${c("확인 필요")}</b><span>확인 필요</span></div><div class="b"${c("차이 있음") ? ' style="border-color:var(--bad)"' : ""}><b>${c("차이 있음")}</b><span>차이 있음</span></div><div class="b"><b>${c("화면 없음")}</b><span>화면 없음</span></div>`; },
+      seed: { label: "기본 목록 넣기 (현행 붙임 목록)", rows: rows => { const have = new Set(rows.map(fkey)); return FORM_SEED.filter(r => !have.has(fkey(r))); } },
+      print: rows => {
+        const est = r => [r.estDate, r.estBy].filter(Boolean).join("\n");
+        const body = rows.map((r, i) => `<tr><td class="c" rowspan="2">${i + 1}</td><td class="c" rowspan="2">${esc(fno(r))}</td><td rowspan="2">${esc(r.name)}</td><td class="c" rowspan="2">${esc(est(r))}</td>
+            <th style="font-weight:400">내&nbsp;&nbsp;역</th><td>${esc(r.r1 || "")}</td><td>${esc(r.r2 || "")}</td><td>${esc(r.r3 || "")}</td></tr>
+          <tr><th style="font-weight:400">일자/승인</th><td class="c">${esc(r.r1d || "")}</td><td class="c">${esc(r.r2d || "")}</td><td class="c">${esc(r.r3d || "")}</td></tr>`).join("");
+        return { html: `<div class="fm"><div style="border:1.5px solid #1d3a5f;padding:8pt;text-align:center;font-size:17pt;margin-bottom:8pt">양식등록대장</div>
+          <table><thead><tr><th rowspan="2" style="width:6%">NO</th><th rowspan="2" style="width:15%">서식번호</th><th rowspan="2" style="width:22%">서&nbsp;&nbsp;식&nbsp;&nbsp;명</th><th rowspan="2" style="width:10%">제정일자/<br>승인</th><th colspan="4">개&nbsp;&nbsp;정&nbsp;&nbsp;내&nbsp;&nbsp;역</th></tr>
+          <tr><th style="width:10%">번&nbsp;&nbsp;호</th><th>1</th><th>2</th><th>3</th></tr></thead><tbody>${body}</tbody></table>
+          <div class="note">DRSC-SHM-P-10 [붙임 3]</div></div>` };
+      }
+    });
+  }
+});
+
+</script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>협력업체 평가(본사)</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "hc";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+<script src="ledger-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   협력업체 평가(본사) (도구 키: hc) — 본사 캐비넷 8-2-1 · 8-2-2 · 8-2-3
+   - 입찰 사전평가 (hc_bids) : 입찰 단계 안전보건수준 평가 (DRSC-SHM-P-14 4.2, [붙임 3])
+       · [붙임 3] 평가표(최종본) 12개 항목 점수 → 공종 구분별 기준점수(고위험 80·일반 70·단순 60) 적격 판정, 업체별 평가표 원본 양식 출력
+   - 반기 평가 집계 (읽기)   : 현장 「협력업체 관리」(ct_partners)의 반기 평가를 현장·업체별로 모아 봄
+   - 우수업체 선정 (hc_best) : 연 1회 우수 협력업체 선정 기록
+   ========================================================================= */
+FL.start({
+  key: "hc", title: "협력업체 평가(본사)",
+  tabs: [["b", "입찰 사전평가 (8-2-2)"], ["h", "반기 평가 집계 (8-2-3)"], ["x", "우수업체 선정 (8-2-1)"]],
+  hashMap: { "8-2-2": "b", "8-2-3": "h", "8-2-1": "x" },
+  onReady(ctx){
+    const { db } = ctx, esc = FL.esc, num = FL.num, tag = LG.tag;
+    /* P-14 [붙임 3] 수급업체 안전보건수준 평가표 (최종본) — 공종 구분·기준점수, 12개 평가항목·배점 */
+    const CAT = [["고위험 공종", 80, "굴착·흙막이, 철골·양중, 타워크레인 설치·해체, 비계·거푸집 동바리, 해체, 밀폐공간·화재폭발 우려 작업"],
+      ["일반 공종", 70, "고위험·단순 공종 외의 공종"], ["단순 공종", 60, "자재 반입·설치, 청소, 조경 등"],
+      ["외부평가갈음", 0, "KOSHA-MS, ISO 45001, 민간평가(절차서 4.2.5) 제출 시 11·12번 항목만 평가"]];
+    const SEC = [["A. 안전보건관리체계", 20, [["1. 안전보건관리체계", "안전보건방침 및 안전보건관리규정 보유, 당사 방침 부합 여부", 5], ["2. 안전보건 계획 및 예산", "해당 공종 안전보건관리계획, 산업안전보건관리비 사용계획", 10], ["3. 안전보건 조직 및 인력", "본사 안전보건 조직, 현장 관리감독자·안전담당자 배치계획", 5]]],
+      ["B. 실행수준", 35, [["4. 위험성평가", "해당 공종 위험성평가 수준 및 근로자 참여", 10], ["5. 작업계획서 및 안전작업방법", "공종별 작업계획서, 시공·해체 순서별 안전대책", 10], ["6. 안전점검 및 이행확인", "자체 안전점검 체계, 원청 지적사항 이행", 5], ["7. 안전보건교육", "교육계획 및 기록관리, 외국인 근로자 교육", 5], ["8. 안전작업허가", "고소·화기·밀폐공간·중장비 작업 허가 이행수준", 5]]],
+      ["C. 운영관리 및 재해발생", 35, [["9. 건설기계·장비 및 보호구", "장비 안전검사·안전인증, 운전원 자격, 보호구 지급", 10], ["10. 비상대응", "비상연락·대피·응급조치 체계(고용노동부, 소방서, 병원 포함)", 5], ["11. 산업재해 현황", "최근 3년간 산업재해 발생 현황, 중대재해 발생 이력", 20]]],
+      ["D. 당사 공사 수행 이력", 10, [["12. 당사 공사 수행 이력", "당사 현장 반기·연간 평가 결과(신규 협력업체 7점)", 10]]]];
+    const ITEMS = SEC.flatMap(x => x[2]);
+    const cutOf = r => (CAT.find(x => x[0] === r.cat) || CAT[1])[1];
+    const ext = r => r.cat === "외부평가갈음";
+    const total = r => ITEMS.reduce((a, it, i) => a + (ext(r) && i < 10 ? 0 : num(r["s" + (i + 1)])), 0);
+    const judge = r => { if(ext(r)) return r.certDoc ? "적격(인증·평가 확인)" : "인증 확인 필요"; if(!ITEMS.some((it, i) => String(r["s" + (i + 1)] == null ? "" : r["s" + (i + 1)]).trim() !== "")) return ""; return total(r) >= cutOf(r) ? "적격" : "부적격"; };
+    const sheet = r => { const t = total(r), j = judge(r);
+      const secRows = SEC.map(([sn, sp, items]) => `<tr><td colspan="2" style="background:#fbe9c9;font-weight:700">${esc(sn)}</td><td class="c" style="background:#fbe9c9;font-weight:700">${sp}</td><td style="background:#fbe9c9"></td></tr>` +
+        items.map(it => { const i = ITEMS.indexOf(it) + 1, v = r["s" + i]; return `<tr><td>${esc(it[0])}</td><td>▸ ${esc(it[1])}</td><td class="c">${it[2]}</td><td class="c">${ext(r) && i < 11 ? "-" : esc(v == null ? "" : v)}</td></tr>`; }).join("")).join("");
+      const secSum = SEC.map(([sn, sp, items]) => `<tr><td>${esc(sn)}</td><td class="c">${sp}</td><td class="c">${ext(r) && sn[0] !== "C" && sn[0] !== "D" ? "-" : items.reduce((a, it) => { const i = ITEMS.indexOf(it) + 1; return a + (ext(r) && i < 11 ? 0 : num(r["s" + i])); }, 0)}</td></tr>`).join("");
+      return `<style>.sh th,.sh td{padding:1.6pt 4pt!important;font-size:8.6pt}.sh .note{margin:2pt 0}</style><div class="fm sh"><div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:5pt"><div style="border:1.5px solid #000;padding:6pt 14pt;font-size:16pt;font-weight:900;margin-top:10pt">수급업체 안전보건수준 평가표</div>
+        <table class="sign" style="width:auto;border:1px solid #000"><tr><th>담당</th><th>본사안전팀장</th><th>CSO</th></tr><tr><td></td><td></td><td></td></tr></table></div>
+        <div style="display:flex;gap:30pt;font-weight:700;margin:2pt 0">□ 공 사 명 : ${esc(FL.siteTitle(r.site || ""))}<span style="margin-left:auto;min-width:45%">□ 협력업체명 : ${esc(r.name || "")} (${esc(r.trade || "")})</span></div>
+        <div style="font-weight:700;margin:4pt 0 2pt">□ 종합판정</div>
+        <table><thead><tr><th style="width:16%">구분</th><th style="width:13%">기준점수</th><th style="width:13%">판정</th><th>해당 공종</th></tr></thead><tbody>
+        ${CAT.map(c => `<tr><td class="c">${esc(c[0])}</td><td class="c">${c[1] ? c[1] + "점 이상" : "인증·평가확인"}</td><td class="c">${r.cat === c[0] ? esc(j) : ""}</td><td>${esc(c[2])}</td></tr>`).join("")}
+        <tr><td class="c">부적격</td><td class="c">60점 미만</td><td class="c">${j === "부적격" ? "해당" : ""}</td><td>공종과 관계없이 계약 불가</td></tr></tbody></table>
+        <div class="note"><b>※ 판정 : 해당 공종의 기준점수 이상이면 적격, 미만이면 부적격(안전보건관리계획서 보완 후 재평가 가능)</b></div>
+        <div style="font-weight:700;margin:4pt 0 2pt">□ 평가분야별 득점표</div>
+        <table><thead><tr><th>구분</th><th style="width:16%">배점</th><th style="width:16%">득점</th></tr></thead><tbody>${secSum}<tr><td class="c"><b>합계</b></td><td class="c">100</td><td class="c"><b>${ext(r) ? "-" : t}</b></td></tr></tbody></table>
+        <div style="font-weight:700;margin:4pt 0 2pt">□ 평가항목 및 기준</div>
+        <table><thead><tr><th style="width:28%">평 가 항 목</th><th>평 가 기 준</th><th style="width:8%">배점</th><th style="width:8%">득점</th></tr></thead><tbody>${secRows}</tbody></table>
+        <div class="note">평가일 ${esc(r.date || "")} · DRSC-SHM-P-14 [붙임 3]</div></div>`; };
+    LG.ledger(ctx, {
+      view: "b", col: "hc_bids", title: "협력업체 입찰 안전보건수준 사전평가 대장", code: "DRSC-SHM-P-14 [붙임 3]", cab: "8-2-2",
+      intro: "입찰 참여 업체를 P-14 [붙임 3] 평가표 12개 항목으로 평가합니다. 공종 구분을 고르면 기준점수(고위험 80, 일반 70, 단순 60)로 적격 여부가 판정되고, KOSHA-MS·ISO 45001·민간평가를 제출한 업체는 「외부평가갈음」으로 11·12번만 평가합니다. 입력 화면의 「평가표 출력」으로 업체별 평가표를 원본 양식대로 뽑을 수 있습니다.",
+      year: "date",
+      fields: [
+        { k: "date", l: "평가일", t: "date", req: true, def: FL.today },
+        { k: "site", l: "현장(공사명)", t: "sel", o: () => FL.siteList, req: true, def: () => FL.defSite() },
+        { k: "trade", l: "공종", t: "text", req: true },
+        { k: "name", l: "협력업체명", t: "text", req: true },
+        { k: "cat", l: "공종 구분", t: "sel", o: CAT.map(c => c[0]), def: "일반 공종", blank: false, w: 2, re: 1 },
+        { k: "grade", l: "인증·민간평가 등급", t: "text", ph: "예: SH A, KOSHA-MS" },
+        { k: "certDoc", l: "인증서", t: "chk", cl: "인증서·평가 결과 사본 접수" }
+      ].concat(ITEMS.map((it, i) => ({ k: "s" + (i + 1), l: `${it[0]} (${it[2]}점)`, t: "num", w: i % 2 ? 2 : 2, hide: r => ext(r) && i < 10 }))).concat([
+        { k: "planDoc", l: "안전보건관리계획서", t: "chk", cl: "P-14 붙임 5 접수" },
+        { k: "contracted", l: "계약", t: "chk", cl: "계약 체결" },
+        { k: "note", l: "비고", t: "text", w: 2 }
+      ]),
+      before: r => { for(let i = 0; i < ITEMS.length; i++){ const v = r["s" + (i + 1)]; if(String(v == null ? "" : v).trim() !== "" && (num(v) < 0 || num(v) > ITEMS[i][2])) return `${ITEMS[i][0]} 점수는 0~${ITEMS[i][2]}점입니다.`; }
+        r.total = ext(r) ? "" : total(r); r.cut = cutOf(r); r.pass = judge(r);
+        if(r.contracted && r.pass === "부적격") return "부적격(기준점수 미달) 업체는 계약할 수 없습니다. 안전보건관리계획서 보완 후 재평가해 주세요."; },
+      formButtons: [{ label: "평가표 출력", fn: r => FL.showDoc(sheet(r), false) }],
+      cols: [
+        { k: "date", l: "평가일", w: "10%", c: 1 }, { k: "site", l: "현장", w: "11%" }, { k: "trade", l: "공종", w: "10%" }, { k: "name", l: "협력업체명", w: "15%" },
+        { k: "cat", l: "공종 구분", w: "11%" }, { k: "total", l: "득점", w: "7%", c: 1 }, { k: "cut", l: "기준", w: "6%", c: 1, f: r => r.cut ? r.cut : "인증" },
+        { k: "contracted", l: "계약", w: "6%", c: 1, f: r => r.contracted ? "○" : "" }
+      ],
+      filters: [{ k: "site", l: "현장", o: () => FL.siteList }, { k: "cat", l: "공종 구분", o: CAT.map(c => c[0]) }],
+      status: r => /^적격/.test(r.pass || "") ? { t: r.pass === "적격" ? "적격" : "적격(인증)", c: "good" } : r.pass === "부적격" ? { t: "부적격", c: "bad" } : r.pass ? { t: r.pass, c: "warn" } : { t: "평가 중", c: "off" },
+      land: true
+    });
+
+    /* ---------- 반기 평가 집계 ---------- */
+    const half = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() < 6 ? "상반기" : "하반기"}`; };
+    let CT = [], SEL = half();
+    async function loadCt(){
+      try{ const s = await db.collection("ct_partners").limit(1000).get(); CT = s.docs.map(d => ({ id: d.id, ...d.data() })); }catch(e){ FL.onErr(e); }
+      renderHalf();
+    }
+    function renderHalf(){
+      const host = FL.$("v-h");
+      const periods = [...new Set([half()].concat(...CT.map(r => (r.evals || []).map(e => e.period))))].filter(Boolean).sort().reverse();
+      const act = CT.filter(r => r.active !== false);
+      const sites = [...new Set(act.map(r => r.site).filter(Boolean))].sort();
+      const ev = r => (r.evals || []).find(e => e.period === SEL);
+      const rows = sites.map(s => { const L = act.filter(r => r.site === s), done = L.filter(ev), sc = done.map(r => num(ev(r).score)).filter(v => v > 0);
+        return { s, n: L.length, d: done.length, avg: sc.length ? Math.round(sc.reduce((a, b) => a + b, 0) / sc.length * 10) / 10 : null, miss: L.filter(r => !ev(r)), low: done.filter(r => num(ev(r).score) > 0 && num(ev(r).score) < 60) }; });
+      host.innerHTML = `<div class="card"><h2>협력업체 반기 평가 집계 (8-2-3)</h2>
+        <div class="lg-tb"><select id="hcP">${periods.map(p => `<option${p === SEL ? " selected" : ""}>${esc(p)}</option>`).join("")}</select><span class="sp"></span><button class="sbtn" type="button" id="hcPr">출력</button></div>
+        <div class="hint" style="margin:0 0 8px">현장에서 「협력업체 관리」에 입력한 반기 평가(6월·12월)를 모은 표입니다. 평가 누락 업체와 60점 미만 업체를 함께 보여 줍니다.</div>
+        <div class="lg-wrap"><table class="lg-tbl"><thead><tr><th>현장</th><th>협력업체</th><th>평가 완료</th><th>평균 점수</th><th>평가 누락</th><th>60점 미만</th></tr></thead><tbody>
+        ${rows.length ? rows.map(x => `<tr><td><b>${esc(x.s)}</b></td><td>${x.n}</td><td>${x.d}/${x.n} ${x.d === x.n ? tag("완료", "good") : tag("누락 " + (x.n - x.d), "warn")}</td><td>${x.avg == null ? "-" : x.avg}</td>
+          <td>${x.miss.map(r => esc(r.name)).join(", ") || "-"}</td><td>${x.low.map(r => esc(r.name) + " (" + esc(ev(r).score) + ")").join(", ") || "-"}</td></tr>`).join("") : `<tr><td colspan="6"><div class="empty">등록된 협력업체가 없습니다.</div></td></tr>`}
+        </tbody></table></div></div>`;
+      FL.$("hcP").onchange = e => { SEL = e.target.value; renderHalf(); };
+      FL.$("hcPr").onclick = () => FL.showDoc(`<div class="fm"><div class="meta"><div>DRSC-SHM-P-14 · ${esc(SEL)}</div>${FL.signBox(["작성", "검토", "확인", "승인"])}</div><h1>협력업체 반기 평가 결과</h1>
+        <table><thead><tr><th>현장</th><th style="width:9%">업체 수</th><th style="width:10%">평가 완료</th><th style="width:10%">평균</th><th>평가 누락</th><th>60점 미만</th></tr></thead><tbody>
+        ${rows.map(x => `<tr><td>${esc(x.s)}</td><td class="c">${x.n}</td><td class="c">${x.d}</td><td class="c">${x.avg == null ? "-" : x.avg}</td><td>${x.miss.map(r => esc(r.name)).join(", ")}</td><td>${x.low.map(r => esc(r.name)).join(", ")}</td></tr>`).join("")}</tbody></table>
+        <div class="note">출력일 ${FL.today()} · 안전관리 툴박스</div></div>`, true);
+    }
+    FL.$("v-h").innerHTML = `<div class="card"><div class="empty">불러오는 중…</div></div>`;
+    loadCt();
+
+    LG.ledger(ctx, {
+      view: "x", col: "hc_best", title: "우수 협력업체 선정", code: "DRSC-SHM-P-14", cab: "8-2-1",
+      intro: "연 1회 반기 평가·사전평가 결과를 바탕으로 우수 협력업체를 선정해 적습니다. 선정 결과는 다음 해 입찰·안전보건계획에 반영합니다.",
+      year: "year",
+      fields: [
+        { k: "year", l: "연도", t: "text", req: true, def: () => String(new Date().getFullYear()) },
+        { k: "name", l: "업체명", t: "text", req: true }, { k: "trade", l: "공종", t: "text" },
+        { k: "site", l: "현장", t: "sel", o: () => FL.siteList },
+        { k: "score", l: "평가 점수", t: "num" }, { k: "reward", l: "포상·혜택", t: "text", w: 2, ph: "예: 표창, 차기 입찰 가점" },
+        { k: "approved", l: "승인일(CSO)", t: "date" }, { k: "reason", l: "선정 사유", t: "ta", w: 4 }
+      ],
+      cols: [{ k: "year", l: "연도", w: "8%", c: 1 }, { k: "name", l: "업체명", w: "18%" }, { k: "trade", l: "공종", w: "12%" }, { k: "site", l: "현장", w: "12%" }, { k: "score", l: "점수", w: "8%", c: 1 }, { k: "reward", l: "포상·혜택" }, { k: "approved", l: "승인일", w: "11%", c: 1 }]
+    });
+  }
+});
+
+</script>
+</body>
+</html>

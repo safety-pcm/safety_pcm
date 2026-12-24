@@ -333,7 +333,8 @@ table{border-collapse:collapse;width:100%}
           <input type="text" id="inspector" placeholder="안전보건경영실 : 박철민"></div>
         <div class="field"><label for="kind">점검종류</label>
           <select id="kind">
-            <option>정기점검</option>
+            <option>담당자 월점검</option>
+            <option>CSO 분기점검</option>
             <option selected>수시점검</option>
             <option>기타점검</option>
           </select></div>
@@ -480,6 +481,9 @@ function browserSave({filename, data}){
   });
 }
 
+/* 점검종류 — P-11 [붙임 5] 본사점검 조치결과보고서(2026.12.24 개정안). 예전 기록의 '정기점검'은 '담당자 월점검'으로 읽음 */
+const HQ_KINDS = ["담당자 월점검","CSO 분기점검","수시점검","기타점검"];
+const normKind = k => k === "정기점검" ? "담당자 월점검" : (k || "");
 const state = {
   reportId:null, createdAt:null,
   site:"", d1:"", d2:"", d3:"", d4:"",
@@ -580,7 +584,7 @@ function renderList(){
     return;
   }
   $("listBody").innerHTML = filtered.map(r=>{
-    const kindLabel = (r.kind==="기타점검" && r.etc) ? `기타점검(${esc(r.etc)})` : esc(r.kind||"");
+    const kindLabel = (r.kind==="기타점검" && r.etc) ? `기타점검(${esc(r.etc)})` : esc(normKind(r.kind));
     const period = r.d1 && r.d2 ? (r.d1===r.d2 ? fmt(r.d1) : `${fmt(r.d1)}~${fmt(r.d2)}`) : (fmt(r.d1)||fmt(r.d2)||"");
     const n = (r.blocks||[]).length;
     return `<div class="rcard" data-id="${esc(r.id)}">
@@ -677,7 +681,7 @@ function applyRememberedDefaults(){
     const d = JSON.parse(raw);
     if(d.site) state.site = d.site;
     if(d.inspector) state.inspector = d.inspector;
-    if(d.kind && ["정기점검","수시점검","기타점검"].includes(d.kind)) state.kind = d.kind;
+    if(d.kind && HQ_KINDS.includes(normKind(d.kind))) state.kind = normKind(d.kind);
   }catch(e){ /* 무시 */ }
 }
 async function saveDefaults(){
@@ -728,7 +732,7 @@ async function openReport(id){
     state.reportId = id;
     state.createdAt = d.createdAt || null;
     ["site","d1","d2","d3","d4","inspector","etc","items","opinion","findings"].forEach(k=>{ state[k] = d[k] || ""; });
-    state.kind = ["정기점검","수시점검","기타점검"].includes(d.kind) ? d.kind : "수시점검";
+    state.kind = HQ_KINDS.includes(normKind(d.kind)) ? normKind(d.kind) : "수시점검";
     state.blocks = (d.blocks||[]).slice().sort((a,b)=>(a.order||0)-(b.order||0)).map(b=>({
       id: ++seq,
       kind: b.kind||"", date: b.date||"", content: b.content||"", place: b.place||"",
@@ -843,7 +847,7 @@ async function saveReport(){
     try{
       const n = String(state.findings || "").split("\n").filter(l => /^\s*(-|·|•|\d+[.)]|[①-⑩])/.test(l)).length;
       if(window.FU && n > 0 && state.site){
-        await FU.upsertAuto(db, { id: "hq_" + state.reportId, kind: "본사 담당점검", site: state.site, noticeDate: state.d4 || state.d2 || state.d1 || FU.today(),
+        await FU.upsertAuto(db, { id: "hq_" + state.reportId, kind: state.kind === "CSO 분기점검" ? "CSO 점검" : "본사 담당점검", site: state.site, noticeDate: state.d4 || state.d2 || state.d1 || FU.today(),
           doc: `${state.kind || "점검"} ${state.d1 || ""}${state.d2 && state.d2 !== state.d1 ? "~" + state.d2 : ""} 본사점검 조치결과보고서`.replace(/\s+/g, " ").trim(), findings: n, src: "hq-report" });
       }
     }catch(e){ console.warn("후속조치 대장 자동 등록 생략", e); }
@@ -1064,7 +1068,7 @@ $("cards").addEventListener("mousedown", e=>{
    ===================================================================== */
 function coverPage(){
   const hasOpinion = (state.opinion||"").trim() !== "";
-  const KINDS = ["정기점검","수시점검","기타점검"];
+  const KINDS = HQ_KINDS;
   const kinds = KINDS.map(k=>{
     const on = state.kind===k;
     const label = k==="기타점검" ? `기타점검(&nbsp;${esc(state.etc)}&nbsp;)` : k;
@@ -1556,7 +1560,7 @@ async function importWorkFile(file){
   state.createdAt = null;
   deletedImageIds = [];
   ["site","d1","d2","d3","d4","inspector","etc","items","opinion","findings"].forEach(k=>{ state[k] = st[k] ?? ""; });
-  state.kind = ["정기점검","수시점검","기타점검"].includes(st.kind) ? st.kind : "수시점검";
+  state.kind = HQ_KINDS.includes(normKind(st.kind)) ? normKind(st.kind) : "수시점검";
   state.blocks = st.blocks.map(b => ({
     id: ++seq,
     images: (Array.isArray(b.images) ? b.images : []).filter(x => typeof x === "string").map(url => ({id:null, url, pending:true})),

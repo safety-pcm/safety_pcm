@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>안전보건 관리체계 문서</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "gv";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+<script src="ledger-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   안전보건 관리체계 문서 (도구 키: gv) — 본사 캐비넷 5-1 · 5-2 · 9-2
+   - 이사회 (gv_board)  : 5-1-1 이사회 의사록, 5-1-3 산안법 제14조 계획 보고·승인, 9-2-2 중처법 반기 이사회 보고 증빙
+   - 본사 조직 (gv_org) : 5-2-1 조직도·업무분장표·위임전결표 개정 이력 (최신본 자동 표시)
+   - 임명장 (gv_appoint): 5-2-4 안전보건경영실 임명장 사본 목록 (DRSC-SHM-P-03 4.4.3·4.4.4)
+     · 원본은 본인 교부, 본사는 사본 보관. 해임은 그룹웨어 사직서 결재로 갈음(별도 해임서 없음)
+     · 보존: 재직 중 + 퇴직 후 3년 → 종료일이 있으면 보존 만료일 자동 계산
+   ※ 개인정보(주민등록번호 등)는 입력하지 않습니다. 원본 스캔은 캐비넷에 보관합니다.
+   ========================================================================= */
+FL.start({
+  key: "gv", title: "안전보건 관리체계 문서",
+  tabs: [["b", "이사회 (5-1·9-2)"], ["o", "본사 조직 (5-2-1)"], ["a", "임명장 (5-2-4)"]],
+  hashMap: { "5-1": "b", "5-2-1": "o", "5-2-4": "a" },
+  onReady(ctx){
+    const tag = LG.tag, esc = FL.esc;
+    const BASIS = ["CSO(경영책임자) 지정", "산안법 제14조 안전보건계획 보고·승인", "중처법 시행령 제4조 반기 이행점검 보고", "안전보건관리규정 제·개정", "기타"];
+    const CAB = { "CSO(경영책임자) 지정": "5-1-1", "산안법 제14조 안전보건계획 보고·승인": "5-1-3", "중처법 시행령 제4조 반기 이행점검 보고": "9-2-2", "안전보건관리규정 제·개정": "5-1-1", "기타": "5-1-1" };
+    LG.ledger(ctx, {
+      view: "b", col: "gv_board", title: "이사회 결의·보고 이력", code: "DRSC-SHM-P-02 · P-19 관련", cab: "5-1-1 · 5-1-3 · 9-2-2",
+      intro: "이사회에서 의결하거나 보고한 안전보건 안건을 한 줄씩 적습니다. 근거를 고르면 보관할 파일철 번호가 자동으로 붙습니다. 산안법 제14조 계획은 매년 이사회 보고·승인, 중처법 반기 이행점검 결과는 반기마다 보고합니다.",
+      year: "date",
+      fields: [
+        { k: "date", l: "이사회 일자", t: "date", req: true, def: FL.today },
+        { k: "kind", l: "구분", t: "sel", o: ["의결", "보고", "승인"], def: "보고", blank: false },
+        { k: "basis", l: "근거", t: "sel", o: BASIS, w: 2, req: true },
+        { k: "agenda", l: "안건", t: "text", w: 4, req: true, ph: "예: 2027년 안전 및 보건에 관한 계획 승인" },
+        { k: "result", l: "결과", t: "sel", o: ["원안 의결", "수정 의결", "보고 완료", "보류"], w: 1 },
+        { k: "minutesNo", l: "의사록·결재 번호", t: "text", w: 1 },
+        { k: "followUp", l: "후속 조치(지시사항)", t: "ta", w: 2, ph: "이사회 지시사항이 있으면 적습니다" },
+        { k: "note", l: "비고", t: "text", w: 4 }
+      ],
+      before: r => { r.cab = CAB[r.basis] || "5-1-1"; },
+      cols: [
+        { k: "date", l: "일자", w: "11%", c: 1 }, { k: "kind", l: "구분", w: "7%", c: 1 }, { k: "basis", l: "근거", w: "20%" },
+        { k: "agenda", l: "안건" }, { k: "result", l: "결과", w: "10%", c: 1 }, { k: "cab", l: "파일철", w: "8%", c: 1 }
+      ],
+      filters: [{ k: "basis", l: "근거", o: BASIS }],
+      summary: (rows, all) => { const y = String(new Date().getFullYear());
+        const has = b => all.some(r => r.basis === b && String(r.date || "").startsWith(y));
+        const h1 = all.some(r => r.basis === BASIS[2] && String(r.date || "").startsWith(y) && +String(r.date).slice(5, 7) <= 8);
+        const h2 = all.some(r => r.basis === BASIS[2] && String(r.date || "").startsWith(y) && +String(r.date).slice(5, 7) > 6);
+        return `<div class="b"><b>${has(BASIS[1]) ? "완료" : "미등록"}</b><span>${y} 제14조 계획 보고</span></div>
+          <div class="b"><b>${h1 ? "완료" : "미등록"}</b><span>${y} 상반기 이행점검 보고</span></div>
+          <div class="b"><b>${h2 ? "완료" : "미등록"}</b><span>${y} 하반기 이행점검 보고</span></div>`; }
+    });
+
+    const ODOC = ["안전보건 조직도(본사·현장)", "업무분장표", "안전보건 위임전결표"];
+    let ORG = [];
+    LG.ledger(ctx, {
+      view: "o", col: "gv_org", title: "본사 조직·업무분장 개정 이력", code: "DRSC-SHM-P-03 [붙임 1·2·6]", cab: "5-2-1",
+      intro: "조직도·업무분장표·위임전결표를 바꿀 때마다 한 줄씩 남깁니다. 문서마다 가장 최근 시행일 줄이 「최신본」으로 표시됩니다. 현장 조직도는 현장 메뉴의 「현장 조직도·협력업체」에서 관리합니다.",
+      year: "effDate",
+      fields: [
+        { k: "doc", l: "문서", t: "sel", o: ODOC, w: 2, req: true },
+        { k: "rev", l: "개정번호", t: "text", ph: "예: 3" },
+        { k: "effDate", l: "시행일", t: "date", req: true, def: FL.today },
+        { k: "change", l: "주요 변경 내용", t: "ta", w: 4, req: true, ph: "예: 안전보건경영실 구성원 변경(부장 합류), 현장 담당제 반영" },
+        { k: "approver", l: "승인", t: "sel", o: ["CSO", "대표이사", "이사회"], def: "CSO" },
+        { k: "gwNo", l: "그룹웨어 결재번호", t: "text" },
+        { k: "noticed", l: "게시·공지", t: "chk", cl: "게시판·그룹웨어 공지 완료" },
+        { k: "council", l: "노사협의체 심의", t: "chk", cl: "현장 조직 변경 심의 대상" }
+      ],
+      cols: [
+        { k: "doc", l: "문서", w: "22%" }, { k: "rev", l: "개정", w: "7%", c: 1 }, { k: "effDate", l: "시행일", w: "11%", c: 1 },
+        { k: "change", l: "주요 변경 내용" }, { k: "approver", l: "승인", w: "8%", c: 1 }
+      ],
+      filters: [{ k: "doc", l: "문서", o: ODOC }],
+      status: r => { const latest = ORG.filter(x => x.doc === r.doc).sort((a, b) => String(b.effDate).localeCompare(String(a.effDate)))[0]; return latest && latest.id === r.id ? { t: "최신본", c: "good" } : { t: "이전본", c: "off" }; },
+      onRows: rows => { ORG = rows; }
+    });
+
+    const ROLE = ["CSO(경영책임자)", "안전보건경영실장", "부장(안전팀장)", "차장", "과장", "대리", "사원", "안전관리자(현장 배치)", "보건관리자", "기타"];
+    const endOf = r => r.endDate ? LG.addYears(r.endDate, 3) : "";
+    LG.ledger(ctx, {
+      view: "a", col: "gv_appoint", title: "안전보건경영실 임명장 관리대장", code: "DRSC-SHM-P-03 4.4.3 · 4.4.4", cab: "5-2-4",
+      intro: "CSO는 이사회가, 실 구성원은 CSO가 임명합니다. 원본은 본인에게 주고 본사는 사본을 5-2-4 철에 보관합니다. 퇴직·전보는 그룹웨어 사직서(또는 인사발령) 결재번호를 적으면 종료로 바뀌고, 보존 만료일(종료일 + 3년)이 계산됩니다. 안전·보건관리자 후임 선임은 14일 이내 보고합니다.",
+      year: "date", sort: (a, b) => String(b.date || "").localeCompare(String(a.date || "")),
+      fields: [
+        { k: "no", l: "문서번호", t: "text", req: true, ph: "예: 제2026-17호" },
+        { k: "date", l: "임명일", t: "date", req: true, def: FL.today },
+        { k: "name", l: "성명", t: "text", req: true },
+        { k: "position", l: "직위", t: "text", ph: "예: 부장" },
+        { k: "role", l: "직책(임명 내용)", t: "sel", o: ROLE, w: 2, req: true },
+        { k: "appointer", l: "임명권자", t: "sel", o: ["이사회", "CSO", "대표이사"], def: "CSO", blank: false },
+        { k: "legalReport", l: "법정 선임 보고일", t: "date", hint: "안전·보건관리자로 선임한 경우만 (선임 후 14일 이내)" },
+        { k: "endDate", l: "종료일", t: "date" },
+        { k: "endRef", l: "종료 근거(사직서·인사발령 결재번호)", t: "text", w: 2 },
+        { k: "copyKept", l: "사본 보관", t: "chk", cl: "5-2-4 철에 사본 보관", def: true },
+        { k: "note", l: "비고", t: "text", w: 4 }
+      ],
+      before: r => { if(r.endDate && r.endDate < r.date) return "종료일이 임명일보다 빠릅니다."; r.keepUntil = endOf(r); },
+      cols: [
+        { k: "no", l: "문서번호", w: "12%", c: 1 }, { k: "date", l: "임명일", w: "11%", c: 1 }, { k: "name", l: "성명", w: "10%", c: 1 },
+        { k: "position", l: "직위", w: "8%", c: 1 }, { k: "role", l: "직책", w: "17%" }, { k: "appointer", l: "임명권자", w: "9%", c: 1 },
+        { k: "endDate", l: "종료일", w: "11%", c: 1 }, { k: "keepUntil", l: "보존 만료", w: "11%", c: 1 }
+      ],
+      status: r => r.endDate ? (r.keepUntil && r.keepUntil < FL.today() ? { t: "폐기 가능", c: "warn" } : { t: "종료", c: "off" }) : { t: "재직", c: "good" },
+      summary: (rows, all) => { const on = all.filter(r => !r.endDate); const cso = on.find(r => /^CSO/.test(r.role || ""));
+        const noRep = on.filter(r => /안전관리자|보건관리자/.test(r.role || "") && !r.legalReport);
+        return `<div class="b"><b>${on.length}명</b><span>현재 재직(임명 유효)</span></div><div class="b"><b>${cso ? esc(cso.name) : "미등록"}</b><span>CSO</span></div>
+          ${noRep.length ? `<div class="b" style="border-color:var(--bad)"><b>${noRep.length}건</b><span>선임 보고일 미기재</span></div>` : ""}`; },
+      land: true
+    });
+  }
+});
+
+</script>
+</body>
+</html>

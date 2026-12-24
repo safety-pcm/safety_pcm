@@ -1,7 +1,7 @@
 /* =========================================================================
    dr-audit.js — 중대재해 이행점검 서류심사(disaster-review.html)의 「내부심사(ISO 45001)」 추가 모듈
    - 하반기(YYYY-H2) 회차에서만 켜짐: 같은 날·같은 점검팀이 이행점검 + 내부심사를 함께 실시
-   - 추가 항목 6개: 4.1 · 6.2 · 7.5 · 8.1.3 · 9.1 · 10.2 (적합/부적합/관찰 + 내용)
+   - 항목: P-16 [붙임 1] 본사 8개 / 현장 5개 (적합/부적합/관찰 + 내용) — 2026.12.24 개정안
    - 저장: Firestore dr_audit/{period}__{현장id | HQ}
    - 독립성: 현장 담당제 기준으로 자기 담당 현장을 심사하면 경고, 본사 심사는 「외부 전문가」만 지정
    - 저장 시 후속조치 관리대장(fu_items)에 1줄 자동 등록 (fu-lib.js 필요)
@@ -9,14 +9,34 @@
    ========================================================================= */
 (function(){
   "use strict";
-  const ITEMS = [
-    { id: "c41",  no: "4.1",   title: "조직상황 분석 반영", hint: "내·외부 현안, 이해관계자 요구가 조직상황 분석표에 최신으로 반영되어 있는가" },
-    { id: "c62",  no: "6.2",   title: "목표·추진계획 달성도", hint: "안전보건 목표와 세부추진계획의 이행·달성 실적(분기 성과측정 포함)" },
-    { id: "c75",  no: "7.5",   title: "문서 최신본·개정 이력", hint: "현장 비치 문서가 최신본인지, 개정 이력이 관리되는지" },
-    { id: "c813", no: "8.1.3", title: "변경관리", hint: "공법·인원·장비·조직 변경 시 위험성 검토와 승인 기록" },
-    { id: "c91",  no: "9.1",   title: "성과측정·모니터링", hint: "측정·모니터링 결과가 기록되고 개선에 활용되는가" },
-    { id: "c102", no: "10.2",  title: "시정조치 이행", hint: "이전 점검·심사 지적사항의 시정조치 이행과 효과 확인" }
+  /* P-16 [붙임 1] 내부심사 평가표 (2026.12.24 개정안) — 본사 8개 / 현장 5개.
+     이행점검표와 겹치는 항목(목표·성과측정, 변경관리, 월간 실적보고)은 넣지 않음 */
+  const ITEMS_HQ = [
+    { id: "h41",  no: "4.1·4.2", title: "조직상황 분석표 연 1회 작성·CSO 승인", hint: "조직상황 분석표(P-01) — 이슈·이해관계자 요구사항" },
+    { id: "h613", no: "6.1.3",   title: "법규등록 관리대장 반기 CSO 결재", hint: "법규등록 관리대장(P-06) — 법령 개정 영향 문서 식별" },
+    { id: "h72",  no: "7.2",     title: "안전보건경영실 전문화·내부심사원 교육 이수", hint: "교육 이수 기록(P-09)" },
+    { id: "h75",  no: "7.5",     title: "문서 제·개정 관리대장·배포 기록", hint: "개정 관리대장(P-10 붙임 2)" },
+    { id: "h92",  no: "9.2",     title: "전회 내부심사 부적합(본사분) 시정 완료", hint: "부적합 보고서(P-16 붙임 2)" },
+    { id: "h93",  no: "9.3",     title: "전년도 경영자검토 결정사항 이행", hint: "경영자검토 보고서(P-17)" },
+    { id: "h102", no: "10.2",    title: "후속조치 관리대장 관리·미이행 건 주간회의 상정", hint: "후속조치 관리대장(P-18)" },
+    { id: "h103", no: "10.3",    title: "반복 부적합의 교육·절차서 개정 반영", hint: "개정 관리대장·교육 기록" }
   ];
+  const ITEMS_SITE = [
+    { id: "s73",  no: "7.3",  title: "방침·자기 역할·담당 작업 위험요인 인식(면담)", hint: "관리감독자·근로자 면담 기록" },
+    { id: "s75a", no: "7.5",  title: "비치 매뉴얼·절차서·지침서 최신 개정본", hint: "비치 문서 개정번호(P-10)" },
+    { id: "s75b", no: "7.5",  title: "기록 보존연한 준수·보관 상태", hint: "보존연한표(P-10 붙임 1)" },
+    { id: "s92",  no: "9.2",  title: "전회 내부심사 부적합 시정 완료", hint: "부적합 보고서(P-16 붙임 2)" },
+    { id: "s102", no: "10.2", title: "본사 요구사항 회신 기한 14일 준수", hint: "본사·CSO 점검 지적, 회신 요구 지시전 — 후속조치 관리대장(P-18)" }
+  ];
+  /* 2026년 이전 기록(공통 6개 항목)은 이름만 남겨 둠 — 경영자검토 보고서 표시용 */
+  const ITEMS_OLD = [
+    { id: "c41", no: "4.1", title: "조직상황 분석 반영" }, { id: "c62", no: "6.2", title: "목표·추진계획 달성도" },
+    { id: "c75", no: "7.5", title: "문서 최신본·개정 이력" }, { id: "c813", no: "8.1.3", title: "변경관리" },
+    { id: "c91", no: "9.1", title: "성과측정·모니터링" }, { id: "c102", no: "10.2", title: "시정조치 이행" }
+  ];
+  const itemsFor = t => t === "HQ" ? ITEMS_HQ : ITEMS_SITE;
+  const ITEMS = ITEMS_HQ.concat(ITEMS_SITE);
+  const ITNAME = {}; ITEMS.concat(ITEMS_OLD).forEach(x => { ITNAME[x.id] = x.no + " " + x.title; });
   const RES = ["적합", "부적합", "관찰"];
   /* 현장 담당제: 현장명에 key가 포함되면 owner 가 그 현장 담당자 */
   const ASSIGN = [
@@ -46,7 +66,7 @@
   }
   function counts(d){
     const it = (d && d.items) || {}; let ng = 0, ob = 0, ok = 0;
-    ITEMS.forEach(x => { const r = it[x.id] && it[x.id].r; if(r === "부적합") ng++; else if(r === "관찰") ob++; else if(r === "적합") ok++; });
+    Object.keys(it).forEach(id => { if(!ITNAME[id]) return; const r = it[id] && it[id].r; if(r === "부적합") ng++; else if(r === "관찰") ob++; else if(r === "적합") ok++; });
     return { ng, ob, ok, answered: ng + ob + ok };
   }
 
@@ -152,11 +172,11 @@
         <div><label>심사일</label><input id="draDate" type="date" value="${esc(d.date || "")}"></div>
       </div>
       <div id="draWarn">${w ? `<div class="dra-warn">${esc(w)}</div>` : ""}</div>
-      ${ITEMS.map(x => { const r = (d.items || {})[x.id] || {};
-        return `<div class="dra-item"><div class="t"><b>${x.no}</b>${esc(x.title)}</div><div class="h">${esc(x.hint)}</div>
+      ${itemsFor(target).concat(ITEMS_OLD.filter(x => ((d.items || {})[x.id] || {}).r)).map(x => { const r = (d.items || {})[x.id] || {};
+        return `<div class="dra-item"><div class="t"><b>${x.no}</b>${esc(x.title)}</div><div class="h">${esc(x.hint || "이전 평가표 항목(2026.12 이전 기록)")}</div>
           <div class="dra-r">${RES.map(v => `<button type="button" data-id="${x.id}" data-r="${v}" class="${r.r === v ? "on" : ""}">${v}</button>`).join("")}</div>
           <textarea data-note="${x.id}" placeholder="확인 내용 · 지적 내용">${esc(r.note || "")}</textarea></div>`; }).join("")}
-      <div class="dra-sum" id="draSum">적합 ${c.ok} · 부적합 ${c.ng} · 관찰 ${c.ob} (${c.answered}/${ITEMS.length} 응답) — 부적합 ${c.ng}건이 후속조치 관리대장에 지적 건수로 등록됩니다.</div>
+      <div class="dra-sum" id="draSum">적합 ${c.ok} · 부적합 ${c.ng} · 관찰 ${c.ob} (${c.answered}/${itemsFor(target).length} 응답) — 부적합 ${c.ng}건이 후속조치 관리대장에 지적 건수로 등록됩니다.</div>
       <div class="dra-sum" id="draMsg"></div>`;
     el.querySelector("#draType").onchange = e => { setField(target, "auditorType", e.target.value); fillCard(el, target); };
     el.querySelector("#draAuditor").oninput = e => { setField(target, "auditor", e.target.value); el.querySelector("#draWarn").innerHTML = (x => x ? `<div class="dra-warn">${esc(x)}</div>` : "")(warnFor(target, DATA[key(p, target)])); };
@@ -224,6 +244,6 @@
     try{ scheduleFu(period, siteId); }catch(e){}
     return r;
   };
-  window.DRA = { ITEMS, ASSIGN, ownerOf, warnFor, counts, DATA, get mode(){ return mode; } };
+  window.DRA = { ITEMS, ITEMS_HQ, ITEMS_SITE, ITNAME, itemsFor, ASSIGN, ownerOf, warnFor, counts, DATA, get mode(){ return mode; } };
   try{ renderMain(); }catch(e){ console.warn(e); }
 })();

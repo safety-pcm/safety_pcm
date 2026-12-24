@@ -39,6 +39,7 @@ FL.start({
       m1: { name: "노사협의체", doc: "5-3-1 노사협의체 회의록", cyc: 2 },
       m2: { name: "안전보건협의체", doc: "5-3-2 안전보건협의체 회의록", cyc: 1 }
     };
+    const REQBY = ["근로자 본인", "근로자대표", "명예산업안전감독관", "수급인(하청)", "기타"];
     const KIND = ["정기", "임시"], OKIND = ["의견", "제안", "작업중지 요청"], ROUTE = ["TBM", "제안함", "설문", "면담"], ANON = ["실명", "이름 비공개", "익명"];
     const MAXLEN = 900000;
     const q = new URLSearchParams(location.search);
@@ -205,7 +206,7 @@ FL.start({
     /* =====================================================================
        의견 접수대장 (5-3-3)
        ===================================================================== */
-    const blankO = () => ({ site: SEL.o || FL.defSite(), receivedDate: today(), kind: OKIND[0], route: ROUTE.includes(q.get("route")) ? q.get("route") : ROUTE[0], content: "", anon: ANON[0], who: "", actionContent: "", actionDate: "", replied: false, closed: false });
+    const blankO = () => ({ site: SEL.o || FL.defSite(), receivedDate: today(), kind: OKIND[0], route: ROUTE.includes(q.get("route")) ? q.get("route") : ROUTE[0], content: "", reqBy: "근로자 본인", anon: ANON[0], who: "", actionContent: "", actionDate: "", replied: false, closed: false });
     let O = blankO(), oEdit = null, oBusy = false;
     const oState = r => r.closed ? "종결" : r.actionDate ? "조치완료" : "미조치";
     const oDays = r => (r.actionDate && r.receivedDate) ? Math.max(0, days(r.actionDate, r.receivedDate)) : null;
@@ -225,7 +226,7 @@ FL.start({
       host.innerHTML = `<div class="card"><h2>${oEdit ? "의견 접수 내용 수정" : "의견 접수 (5-3-3)"}</h2>
         <div class="row3"><div><label class="first">현장</label>${FL.sel("site", O.site, FL.siteList, false)}</div><div><label class="first">접수일</label>${FL.inp("receivedDate", O.receivedDate, { type: "date" })}</div><div><label class="first">접수 경로</label>${FL.sel("route", O.route, ROUTE, false)}</div></div>
         <label>구분</label><div class="btns" style="margin:0 0 4px">${OKIND.map(k => `<button type="button" class="sbtn${O.kind === k ? " pri" : ""}" data-oa="kind" data-v="${esc(k)}">${esc(k)}</button>`).join("")}</div>
-        ${stop ? `<div style="border:1px solid var(--bad);background:var(--bad-soft);color:var(--bad);padding:8px 10px;margin:6px 0;font-size:13px"><b>작업중지 요청입니다.</b> 요청한 근로자에게 어떠한 불이익도 없어야 하며, 요청 즉시 현장 확인·조치 결과를 아래에 기록하세요. 접수자는 이름 비공개·익명으로 둘 수 있습니다.</div>` : ""}
+        ${stop ? `<div style="border:1px solid var(--bad);background:var(--bad-soft);color:var(--bad);padding:8px 10px;margin:6px 0;font-size:13px"><b>작업중지 요청입니다.</b> 요청한 근로자에게 어떠한 불이익도 없어야 하며, 요청 즉시 현장 확인·조치 결과를 아래에 기록하세요. 접수자는 이름 비공개·익명으로 둘 수 있습니다.</div><div class="row2"><div><label>요청 주체 (I-12)</label>${FL.sel("reqBy", O.reqBy || REQBY[0], REQBY, false)}</div><div><label>&nbsp;</label><div class="hint" style="margin:6px 0 0">2027.4.28부터 근로자대표·명예산업안전감독관·수급인(하청)도 작업중지를 요구할 수 있습니다(산업안전보건법 개정).</div></div></div>` : ""}
         <label>내용 (근로자가 한 말 그대로)</label>${FL.ta("content", O.content, "예: 3층 개구부 덮개가 헐거워 위험하다는 의견 (TBM 중)")}
         <div class="row2"><div><label>접수자 표시</label>${FL.sel("anon", O.anon, ANON, false)}</div><div><label>접수자 (소속·성명)</label>${O.anon === "익명" ? `<input value="익명 접수 — 이름을 저장하지 않습니다" readonly>` : FL.inp("who", O.who, { ph: "예: 철근팀 홍길동" })}</div></div>
         <div class="hint" style="margin-top:2px">이름 비공개: 이름은 이 입력 화면에만 보이고 목록·출력에는 「비공개」로 나옵니다. 익명: 이름 자체를 저장하지 않습니다.</div>
@@ -279,7 +280,7 @@ FL.start({
       const list = base.filter(r => !st || oState(r) === st).sort((a, b) => pr(a) - pr(b) || (pr(a) < 2 ? a.receivedDate.localeCompare(b.receivedDate) : b.receivedDate.localeCompare(a.receivedDate)));
       $("oList").innerHTML = list.length ? list.map(r => {
         const s = oState(r), stop = r.kind === "작업중지 요청", d = oDays(r);
-        return `<div class="rec" style="padding:9px 0 9px 10px;${stop ? "border-left:4px solid var(--bad);" : ""}"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><b>${esc(r.receivedDate)}</b> ${stop ? `<span class="tag bad">작업중지 요청</span>` : `<span class="tag">${esc(r.kind)}</span>`} <span class="tag">${esc(r.route)}</span> <span class="tag ${s === "미조치" ? (oOver30(r) ? "bad" : "warn") : "good"}">${s}${oOver30(r) ? " · 30일 초과" : ""}</span>${r.actionDate && !r.replied && r.anon !== "익명" ? ` <span class="tag warn">회신 대기</span>` : ""} <span style="font-size:12.5px;color:var(--ink-soft)">${esc(r.site)} · ${esc(oName(r))}</span></div>
+        return `<div class="rec" style="padding:9px 0 9px 10px;${stop ? "border-left:4px solid var(--bad);" : ""}"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><b>${esc(r.receivedDate)}</b> ${stop ? `<span class="tag bad">작업중지 요청${r.reqBy && r.reqBy !== "근로자 본인" ? " · " + esc(r.reqBy) : ""}</span>` : `<span class="tag">${esc(r.kind)}</span>`} <span class="tag">${esc(r.route)}</span> <span class="tag ${s === "미조치" ? (oOver30(r) ? "bad" : "warn") : "good"}">${s}${oOver30(r) ? " · 30일 초과" : ""}</span>${r.actionDate && !r.replied && r.anon !== "익명" ? ` <span class="tag warn">회신 대기</span>` : ""} <span style="font-size:12.5px;color:var(--ink-soft)">${esc(r.site)} · ${esc(oName(r))}</span></div>
           <div style="white-space:pre-wrap;margin:4px 0;font-size:13.5px">${esc(r.content)}</div>
           ${r.actionContent || r.actionDate ? `<div style="font-size:13px;color:var(--ink-soft);white-space:pre-wrap">└ 조치${r.actionDate ? " (" + esc(r.actionDate) + (d != null ? " · " + d + "일 소요" : "") + ")" : ""}: ${esc(r.actionContent)}</div>` : ""}
           <div class="btns" style="margin-top:4px">${ctx.canWrite() ? `<button class="sbtn" type="button" data-oa2="edit" data-id="${esc(r.id)}">${s === "미조치" ? "조치 입력·수정" : "수정"}</button>` : ""}${ctx.canDelete() ? `<button class="sbtn danger" type="button" data-oa2="del" data-id="${esc(r.id)}">삭제</button>` : ""}</div></div>`;
@@ -290,7 +291,7 @@ FL.start({
       return `<div class="fm"><h1 style="font-size:17pt;letter-spacing:2pt">종사자 의견청취·작업중지 요청 접수대장</h1>
         <div class="meta"><div>■ 현장명 : <b>${esc(site || "전체 현장")}</b><br>■ 기준일 : ${esc(today().replace(/-/g, ". "))}<br>■ 총 ${m.total}건 · 미조치 ${m.open}건(30일 초과 ${m.over30}건) · 평균 처리일 ${m.avg == null ? "-" : m.avg + "일"} · 작업중지 요청 ${m.stop}건(미조치 ${m.stopOpen}건)</div>${FL.signBox(["작성", "검토", "승인"])}</div>
         <table><tr><th style="width:4%">NO</th>${site ? "" : `<th style="width:9%">현장</th>`}<th style="width:8%">접수일</th><th style="width:8%">구분</th><th style="width:6%">경로</th><th>내용</th><th>조치 내용</th><th style="width:8%">조치일</th><th style="width:5%">소요일</th><th style="width:5%">회신</th><th style="width:5%">종결</th></tr>
-        ${base.map((r, i) => `<tr><td class="c">${i + 1}</td>${site ? "" : `<td class="c">${esc(r.site)}</td>`}<td class="c">${esc(r.receivedDate)}</td><td class="c">${r.kind === "작업중지 요청" ? "<b>작업중지 요청</b>" : esc(r.kind)}</td><td class="c">${esc(r.route)}</td><td style="white-space:pre-wrap">${esc(r.content)}</td><td style="white-space:pre-wrap">${esc(r.actionContent)}</td><td class="c">${esc(r.actionDate)}</td><td class="c">${oDays(r) == null ? "" : oDays(r)}</td><td class="c">${r.anon === "익명" ? "-" : r.replied ? "○" : ""}</td><td class="c">${r.closed ? "○" : ""}</td></tr>`).join("") || `<tr><td colspan="${site ? 10 : 11}" class="c" style="height:40px">접수된 내용이 없습니다.</td></tr>`}</table>
+        ${base.map((r, i) => `<tr><td class="c">${i + 1}</td>${site ? "" : `<td class="c">${esc(r.site)}</td>`}<td class="c">${esc(r.receivedDate)}</td><td class="c">${r.kind === "작업중지 요청" ? "<b>작업중지 요청</b>" + (r.reqBy && r.reqBy !== "근로자 본인" ? "<br>(" + esc(r.reqBy) + ")" : "") : esc(r.kind)}</td><td class="c">${esc(r.route)}</td><td style="white-space:pre-wrap">${esc(r.content)}</td><td style="white-space:pre-wrap">${esc(r.actionContent)}</td><td class="c">${esc(r.actionDate)}</td><td class="c">${oDays(r) == null ? "" : oDays(r)}</td><td class="c">${r.anon === "익명" ? "-" : r.replied ? "○" : ""}</td><td class="c">${r.closed ? "○" : ""}</td></tr>`).join("") || `<tr><td colspan="${site ? 10 : 11}" class="c" style="height:40px">접수된 내용이 없습니다.</td></tr>`}</table>
         <div class="note">※ 접수자 성명은 이 대장에 표시하지 않습니다(이름 비공개·익명 접수 보호). 작업중지 요청 근로자에게 불이익을 주지 않습니다.</div></div>`;
     }
 

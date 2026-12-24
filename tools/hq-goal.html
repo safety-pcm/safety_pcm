@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>전사 안전보건 목표·추진계획</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "hg";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+<script src="ledger-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   전사 안전보건 목표·추진계획 (도구 키: hg) — 본사 캐비넷 6-3-1
+   - 컬렉션 hg_goals : 연도별 1줄 = 안전보건목표 1개 + 세부추진계획 (DRSC-SHM-P-07 5.1.2 ~ 5.1.4)
+   - 출력은 원본 [붙임 3] 「안전보건경영 목표 및 세부추진계획」 양식 그대로
+       NO · 안전보건목표 · 세부추진계획 · 추진실적(목표치·달성률·미달성 원인) · 개선사항 · 비고
+   - 분기 실적(누계)을 넣으면 달성률을 자동 계산 (직접 입력하면 그 값 우선) — P-15 성과측정
+   ※ 현장 목표·세부추진계획은 현장 메뉴의 「목표·세부추진계획」에서 관리합니다.
+   ========================================================================= */
+FL.start({
+  key: "hg", title: "전사 안전보건 목표·추진계획",
+  tabs: [["g", "목표·세부추진계획 (6-3-1)"]],
+  onReady(ctx){
+    const esc = FL.esc, num = FL.num, Q = ["q1", "q2", "q3", "q4"];
+    const has = v => String(v == null ? "" : v).trim() !== "";
+    const last = r => { for(let i = 3; i >= 0; i--) if(has(r[Q[i]])) return num(r[Q[i]]); return null; };
+    const rate = r => { if(has(r.rate)) return num(r.rate); const a = last(r); if(a == null || !has(r.target)) return null; const t = num(r.target);
+      if(r.dir === "이하") return a <= t ? 100 : Math.round(Math.max(t, 0.0001) / a * 1000) / 10;
+      return t ? Math.min(100, Math.round(a / t * 1000) / 10) : 100; };
+    LG.ledger(ctx, {
+      view: "g", col: "hg_goals", title: "안전보건경영 목표 및 세부추진계획", code: "DRSC-SHM-P-07 [붙임 3]", cab: "6-3-1",
+      intro: "연초(1월 31일까지) CSO 승인을 받은 전사 목표를 한 줄에 하나씩 적고, 그 목표를 이루기 위한 세부추진계획을 함께 적습니다. 분기마다 실적(누계)을 넣으면 달성률이 자동 계산되고, 미달성이면 원인과 개선사항을 적습니다. 「이하」는 재해 건수처럼 목표 이하가 달성인 지표입니다.",
+      year: "year", sort: (a, b) => String(b.year).localeCompare(String(a.year)) || (num(a.order) - num(b.order)),
+      fields: [
+        { k: "year", l: "연도", t: "text", req: true, def: () => String(new Date().getFullYear()) },
+        { k: "order", l: "NO", t: "num" },
+        { k: "owner", l: "담당", t: "text" },
+        { k: "dir", l: "달성 기준", t: "sel", o: ["이상", "이하"], def: "이상", blank: false },
+        { k: "goal", l: "안전보건목표", t: "text", w: 2, req: true, ph: "예: 중대재해 0건" },
+        { k: "plan", l: "세부추진계획", t: "ta", w: 2, req: true, ph: "예: 본사 담당점검 월 1회, CSO 분기 점검" },
+        { k: "target", l: "목표치", t: "num", hint: "% 또는 건수" },
+        { k: "unit", l: "단위", t: "text", ph: "%, 건, 회" },
+        { k: "rate", l: "달성률(%) 직접 입력", t: "num", hint: "비우면 분기 실적으로 자동 계산" },
+        { k: "basis", l: "근거·연계", t: "text", ph: "예: 방침 2항" },
+        { k: "q1", l: "1분기 실적(누계)", t: "text" }, { k: "q2", l: "2분기 실적(누계)", t: "text" },
+        { k: "q3", l: "3분기 실적(누계)", t: "text" }, { k: "q4", l: "4분기 실적(누계)", t: "text" },
+        { k: "cause", l: "미달성 원인", t: "ta", w: 2 }, { k: "improve", l: "개선사항", t: "ta", w: 2 },
+        { k: "note", l: "비고", t: "text", w: 4 }
+      ],
+      before: r => { if(!/^\d{4}$/.test(r.year || "")) return "연도는 2027 처럼 숫자 4자리로 적어 주세요."; },
+      cols: [
+        { k: "order", l: "NO", w: "5%", c: 1 }, { k: "goal", l: "안전보건목표", w: "20%" }, { k: "plan", l: "세부추진계획" },
+        { k: "target", l: "목표치", w: "9%", c: 1, f: r => esc(has(r.target) ? r.target + (r.unit || "") + " " + r.dir : "") },
+        { k: "q", l: "최근 실적", w: "9%", c: 1, f: r => { const a = last(r); return a == null ? "" : esc(a + (r.unit || "")); } },
+        { k: "rt", l: "달성률", w: "8%", c: 1, f: r => { const v = rate(r); return v == null ? "" : v + "%"; } }
+      ],
+      status: r => { const v = rate(r); return v == null ? { t: "실적 대기", c: "off" } : v >= 100 ? { t: "달성", c: "good" } : { t: "미달", c: "bad" }; },
+      summary: rows => { const vs = rows.map(rate).filter(v => v != null), ok = vs.filter(v => v >= 100).length;
+        return `<div class="b"><b>${rows.length}개</b><span>목표</span></div><div class="b"><b>${vs.length ? Math.round(ok / vs.length * 100) + "%" : "-"}</b><span>달성 목표 비율 (${ok}/${vs.length})</span></div>`; },
+      print: (rows, filt) => {
+        const y = filt.__y || String(new Date().getFullYear()), L = rows.filter(r => String(r.year) === y);
+        const tr = L.map((r, i) => { const v = rate(r);
+          return `<tr><td class="c" style="height:66pt">${esc(has(r.order) ? r.order : i + 1)}</td><td>${esc(r.goal)}</td><td>${esc(r.plan)}</td><td class="c">${esc(has(r.target) ? r.target + (r.unit || "") : "")}</td><td class="c">${v == null ? "" : v}</td><td>${esc(r.cause || "")}</td><td>${esc(r.improve || "")}</td><td>${esc(r.note || "")}</td></tr>`; }).join("");
+        const blank = ("<tr>" + "<td style=\"height:66pt\"></td>".repeat(8) + "</tr>").repeat(Math.max(0, 5 - L.length));
+        return { land: true, html: `<div class="fm"><div style="display:flex;align-items:stretch;border:1.5px solid #1d3a5f;margin-bottom:6pt"><div style="flex:1;display:flex;align-items:center;justify-content:center;font-size:19pt">안전보건경영 목표 및 세부추진계획</div>${FL.signBox(["작성", "검토", "확인", "승인"])}</div>
+          <div class="meta"><div><b>현장명 :</b> 본사(전사)</div><div><b>달성기간 :</b> ${esc(y)}.01.01 ~ ${esc(y)}.12.31</div><div></div></div>
+          <table><thead><tr><th rowspan="2" style="width:4%">NO</th><th rowspan="2" style="width:17%">안전보건목표</th><th rowspan="2" style="width:22%">세부추진계획</th><th colspan="3">추&nbsp;&nbsp;진&nbsp;&nbsp;실&nbsp;&nbsp;적</th><th rowspan="2" style="width:20%">개선사항</th><th rowspan="2" style="width:13%">비&nbsp;&nbsp;고</th></tr>
+          <tr><th style="width:5%">목표치<br>(%)</th><th style="width:5%">달성률<br>(%)</th><th style="width:14%">미달성 원인</th></tr></thead><tbody>${tr}${blank}</tbody></table>
+          <div class="note">DRSC-SHM-P-07 [붙임 3]</div></div>` };
+      }
+    });
+  }
+});
+
+</script>
+</body>
+</html>
