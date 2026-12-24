@@ -103,12 +103,12 @@ function build(c){
 
   /* 4. 본사 예산편성 사용 실적 (백만원) */
   const B = X.budget || { rows: [], totAnn: 0, totEx: 0, prevAnn: 0, prevEx: 0, totMonth: Array(13).fill(0), year: +Y };
-  const bRows = B.rows.map(x => `<tr><td class="c">${esc(x.id)}</td><td>${nl(x.title)}</td><td>${nl([x.apply, x.note].filter(Boolean).join(" · "))}</td><td class="n">${mil(x.prevAnn)}</td><td class="n">${mil(x.prevEx)}</td><td class="n">${mil(x.ann)}</td><td class="n">${mil(x.ex)}</td></tr>`).join("") + rows(Math.max(0, 12 - B.rows.length), i => `<tr><td class="c">${B.rows.length + i + 1}</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`);
-  const p4 = `<div class="mgr pg pb">${H(`4. ${Y}년도 본사 예산편성 사용 실적`)}<div class="unit">(단위 : 백만원)</div><table class="bud"><colgroup><col style="width:7%"><col style="width:30%"><col style="width:23%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"></colgroup>
-      <tr><th colspan="3" rowspan="2">구분</th><th colspan="2">${+Y - 1}</th><th colspan="2">${Y}</th></tr><tr><th>예산</th><th>집행</th><th>예산</th><th>집행</th></tr>
-      <tr><th colspan="3">계</th><td class="n b">${mil(B.prevAnn)}</td><td class="n b">${mil(B.prevEx)}</td><td class="n b">${mil(B.totAnn)}</td><td class="n b">${mil(B.totEx)}</td></tr>
-      <tr><th>NO</th><th>항목</th><th>세부항목</th><td></td><td></td><td></td><td></td></tr>${bRows}
-      <tr><td colspan="7" class="note">※[특이사항] 산업안전보건관리비 별도</td></tr></table></div>`;
+  const bRows = B.rows.map(x => `<tr><td class="c">${esc(x.id)}</td><td>${nl(x.title)}</td><td>${nl([x.apply, x.note].filter(Boolean).join(" · "))}</td><td class="n">${mil(x.ann)}</td><td class="n">${mil(x.ex)}</td></tr>`).join("") + rows(Math.max(0, 12 - B.rows.length), i => `<tr><td class="c">${B.rows.length + i + 1}</td><td></td><td></td><td></td><td></td></tr>`);
+  const p4 = `<div class="mgr pg pb">${H(`4. ${Y}년도 본사 예산편성 사용 실적`)}<div class="unit">(단위 : 백만원)</div><table class="bud"><colgroup><col style="width:8%"><col style="width:34%"><col style="width:26%"><col style="width:16%"><col style="width:16%"></colgroup>
+      <tr><th colspan="3" rowspan="2">구분</th><th colspan="2">${Y}</th></tr><tr><th>예산</th><th>집행</th></tr>
+      <tr><th colspan="3">계</th><td class="n b">${mil(B.totAnn)}</td><td class="n b">${mil(B.totEx)}</td></tr>
+      <tr><th>NO</th><th>항목</th><th>세부항목</th><td></td><td></td></tr>${bRows}
+      <tr><td colspan="5" class="note">※[특이사항] 산업안전보건관리비 별도</td></tr></table></div>`;
 
   /* (가로 1면) 본사 안전보건 예산 월별 관리표 — 「본사 경비·예산 관리」 인쇄본과 동일 (표 + 지출결의서 품의 내용 + 비고) */
   const PM = X.pumui || {}, pmL = PM.lines || [], nowD = new Date(), bm = +Y === nowD.getFullYear() ? nowD.getMonth() + 1 : 12, acct = n => n < 0 ? "(" + won(-n) + ")" : won(n);
