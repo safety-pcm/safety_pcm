@@ -600,7 +600,7 @@ $("resTbl").addEventListener("click", async e => {
 });
 async function bdAttach(M){
   const out = [];
-  for(let i = 0; i < M.res.length; i++){ const r = M.res[i]; if(!r.hasImg) continue; const s = await db.collection("ex_imgs").doc(r.id).get(); if(!s.exists) continue; const arr = [s.data().data].concat(s.data().extra || []); out.push({ i, src:arr.length > 1 ? await mergeImgs(arr) : arr[0] }); }
+  for(let i = 0; i < M.res.length; i++){ const r = M.res[i]; if(!r.hasImg) continue; const s = await db.collection("ex_imgs").doc(r.id).get(); if(!s.exists) continue; const arr = [s.data().data].concat(s.data().extra || []); arr.forEach((src, k) => out.push({ i, src, k, n:arr.length })); }
   return out;
 }
 async function bdPrint(){
@@ -691,7 +691,7 @@ async function bdXlsx(){
       const as = wb.addWorksheet("지출결의서", { views:[{ showGridLines:false }], pageSetup:{ orientation:"portrait", paperSize:9, fitToPage:true, fitToWidth:1, fitToHeight:0 } });
       as.getColumn(1).width = 2; as.getColumn(2).width = 100; let row = 1;
       for(const a of att){
-        const cap = as.getCell(row, 2); cap.value = lines[a.i]; cap.font = { name:FN, size:11, bold:true }; cap.alignment = { wrapText:true, vertical:"middle" }; as.getRow(row).height = 24;
+        const cap = as.getCell(row, 2); cap.value = lines[a.i] + (a.n > 1 ? " (" + (a.k + 1) + "/" + a.n + ")" : ""); cap.font = { name:FN, size:11, bold:true }; cap.alignment = { wrapText:true, vertical:"middle" }; as.getRow(row).height = 24;
         const dim = await new Promise(res => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.src = a.src; });
         const sc = Math.min(640 / dim[0], 880 / dim[1]), ww = dim[0] * sc, hh = dim[1] * sc;
         const id = wb.addImage({ base64:a.src, extension:"jpeg" });
