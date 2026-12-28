@@ -418,6 +418,7 @@ const MODES = {
         { id:"hq.cost", title:"산안비 현장별 총괄", icon:"file", key:"sc", url:"tools/cost-summary.html" },
         { id:"hq.hc", title:"협력업체 평가(본사)", icon:"building", key:"hc", url:"tools/hq-contractor.html" } ] },
       { label: "점검·심사", items: [
+        { id:"hq.plan", title:"연간 업무 계획표", icon:"chart", key:"yp", url:"tools/hq-plan.html" },
         { id:"hq.report", title:"본사점검 보고서 관리",      icon:"file",  key:"hq", url:"tools/hq-report.html" },
         { id:"hq.review", title:"중대재해 이행점검 서류심사", icon:"shield", key:"dr", url:"tools/disaster-review.html" },
         { id:"hq.fu", title:"후속조치 관리대장", icon:"check", key:"fu", url:"tools/followup.html", hash:"ledger" },
@@ -470,7 +471,7 @@ const WIDGETS = {
       { id:"trend",   title:"월별 추이",         sk:"line",     span:2, hint:"아차사고·미흡 건수의 월별 추이가 표시됩니다" }
     ],
     rail: [
-      { id:"hqsched", title:"본사 점검 일정",          sk:"schedule", hint:"본사 점검·심사 일정이 표시됩니다" },
+      { id:"hqsched", title:"본사 점검 일정",          sk:"schedule", hint:"연간 업무 계획표의 이번 달·다음 달 일정이 표시됩니다", more:{label:"계획표", go:"hq.plan"} },
       { id:"review",  title:"중대재해 이행점검 진행",   sk:"progress", hint:"이행점검 서류심사 진행 상황이 표시됩니다", more:{label:"더보기", go:"hq.review"} },
       { id:"legal",   title:"최근 법률자문 일지",       sk:"list",     hint:"최근 자문 미팅 내용이 표시됩니다", more:{label:"더보기", go:"hq.legal"} }
     ]
@@ -664,6 +665,24 @@ function renderDash(){
   $("viewDash").innerHTML = `<div class="dash-head"><h2>${esc(MODES[state.mode].title)}</h2><span class="sub">${esc(scope)} · ${dateStr}</span></div>
     <div class="dash"><div class="dash-main">${cfg.main.map(widgetHTML).join("")}</div><div class="dash-rail">${cfg.rail.map(widgetHTML).join("")}</div></div>`;
   if(state.mode === "site") loadPolicyWidget();
+  if(state.mode === "hq") loadPlanWidget();
+}
+
+/* 본사 대시보드 「본사 점검 일정」 칸 — 연간 업무 계획표(yp_plans, P-03 붙임 7)의 이번 달·다음 달 항목 */
+let _ypTok = 0;
+async function loadPlanWidget(){
+  const tok = ++_ypTok, E = t => esc(String(t == null ? "" : t));
+  const put = html => { if(tok !== _ypTok) return; state.widgetHTML.hqsched = html; const el = document.querySelector('[data-w="hqsched"] .w-body'); if(el) el.innerHTML = html; };
+  try{
+    const d = new Date(), y = d.getFullYear(), m = d.getMonth() + 1, ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
+    const [a, b] = await Promise.all([SA.db.collection("yp_plans").doc(String(y)).get(), ny === y ? null : SA.db.collection("yp_plans").doc(String(ny)).get()]);
+    const pa = a.exists ? a.data() : null, pb = ny === y ? pa : (b && b.exists ? b.data() : null);
+    const list = (p, mo) => !p ? [] : (p.items || []).map(it => { const c = (it.m || [])[mo - 1] || {}; return (c.t || c.n) ? { name: String(it.name || "").split("\n")[0], t: c.t, n: c.n } : null; }).filter(Boolean);
+    const block = (lbl, p, mo, yy) => { const L = list(p, mo);
+      return `<div style="font-weight:700;margin:2px 0 4px">${lbl} (${yy}.${String(mo).padStart(2, "0")})</div>` + (!p ? `<div style="color:#a32020;font-size:12.5px;margin-bottom:6px">${yy}년 계획표가 없습니다.</div>`
+        : L.length ? `<ul style="margin:0 0 8px;padding-left:16px;font-size:12.5px;line-height:1.55">${L.map(x => `<li>${E(x.name)}${x.t ? ` — ${E(x.t)}` : ""}${x.n ? ` <span style="color:#777">(${E(x.n)}회)</span>` : ""}</li>`).join("")}</ul>` : `<div style="font-size:12.5px;color:#777;margin-bottom:6px">계획된 항목이 없습니다.</div>`); };
+    put(block("이번 달", pa, m, y) + block("다음 달", pb, nm, ny) + `<div style="font-size:11.5px;color:#888">※ 일정은 여건에 따라 바뀔 수 있습니다.</div>`);
+  }catch(e){ console.warn("plan widget", e); put(`<div class="w-empty"><div class="w-hint">연간 업무 계획표를 불러오지 못했습니다. (열람 권한을 확인해 주세요)</div></div>`); }
 }
 
 /* 현장 대시보드 「안전보건 방침·목표」 칸 — 방침(pl_policy) · 게시 여부(pl_site) · 올해 목표와 이행률(gp_plans)을 읽어 표시 */
