@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>연간 업무 계획표</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "yp";</script>
+<script src="../auth.js"></script>
+<script src="field-lib.js"></script>
+</head>
+<body>
+<script>
+/* =========================================================================
+   안전보건경영실 연간 업무 계획표 (도구 키: yp) — DRSC-SHM-P-03 [붙임 7], P-11 [붙임 3] 안전점검 계획
+   - 컬렉션 yp_plans : 문서 id = 연도(예: 2027) { year, items:[{ name, m:[{t:내용, n:횟수} × 12] }], note }
+   - 구성·출력은 엑셀 「P-03 붙임 7 안전보건경영실 연간 업무 계획표」의 'NN년도 계획' 시트와 같음
+       연번 · 항목 · 1~12월(내용·횟수), 맨 아래 ※ 일정 변경 문구, 4칸 결재
+   - 「기본 계획 넣기」: 2027년 계획(2026.12.28 사용자 수정본 16항목)을 한 번에 등록
+   - 「엑셀 가져오기」: 엑셀의 'NN년도 계획' 시트를 골라 그 연도 계획으로 저장
+   - 본사 대시보드 「본사 점검 일정」 칸이 이 계획의 이번 달·다음 달 항목을 보여 줌
+   ========================================================================= */
+const SEED_2027 = {"items": [{"name": "안전 및 보건에 관한 계획\n수립·이사회 보고 및\n방침·목표 공표", "m": [{"t": "", "n": ""}, {"t": "2027 방침·목표 전 현장 전파(1.31까지)", "n": "1"}, {"t": "2027 계획 이사회 보고·승인", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "2028 계획 수립", "n": "1"}]}, {"name": "안전보건경영회의", "m": [{"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "상반기", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "하반기", "n": "1"}]}, {"name": "CSO 현장 안전점검\n(분기 1회 이상)", "m": [{"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "1분기 현장점검", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "2분기 현장점검", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "3분기 현장점검", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "4분기 현장점검", "n": "1"}]}, {"name": "안전보건경영실 담당현장\n안전지도·점검(월 1회)\n(위험성평가·TBM 이행 확인)", "m": [{"t": "전현장", "n": "6"}, {"t": "전현장", "n": "6"}, {"t": "전현장", "n": "6"}, {"t": "전현장", "n": "6"}, {"t": "전현장", "n": "6"}, {"t": "전현장", "n": "6"}, {"t": "전현장", "n": "6"}, {"t": "전현장", "n": "6"}, {"t": "전현장", "n": "6"}, {"t": "전현장", "n": "6"}, {"t": "전현장", "n": "6"}, {"t": "전현장", "n": "6"}]}, {"name": "시기별 정기점검\n(해빙기·우수기·혹서기·동절기)", "m": [{"t": "동절기 점검", "n": "1"}, {"t": "해빙기 점검", "n": "1"}, {"t": "해빙기 점검", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "우수기 점검", "n": "1"}, {"t": "우수기·혹서기 점검", "n": "1"}, {"t": "혹서기 점검", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "동절기 점검", "n": "1"}, {"t": "동절기 점검", "n": "1"}]}, {"name": "중대재해처벌법\n반기 이행점검\n(외부 전문가 참여)", "m": [{"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "상반기", "n": "1"}, {"t": "결과 CEO 보고", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "하반기", "n": "1"}, {"t": "결과 CEO·이사회 보고", "n": "1"}]}, {"name": "법규 준수평가 및\n법규등록 관리대장\n반기 CSO 결재", "m": [{"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "상반기", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "하반기", "n": "1"}]}, {"name": "안전보건관계자 업무수행 평가\n및 협력업체 안전보건 평가\n(반기)", "m": [{"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "상반기", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "하반기", "n": "1"}]}, {"name": "비상사태 대응훈련\n실시 확인(전 현장 반기)", "m": [{"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "상반기", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "하반기", "n": "1"}, {"t": "", "n": ""}]}, {"name": "안전관리자 정기회의·교육\n(분기)", "m": [{"t": "", "n": ""}, {"t": "1분기", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "2분기", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "3분기", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "4분기", "n": "1"}, {"t": "", "n": ""}]}, {"name": "매뉴얼·절차서·지침서\n법령에 따른 개정검토", "m": [{"t": "", "n": ""}, {"t": "이사회 승인본 배포", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": "1"}]}, {"name": "산업안전보건관리비\n사용내역 확인 및 CSO 보고\n(월 1회)", "m": [{"t": "", "n": "1"}, {"t": "", "n": "1"}, {"t": "", "n": "1"}, {"t": "", "n": "1"}, {"t": "", "n": "1"}, {"t": "", "n": "1"}, {"t": "", "n": "1"}, {"t": "", "n": "1"}, {"t": "", "n": "1"}, {"t": "", "n": "1"}, {"t": "", "n": "1"}, {"t": "", "n": "1"}]}, {"name": "현장 자율안전컨설팅 점검", "m": [{"t": "", "n": "4"}, {"t": "", "n": "4"}, {"t": "", "n": "4"}, {"t": "", "n": "4"}, {"t": "", "n": "4"}, {"t": "", "n": "4"}, {"t": "", "n": "4"}, {"t": "", "n": "4"}, {"t": "", "n": "4"}, {"t": "", "n": "4"}, {"t": "", "n": "4"}, {"t": "", "n": "4"}]}, {"name": "안전보건대장 이행점검", "m": [{"t": "", "n": "2"}, {"t": "", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": "2"}, {"t": "", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": "2"}, {"t": "", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": "2"}, {"t": "", "n": "1"}, {"t": "", "n": ""}]}, {"name": "내부심사 및 경영자검토", "m": [{"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "내부심사", "n": "1"}, {"t": "", "n": ""}, {"t": "경영자검토", "n": "1"}]}, {"name": "사업주 산업재해예방활동\n실적평가 업무", "m": [{"t": "", "n": ""}, {"t": "", "n": "1"}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}, {"t": "", "n": ""}]}], "note": "※ 일정은 현장 공정·기상 여건, 외부기관 점검 일정 등에 따라 변경될 수 있으며, 변경 시 CSO에게 보고한다. 점검 결과는 본사점검 조치결과보고서(P-11 붙임 5)에 기록한다."};
+FL.start({
+  key: "yp", title: "연간 업무 계획표",
+  tabs: [["p", "연간 업무 계획표 (P-03 붙임 7)"]],
+  onReady(ctx){
+    const esc = FL.esc, db = ctx.db, $ = id => document.getElementById(id);
+    const MON = [1,2,3,4,5,6,7,8,9,10,11,12];
+    const DEF_NOTE = SEED_2027.note;
+    const blankM = () => MON.map(() => ({ t: "", n: "" }));
+    const now = new Date(), curY = String(now.getFullYear()), curM = now.getMonth() + 1;
+    let PLANS = {}, Y = "", EDIT = null;
+    const host = $("v-p");
+    db.collection("yp_plans").onSnapshot(s => {
+      PLANS = {}; s.docs.forEach(d => PLANS[d.id] = d.data());
+      if(!Y) Y = PLANS[curY] ? curY : (Object.keys(PLANS).sort().pop() || "2027");
+      if(!EDIT) render();
+    }, FL.onErr);
+    const years = () => [...new Set(Object.keys(PLANS).concat([curY, String(+curY + 1), Y]))].filter(Boolean).sort();
+    const nl = s => esc(s).replace(/\n/g, "<br>");
+    function render(){
+      const p = PLANS[Y], items = p ? p.items || [] : [];
+      host.innerHTML = `<div class="card"><h2>안전보건경영실 연간 업무 계획표 <span class="sm" style="font-weight:400">DRSC-SHM-P-03 [붙임 7] · 본사 점검은 이 계획에 따라 실시(P-11 5.1.1)</span></h2>
+        <div class="filters"><select id="ypY">${years().map(y => `<option${y === Y ? " selected" : ""}>${y}</option>`).join("")}</select>
+          <span class="sm" style="align-self:center">${p ? `${items.length}개 항목` : "이 연도 계획이 아직 없습니다."}</span><span style="flex:1"></span>
+          ${p ? `<button class="sbtn" data-a="print">출력 · 엑셀/PDF</button>` : ""}
+          ${ctx.canWrite() ? `${!p && Y === "2027" ? `<button class="sbtn" data-a="seed">기본 계획 넣기(2027)</button>` : ""}<button class="sbtn" data-a="imp">엑셀 가져오기</button><button class="sbtn pri" data-a="edit">${p ? "계획 수정" : "새로 작성"}</button>` : ""}</div>
+        ${p ? table(items, false) + `<p class="hint">${esc(p.note || DEF_NOTE)}</p>` : `<div class="empty">${Y === "2027" ? "'기본 계획 넣기(2027)'를 누르면 엑셀 27년도 계획(16개 항목)이 들어갑니다." : "'엑셀 가져오기' 또는 '새로 작성'으로 계획을 만드세요."}</div>`}</div>`;
+    }
+    function table(items, ed){
+      const head = `<tr><th rowspan="2" style="width:34px">연번</th><th rowspan="2" style="min-width:150px">항목</th>${MON.map(m => `<th colspan="2"${!ed && Y === curY && m === curM ? ' style="background:#fde7c8"' : ""}>${m}월</th>`).join("")}${ed ? '<th rowspan="2"></th>' : ""}</tr>
+        <tr>${MON.map(() => `<th style="font-weight:400;white-space:nowrap">내용</th><th style="font-weight:400;white-space:nowrap">횟수</th>`).join("")}</tr>`;
+      const body = items.map((it, i) => `<tr><td style="text-align:center">${i + 1}</td>
+        <td>${ed ? `<textarea data-i="${i}" data-f="name" rows="3" style="width:150px">${esc(it.name)}</textarea>` : `<b style="display:block;min-width:190px;word-break:keep-all">${nl(it.name)}</b>`}</td>
+        ${MON.map((m, k) => { const c = (it.m || [])[k] || {}; const hl = !ed && Y === curY && m === curM ? ' style="background:#fff6e8"' : "";
+          return ed ? `<td><textarea data-i="${i}" data-k="${k}" data-f="t" rows="3" style="width:86px;font-size:12px">${esc(c.t)}</textarea></td><td><input data-i="${i}" data-k="${k}" data-f="n" value="${esc(c.n)}" style="width:34px;text-align:center"></td>`
+            : `<td style="font-size:12px;min-width:92px;word-break:keep-all;${hl ? "background:#fff6e8;" : ""}">${nl(c.t)}</td><td style="text-align:center;white-space:nowrap;${hl ? "background:#fff6e8;" : ""}">${esc(c.n)}</td>`; }).join("")}
+        ${ed ? `<td style="white-space:nowrap"><button class="sbtn" data-a="up" data-i="${i}">▲</button><button class="sbtn danger" data-a="del" data-i="${i}">삭제</button></td>` : ""}</tr>`).join("");
+      return `<div style="overflow-x:auto"><table class="lt" style="width:auto;min-width:1700px;table-layout:auto">${head}${body}</table></div>`;
+    }
+    function openEdit(){
+      const p = PLANS[Y];
+      EDIT = { items: FL.clone(p ? p.items || [] : []), note: (p && p.note) || DEF_NOTE };
+      drawEdit();
+    }
+    function drawEdit(){
+      host.innerHTML = `<div class="card pn"><h2>${esc(Y)}년 연간 업무 계획표 수정</h2>
+        <p class="hint">칸에 내용과 횟수를 적습니다. 내용 없이 횟수만 적어도 됩니다. 저장하기 전에는 반영되지 않습니다.</p>
+        ${table(EDIT.items, true)}
+        <div class="btns" style="margin:8px 0"><button class="sbtn" data-a="add">+ 항목 추가</button></div>
+        <label class="first">맨 아래 문구</label><textarea id="ypNote" rows="2" style="width:100%">${esc(EDIT.note)}</textarea>
+        <div class="btns"><button class="sbtn pri" data-a="save">저장</button><button class="sbtn" data-a="cancel">취소</button></div></div>`;
+    }
+    const readEdit = () => { host.querySelectorAll("[data-f]").forEach(el => { const it = EDIT.items[+el.dataset.i]; if(!it) return;
+      if(el.dataset.f === "name") it.name = el.value; else { it.m = it.m || blankM(); it.m[+el.dataset.k][el.dataset.f] = el.value.trim(); } });
+      const n = $("ypNote"); if(n) EDIT.note = n.value; };
+    async function save(items, note){
+      try{ await db.collection("yp_plans").doc(Y).set({ year: Y, items, note: note || DEF_NOTE, updatedAt: FL.iso(), updatedByName: ctx.name }); EDIT = null; render(); }
+      catch(e){ FL.onErr(e); alert("저장하지 못했습니다."); }
+    }
+    function doPrint(){
+      const p = PLANS[Y]; if(!p) return; const items = p.items || [];
+      const cg = `<col style="width:2.4%"><col style="width:11%">` + MON.map(() => `<col style="width:5.6%"><col style="width:1.8%">`).join("");
+      const html = `<div class="fm" style="font-size:6.5pt"><style>.fm td,.fm th{padding:1.5pt 2pt;word-break:keep-all;overflow-wrap:anywhere}.fm td.c{text-align:center}</style>
+        <div style="display:flex;align-items:center;gap:12pt;margin:0 0 6pt"><h1 style="flex:1;margin:0;font-size:16pt;letter-spacing:3pt;white-space:nowrap">${esc(Y)}년 안전보건경영실 연간 계획표</h1>
+        <table style="width:auto;flex:none;margin:0;font-size:9pt"><colgroup><col style="width:26px"><col style="width:76px"><col style="width:76px"><col style="width:76px"><col style="width:76px"></colgroup><tr><th rowspan="2" style="padding:2pt">결<br>재</th><th>작 성</th><th>검 토</th><th>확 인</th><th>승 인</th></tr><tr><td style="height:36pt"></td><td></td><td></td><td></td></tr></table></div>
+        <div class="meta"><span>DRSC-SHM-P-03 [붙임 7]</span><span>출력일 : ${FL.today().replace(/-/g, ".")}</span></div>
+        <table><colgroup>${cg}</colgroup><thead><tr><th rowspan="2">연번</th><th rowspan="2">항목</th>${MON.map(m => `<th colspan="2">${m}월</th>`).join("")}</tr><tr>${MON.map(() => "<th>내용</th><th>횟수</th>").join("")}</tr></thead>
+        <tbody>${items.map((it, i) => `<tr><td class="c">${i + 1}</td><td class="c">${nl(it.name)}</td>${MON.map((m, k) => { const c = (it.m || [])[k] || {}; return `<td class="c">${nl(c.t)}</td><td class="c">${esc(c.n)}</td>`; }).join("")}</tr>`).join("")}</tbody></table>
+        <p class="note">${esc(p.note || DEF_NOTE)}</p></div>`;
+      FL.showDoc(html, true);
+    }
+    const loadXlsx = () => window.XLSX ? Promise.resolve(window.XLSX) : new Promise((res, rej) => { const el = document.createElement("script"); el.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"; el.onload = () => res(window.XLSX); el.onerror = () => rej(new Error("엑셀 기능을 불러오지 못했습니다.")); document.head.appendChild(el); });
+    function importXlsx(){
+      const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".xlsx,.xlsm";
+      inp.onchange = async () => { const f = inp.files[0]; if(!f) return;
+        try{ const X = await loadXlsx(), wb = X.read(await f.arrayBuffer(), { type: "array" });
+          const sheets = wb.SheetNames.filter(n => /(\d{2})년도\s*계획/.test(n)); if(!sheets.length){ alert("'NN년도 계획' 시트를 찾지 못했습니다."); return; }
+          const pick = sheets.length === 1 ? sheets[0] : prompt("가져올 시트 이름을 적어 주세요.\n" + sheets.join(", "), sheets[0]); if(!pick || !wb.Sheets[pick]) return;
+          const yr = "20" + /(\d{2})년도/.exec(pick)[1], R = X.utils.sheet_to_json(wb.Sheets[pick], { header: 1, raw: false, defval: "" });
+          const items = [], s = v => String(v == null ? "" : v).trim(); let note = "";
+          R.forEach(r => { if(/^\d+$/.test(s(r[0])) && s(r[1])) items.push({ name: s(r[1]), m: MON.map((m, k) => ({ t: s(r[3 + 2 * k]), n: s(r[4 + 2 * k]) })) }); if(s(r[0]).startsWith("※")) note = s(r[0]); });
+          if(!items.length){ alert("항목을 찾지 못했습니다."); return; }
+          if(PLANS[yr] && !confirm(`${yr}년 계획이 이미 있습니다. 엑셀 내용(${items.length}개 항목)으로 바꿀까요?`)) return;
+          Y = yr; await save(items, note || DEF_NOTE); alert(`${yr}년 계획 ${items.length}개 항목을 가져왔습니다.`);
+        }catch(e){ alert(e.message || "읽지 못했습니다."); } };
+      inp.click();
+    }
+    host.addEventListener("change", e => { if(e.target.id === "ypY"){ Y = e.target.value; render(); } });
+    host.addEventListener("click", e => {
+      const b = e.target.closest("[data-a]"); if(!b) return; const a = b.dataset.a, i = +b.dataset.i;
+      if(a === "print") doPrint();
+      else if(a === "seed"){ if(confirm("2027년 기본 계획(16개 항목)을 넣습니다.")) save(FL.clone(SEED_2027.items), DEF_NOTE); }
+      else if(a === "imp") importXlsx();
+      else if(a === "edit") openEdit();
+      else if(a === "cancel"){ EDIT = null; render(); }
+      else if(a === "save"){ readEdit(); const items = EDIT.items.filter(x => String(x.name || "").trim()); save(items, EDIT.note); }
+      else if(a === "add"){ readEdit(); EDIT.items.push({ name: "", m: blankM() }); drawEdit(); }
+      else if(a === "del"){ readEdit(); if(confirm("이 항목을 지울까요? (저장해야 반영됩니다)")){ EDIT.items.splice(i, 1); drawEdit(); } }
+      else if(a === "up"){ readEdit(); if(i > 0){ const t = EDIT.items[i]; EDIT.items[i] = EDIT.items[i - 1]; EDIT.items[i - 1] = t; drawEdit(); } }
+    });
+    render();
+  }
+});
+</script>
+</body>
+</html>
