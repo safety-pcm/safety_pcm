@@ -251,19 +251,25 @@ FL.start({
     function openDist(no){
       const d = docBy(no || ""), sites = FL.siteList.slice();
       EDIT = { tab: "b", id: null }; panelHost("b").innerHTML = `<div class="card pn"><h2>배포 기록 추가 <span class="sm" style="font-weight:400">배포처마다 한 줄씩 저장됩니다.</span></h2><div class="g2">
-        ${fld("date", "배포일", inp("date", FL.today(), "date"))}${fld("docNo", "문서번호", `<select data-k="docNo" id="dDoc">${opt(docOpts(no), no || "", "선택")}</select>`, "w2")}${fld("rev", "개정번호", inp("rev", d ? d.rev : ""))}
+        ${fld("date", "배포일", inp("date", FL.today(), "date"))}${fld("docNo", "문서번호", `<select data-k="docNo" id="dDoc">${opt(grpOpts().concat(docOpts(no)), no || "", "선택")}</select>`, "w2")}${fld("rev", "개정번호", inp("rev", d ? d.rev : ""))}
         ${fld("method", "배포 방법", `<select data-k="method">${opt(METHODS, "그룹웨어 게시")}</select>`)}${fld("ack", "수령 확인", `<select data-k="ack">${opt(["미확인", "확인"], "미확인")}</select>`)}
         <div class="w3"><label class="first">배포처 (현장)</label>${sites.length ? sites.map(s => `<label class="chk" style="display:inline-flex;margin-right:14px"><input type="checkbox" class="dsite" value="${esc(s)}"> ${esc(s)}</label>`).join("") : `<span class="sm">등록된 현장이 없습니다.</span>`}</div>
         ${fld("other", "기타 배포처 (본사 부서 등, 쉼표로 구분)", inp("other", "", "text", "예: 안전보건경영실, 공무팀"), "w3")}${fld("note", "비고", inp("note", ""), "w3")}</div>
         <div class="btns"><button class="sbtn pri" data-act="distSave">저장</button><button class="sbtn" data-act="closeP">닫기</button></div></div>`;
       panelHost("b").scrollIntoView({ block: "start", behavior: "smooth" });
     }
+    /* 현장 개설 시 일괄 배포: '전체 문서' 또는 구분별 묶음을 고르면 문서마다 현재 개정번호로 한 줄씩 저장 */
+    const grpDocs = g => g === "@ALL" ? DOCS.slice() : g && g[0] === "@" ? DOCS.filter(d => d.cat === g.slice(1)) : [];
+    const grpOpts = () => DOCS.length ? [["@ALL", `■ 전체 문서 일괄 배포 (${DOCS.length}개)`]].concat(CATS.filter(c => DOCS.some(d => d.cat === c)).map(c => ["@" + c, `■ ${c} 전체 (${grpDocs("@" + c).length}개)`])) : [];
     async function saveDist(){
       const v = readPanel(); if(!v.docNo){ alert("문서번호를 선택하세요."); return; }
+      const grp = grpDocs(v.docNo);
       const to = [...document.querySelectorAll(".pnh .dsite:checked")].map(e => e.value).concat(String(v.other || "").split(/[,\n]+/).map(s => s.trim()).filter(Boolean));
       if(!to.length){ alert("배포처를 한 곳 이상 선택하거나 입력하세요."); return; }
-      const b = db.batch(); to.forEach(t => b.set(db.collection("lw_dist").doc(), { date: v.date, docNo: v.docNo, rev: v.rev, to: t, method: v.method, ack: v.ack, note: v.note, createdAt: FL.iso(), createdByName: ctx.name }));
-      try{ await b.commit(); closePanel(); }catch(e){ FL.onErr(e); alert("저장하지 못했습니다."); }
+      const docs = grp.length ? grp.map(d => [d.no, d.rev || ""]) : [[v.docNo, v.rev]];
+      if(grp.length && !confirm(`문서 ${docs.length}개 × 배포처 ${to.length}곳 = ${docs.length * to.length}줄을 저장합니다. 개정번호는 문서별 현재 개정번호로 들어갑니다.`)) return;
+      const items = []; docs.forEach(([no, rev]) => to.forEach(t => items.push({ date: v.date, docNo: no, rev, to: t, method: v.method, ack: v.ack, note: v.note, createdAt: FL.iso(), createdByName: ctx.name })));
+      try{ for(let i = 0; i < items.length; i += 400){ const b = db.batch(); items.slice(i, i + 400).forEach(x => b.set(db.collection("lw_dist").doc(), x)); await b.commit(); } closePanel(); }catch(e){ FL.onErr(e); alert("저장하지 못했습니다."); }
     }
     function renderDist(){
       const host = $("v-b"); if(!host.querySelector(".pnh")) host.innerHTML = `<div class="pnh"></div><div class="card" id="bList"></div>`;
@@ -523,7 +529,7 @@ FL.start({
       else if(t.dataset.k === "lawNo" && EDIT && EDIT.tab === "r"){ const l = LAWS.find(x => String(x.no) === String(t.value)); const bs = document.querySelector(".pnh [data-k=basis]"), tg = document.querySelector(".pnh [data-k=target]"); if(l && bs && !bs.value) bs.value = l.name; if(l && tg && !tg.value) tg.value = D(l.effDate); }
       else if(EDIT && EDIT.tab === "r" && ["status", "docNo", "csoDate"].includes(t.dataset.k)){ const g = k => document.querySelector(".pnh [data-k=" + k + "]"), st = g("status"), rn = g("revNo"); if(st && rn && st.value === "배포 완료" && g("docNo").value && (!rn.value || rn.dataset.auto === "1")){ rn.value = suggestRevNo(g("docNo").value, g("csoDate").value, EDIT.id); rn.dataset.auto = "1"; } }
       else if(t.dataset.k === "revNo"){ t.dataset.auto = ""; }
-      else if(t.id === "dDoc"){ const d = docBy(t.value), r = document.querySelector(".pnh [data-k=rev]"); if(d && r && !r.value) r.value = d.rev; }
+      else if(t.id === "dDoc"){ const d = docBy(t.value), r = document.querySelector(".pnh [data-k=rev]"); if(r){ const g = t.value[0] === "@"; r.disabled = g; r.placeholder = g ? "문서별 현재 개정번호" : ""; if(g) r.value = ""; else if(d && !r.value) r.value = d.rev; } }
     });
     document.addEventListener("input", e => {
       const t = e.target; if(t.id === "rQ"){ RF.q = t.value; const p = t.selectionStart; renderRev(); const n = $("rQ"); n.focus(); n.setSelectionRange(p, p); }
