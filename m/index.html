@@ -35,6 +35,7 @@ input,select{display:block;width:100%;margin-top:4px;padding:11px;border:1px sol
 summary{font-weight:700;cursor:pointer}
 details[open] summary{margin-bottom:10px}
 #frame{position:fixed;left:-10000px;top:0;width:900px;height:1200px;border:0}
+.mode{display:flex;gap:8px;margin-bottom:10px}.mode .btn{margin:0;padding:11px}
 .item button{border:0;background:none;color:#b3261e;font-size:13px;padding:0 0 0 6px}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -58,6 +59,8 @@ details[open] summary{margin-bottom:10px}
 
   <div id="app" hidden>
     <div class="card">
+      <div class="mode"><button class="btn" id="mRc" type="button">영수증(톨비 등)</button><button class="btn ghost" id="mTr" type="button">자차 주유비</button></div>
+      <div class="hint" id="trHint" hidden>내비 경로 캡처를 앨범에서 고르세요(편도 1장씩, 왕복은 두 번 입력).</div>
       <button class="btn ghost" id="shot" type="button">📷 영수증 촬영</button>
       <button class="btn ghost" id="pick" type="button">🖼 앨범에서 선택</button>
       <input type="file" id="cam" accept="image/*" capture="environment" hidden>
@@ -66,12 +69,21 @@ details[open] summary{margin-bottom:10px}
       <button class="btn" id="ai" type="button" hidden>✨ AI로 영수증 읽기</button>
       <div class="msg" id="aiMsg"></div>
       <div class="hint">AI가 읽은 값은 틀릴 수 있으니 확인 후 저장하세요.</div>
-      <label>금액(원)<input id="amt" inputmode="numeric" placeholder="0"></label>
+      <label class="rc">금액(원)<input id="amt" inputmode="numeric" placeholder="0"></label>
       <label>사용일자<input type="date" id="date"></label>
-      <label>항목<select id="kind"></select></label>
-      <label>사용 목적(선택)<input id="purpose" placeholder="예: 동두천 현장점검"></label>
-      <label>거래처(선택)<input id="merch"></label>
-      <label>사업자번호(선택)<input id="biz" inputmode="numeric"></label>
+      <label class="rc">항목<select id="kind"></select></label>
+      <label class="rc">사용 목적(선택)<input id="purpose" placeholder="예: 동두천 현장점검"></label>
+      <label class="rc">거래처(선택)<input id="merch"></label>
+      <label class="rc">사업자번호(선택)<input id="biz" inputmode="numeric"></label>
+      <div id="trip" hidden>
+        <label>출발지<input id="tFrom" value="회사"></label>
+        <label>경유지(선택)<input id="tVia" placeholder="없으면 비움"></label>
+        <label>도착지<input id="tTo" placeholder="예: 동두천 현장"></label>
+        <label>주행(km)<input id="tKm" inputmode="numeric"></label>
+        <label>유류비(원)<input id="tAmt" inputmode="numeric"></label>
+        <label>통행료(원)<input id="tToll" inputmode="numeric" placeholder="영수증으로 따로 넣으면 비움"></label>
+        <label>주차비(원)<input id="tPark" inputmode="numeric"></label>
+      </div>
       <label>사용자<select id="person"></select></label>
       <button class="btn" id="save" type="button">저장</button>
       <div class="msg" id="msg"></div>
@@ -102,7 +114,7 @@ const won = n => Math.round(Number(n) || 0).toLocaleString("ko-KR");
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
 const today = () => { const d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
-let cfgModel = "", db, user, photo = "", aiPhoto = "", unsub = null, shown = 0, timer = null;
+let tripMode = false, cfgModel = "", db, user, photo = "", aiPhoto = "", unsub = null, shown = 0, timer = null;
 const GEM = "https://generativelanguage.googleapis.com/v1beta";
 const myKey = () => { try{ return localStorage.getItem("mx_key_" + (user && user.uid)) || ""; }catch(_){ return ""; } };
 
@@ -126,12 +138,52 @@ function shrink(file, max, q){
 }
 async function onFile(e){
   const f = e.target.files[0]; if(!f) return;
-  try{ aiSay(""); photo = await shrink(f, 900, .6); aiPhoto = await shrink(f, 1400, .85); $("ai").hidden = !myKey(); $("preview").src = photo; $("preview").style.display = "block"; say(""); }
+  try{ aiSay(""); photo = await (tripMode ? shrink(f, 1100, .8) : shrink(f, 900, .6)); aiPhoto = await shrink(f, 1400, .85); $("ai").hidden = !myKey(); $("preview").src = photo; $("preview").style.display = "block"; say(""); }
   catch(_){ say("사진을 읽지 못했습니다.", "err"); }
   e.target.value = "";
 }
 
+const num = id => Number($(id).value.replace(/[^\d]/g, "")) || 0;
+function clearPhoto(){ photo = aiPhoto = ""; $("preview").style.display = "none"; $("ai").hidden = true; aiSay(""); }
+function setMode(trip){
+  tripMode = trip; clearPhoto(); say("");
+  document.querySelectorAll(".rc").forEach(el => el.hidden = trip);
+  $("trip").hidden = $("trHint").hidden = !trip; $("shot").hidden = trip;
+  $("mRc").className = "btn" + (trip ? " ghost" : ""); $("mTr").className = "btn" + (trip ? "" : " ghost");
+  $("ai").textContent = trip ? "✨ AI로 거리·유류비 읽기" : "✨ AI로 영수증 읽기";
+}
+/* 자차 운행: 홈페이지 '차량 운행자료'와 같은 형식으로 저장(운행자료 1건 + 유류비·통행료·주차비 내역) */
+async function saveTrip(){
+  const date = $("date").value, pn = $("person").value, from = $("tFrom").value.trim(), via = $("tVia").value.trim(), to = $("tTo").value.trim();
+  const km = num("tKm"), amt = num("tAmt"), toll = num("tToll"), park = num("tPark");
+  if(!photo || !date){ say("운행일과 캡처 사진을 선택해 주세요.", "err"); return; }
+  if(!amt){ say("유류비 금액을 입력해 주세요.", "err"); return; }
+  if(!from || !to){ say("출발지와 도착지를 입력해 주세요.", "err"); return; }
+  if(!navigator.onLine){ say("인터넷 연결이 없습니다. 연결 후 저장해 주세요.", "err"); return; }
+  $("save").disabled = true; say("저장 중…");
+  const now = new Date().toISOString(), col = db.collection("ex_txns"), b = db.batch();
+  const tref = db.collection("ex_config").doc(), xref = col.doc(), xt = toll ? col.doc() : null, xp = park ? col.doc() : null;
+  let seq = Date.now() * 1000;
+  const base = () => ({ seq:seq++, date, person:pn, merchant:"", bizNo:"", from, to, src:"trip", app:true, tripId:tref.id, createdAt:now, createdBy:user.uid });
+  b.set(tref, { kind:"trip", person:pn, date, data:photo, from, via, to, km, amount:amt, toll, park, txId:xref.id, txIds:[xt && xt.id, xp && xp.id].filter(Boolean), createdAt:now, createdBy:user.uid });
+  b.set(xref, { ...base(), amount:amt, via, km, desc:"자차유류비(" + from + (via ? "→" + via : "") + "→" + to + ")" });
+  if(xt) b.set(xt, { ...base(), amount:toll, km:0, desc:"통행료(" + from + "→" + to + ")" });
+  if(xp) b.set(xp, { ...base(), amount:park, km:0, desc:"주차비(" + from + "→" + to + ")" });
+  try{
+    await b.commit();
+    ["tVia","tKm","tAmt","tToll","tPark"].forEach(id => $(id).value = ""); clearPhoto(); say("저장했습니다.", "ok");
+    const m = date.slice(0, 7); if($("month").value !== m){ $("month").value = m; watch(); }
+  }catch(e){ console.warn(e); say("저장하지 못했습니다.", "err"); }
+  $("save").disabled = false;
+}
+async function removeTrip(tripId){
+  const ref = db.collection("ex_config").doc(tripId), t = (await ref.get()).data() || {}, b = db.batch();
+  b.delete(ref); [t.txId].concat(t.txIds || []).filter(Boolean).forEach(i => b.delete(db.collection("ex_txns").doc(i)));
+  await b.commit();
+}
+
 async function save(){
+  if(tripMode) return saveTrip();
   const amount = Number($("amt").value.replace(/[^\d]/g, ""));
   if(!amount || !$("date").value){ say("금액과 사용일자를 입력해 주세요.", "err"); return; }
   if(!navigator.onLine){ say("인터넷 연결이 없습니다. 연결 후 저장해 주세요.", "err"); return; }
@@ -178,7 +230,7 @@ function modelRank(name){
 }
 async function readAI(){
   $("ai").disabled = true; aiSay("영수증을 읽는 중…");
-  const prompt = '한국 영수증 사진입니다. JSON 객체 하나만 답하세요: {"date":"YYYY-MM-DD","merchant":"상호","bizNo":"사업자등록번호(숫자 10자리, 없으면 빈 문자열)","amount":결제금액(정수),"kind":"' + KINDS.join("|") + ' 중 하나"}. 읽을 수 없는 값은 추측하지 말고 빈 문자열로 두세요.';
+  const trip = tripMode, prompt = trip ? '내비게이션 경로 검색 결과 캡처입니다. JSON 객체 하나만 답하세요: {"km":총 거리(숫자),"fuel":연료비(정수),"toll":통행료(정수)}. 읽을 수 없는 값은 0으로 쓰세요.' : '한국 영수증 사진입니다. JSON 객체 하나만 답하세요: {"date":"YYYY-MM-DD","merchant":"상호","bizNo":"사업자등록번호(숫자 10자리, 없으면 빈 문자열)","amount":결제금액(정수),"kind":"' + KINDS.join("|") + ' 중 하나"}. 읽을 수 없는 값은 추측하지 말고 빈 문자열로 두세요.';
   try{
     const all = ((await gem("/models?pageSize=200")).models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent") && /gemini.*flash/.test(m.name))
       .map(m => m.name.replace(/^models\//, "")).filter(n => !/image|tts|live|audio|embed|thinking|robotics|computer/.test(n)).sort((a, b) => modelRank(b) - modelRank(a));
@@ -195,6 +247,12 @@ async function readAI(){
     try{ v = JSON.parse((out.candidates[0].content.parts || []).map(p => p.text || "").join("").replace(/^```json|```$/g, "").trim()); }
     catch(_){ throw new Error("영수증을 읽지 못했습니다."); }
     if(Array.isArray(v)) v = v[0] || {};
+    if(trip){
+      if(Number(v.km)) $("tKm").value = Math.round(Number(v.km));
+      if(Number(v.fuel)) $("tAmt").value = won(v.fuel);
+      if(Number(v.toll)) $("tToll").value = won(v.toll);
+      aiSay("읽었습니다. 금액을 확인하고, 통행료를 영수증으로 따로 넣었다면 통행료 칸은 지워 주세요.", "ok");
+    }else{
     const amt = String(v.amount || "").replace(/[^\d]/g, "");
     if(amt) $("amt").value = won(amt);
     if(/^\d{4}-\d{2}-\d{2}$/.test(v.date)) $("date").value = v.date;
@@ -202,6 +260,7 @@ async function readAI(){
     if(v.merchant) $("merch").value = v.merchant;
     $("biz").value = String(v.bizNo || "").replace(/[^\d]/g, "");
     aiSay("읽었습니다. 금액과 날짜를 확인해 주세요.", "ok");
+    }
   }catch(e){ console.warn(e); aiSay(e.message + " 직접 입력해도 됩니다.", "err"); }
   $("ai").disabled = false;
 }
@@ -232,6 +291,7 @@ function doPrint(){
   const d = $("frame").contentWindow.document, ym = $("month").value.split("-");
   const pick = (id, v) => { const el = d.getElementById(id); el.value = v; return el.value === v; };
   if(!pick("stYear", ym[0]) || !pick("stMonth", String(Number(ym[1]))) || !pick("stPerson", $("person").value)){ $("printHint").textContent = "해당 월을 선택할 수 없습니다. 홈페이지에서 인쇄해 주세요."; return; }
+  $("frame").contentWindow.__tripsLoaded = false;
   d.getElementById("btnPrint").click();
 }
 
@@ -244,7 +304,7 @@ function watch(){
     shown = rows.length;
     $("total").textContent = won(rows.reduce((n, t) => n + (Number(t.amount) || 0), 0)) + "원";
     $("list").innerHTML = rows.length ? rows.map(t => `<div class="item"><div>${esc(t.desc)}${t.hasImg ? " 📎" : ""}<small>${esc(t.date)} ${esc(t.merchant || "")}</small></div>
-      <div><b>${won(t.amount)}원</b>${t.src === "mobile" ? `<button data-del="${t.id}">삭제</button>` : ""}</div></div>`).join("")
+      <div><b>${won(t.amount)}원</b>${t.src === "mobile" ? `<button data-del="${t.id}">삭제</button>` : t.app && t.tripId ? `<button data-trip="${t.tripId}">삭제</button>` : ""}</div></div>`).join("")
       : '<div class="item">입력한 내역이 없습니다.</div>';
     readyPrint();
   }, e => { console.warn(e); say("내역을 불러오지 못했습니다.", "err"); });
@@ -273,7 +333,15 @@ $("ai").onclick = readAI;
 $("print").onclick = doPrint;
 $("keySave").onclick = () => { const k = $("key").value.trim(); if(!k) return; try{ localStorage.setItem("mx_key_" + user.uid, k); $("key").value = ""; $("keyMsg").textContent = "저장했습니다."; $("ai").hidden = !aiPhoto; }catch(_){ $("keyMsg").textContent = "저장하지 못했습니다."; } };
 $("keyDel").onclick = () => { try{ localStorage.removeItem("mx_key_" + user.uid); }catch(_){} $("ai").hidden = true; $("keyMsg").textContent = "삭제했습니다."; };
+$("mRc").onclick = () => setMode(false); $("mTr").onclick = () => setMode(true);
+["tAmt","tToll","tPark"].forEach(id => $(id).oninput = e => { const v = e.target.value.replace(/[^\d]/g, ""); e.target.value = v ? won(v) : ""; });
 $("list").onclick = async e => {
+  const trip = e.target.dataset && e.target.dataset.trip;
+  if(trip){
+    if(!confirm("이 운행자료와 연결된 유류비·통행료·주차비를 함께 삭제할까요?")) return;
+    try{ await removeTrip(trip); say("삭제했습니다.", "ok"); }catch(err){ console.warn(err); say("삭제하지 못했습니다.", "err"); }
+    return;
+  }
   const id = e.target.dataset && e.target.dataset.del;
   if(!id || !confirm("이 내역과 사진을 삭제할까요? 되돌릴 수 없습니다.")) return;
   const b = db.batch(); b.delete(db.collection("ex_txns").doc(id)); b.delete(db.collection("ex_imgs").doc(id));
