@@ -180,15 +180,17 @@ async function readAI(){
   $("ai").disabled = true; aiSay("영수증을 읽는 중…");
   const prompt = '한국 영수증 사진입니다. JSON 객체 하나만 답하세요: {"date":"YYYY-MM-DD","merchant":"상호","bizNo":"사업자등록번호(숫자 10자리, 없으면 빈 문자열)","amount":결제금액(정수),"kind":"' + KINDS.join("|") + ' 중 하나"}. 읽을 수 없는 값은 추측하지 말고 빈 문자열로 두세요.';
   try{
-    const names = ((await gem("/models?pageSize=200")).models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent") && /gemini/.test(m.name))
-      .map(m => m.name.replace(/^models\//, "")).sort((a, b) => modelRank(b) - modelRank(a)).slice(0, 4);
-    if(cfgModel) names.unshift(cfgModel);
-    let out = null, last = new Error("사용할 수 있는 AI 모델이 없습니다.");
+    const all = ((await gem("/models?pageSize=200")).models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent") && /gemini.*flash/.test(m.name))
+      .map(m => m.name.replace(/^models\//, "")).filter(n => !/image|tts|live|audio|embed|thinking|robotics|computer/.test(n)).sort((a, b) => modelRank(b) - modelRank(a));
+    /* 한도는 모델마다 다름: 일반 flash 3개 다음에 lite 3개를 차례로 시도 */
+    const names = [...new Set([cfgModel].concat(all.filter(n => !/lite/.test(n)).slice(0, 3), all.filter(n => /lite/.test(n)).slice(0, 3)).filter(Boolean))];
+    let out = null, last = new Error("사용할 수 있는 AI 모델이 없습니다."), tried = 0, limited = 0;
     for(const m of names){
+      aiSay("영수증을 읽는 중… (" + (++tried) + "/" + names.length + ")");
       try{ out = await gem("/models/" + m + ":generateContent", { contents:[{ parts:[{ text:prompt }, { inline_data:{ mime_type:"image/jpeg", data:aiPhoto.split(",")[1] } }] }], generationConfig:{ responseMimeType:"application/json", temperature:0 } }); break; }
-      catch(e){ last = e; if(e.fatal) break; }
+      catch(e){ last = e; if(/\(429 /.test(e.message)) limited++; if(e.fatal) break; }
     }
-    if(!out) throw last;
+    if(!out) throw (limited && limited === tried ? new Error("모델 " + tried + "개가 모두 사용 한도에 걸렸습니다. AI Studio에서 키의 한도를 확인해 주세요.") : last);
     let v;
     try{ v = JSON.parse((out.candidates[0].content.parts || []).map(p => p.text || "").join("").replace(/^```json|```$/g, "").trim()); }
     catch(_){ throw new Error("영수증을 읽지 못했습니다."); }
