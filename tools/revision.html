@@ -424,8 +424,8 @@ FL.start({
       const left = new Set(["명 칭", "문서명", "개정 내용 요약", "근거 법령", "주요 개정사항", "비고", "배포처(현장·부서)"]);
       const hd = two ? [] : t.head;
       const html = `<div class="fm" style="font-size:7.5pt"><style>.fm thead{display:table-header-group}.fm td.l{text-align:left;vertical-align:top}.fm td.c{text-align:center;vertical-align:top}</style>
-        <table style="width:44%;margin:0 0 5pt auto;font-size:8pt"><tr><th rowspan="2" style="width:12%">결<br>재</th><th>담 당</th><th>검 토</th><th>승 인 (CSO)</th></tr><tr><td style="height:26pt"></td><td></td><td></td></tr></table>
-        <h1 style="font-size:14pt;letter-spacing:2pt">${esc(t.title.replace(/\s*\(.*\)$/, ""))}</h1>
+        <div style="display:flex;align-items:center;gap:12pt;margin:0 0 6pt"><h1 style="flex:1;margin:0;font-size:16pt;letter-spacing:3pt;white-space:nowrap">${esc(t.title.replace(/\s*\(.*\)$/, ""))}</h1>
+        <table style="width:auto;flex:none;margin:0;font-size:9pt"><colgroup><col style="width:26px"><col style="width:84px"><col style="width:84px"><col style="width:84px"></colgroup><tr><th rowspan="2" style="padding:2pt">결<br>재</th><th style="white-space:nowrap">담 당</th><th style="white-space:nowrap">검 토</th><th style="white-space:nowrap">승 인 (CSO)</th></tr><tr><td style="height:40pt"></td><td></td><td></td></tr></table></div>
         <div class="meta"><span>${esc(t.title.match(/\((.*)\)/) ? t.title.match(/\((.*)\)/)[1] : "")}</span><span>출력일 : ${dd(FL.today())}</span></div>
         <table><colgroup>${cg}</colgroup><thead>${head}</thead><tbody>${t.rows.map(r => `<tr>${r.map((v, i) => `<td class="${two ? ([1, 10].includes(i) ? "l" : "c") : (left.has(hd[i]) ? "l" : "c")}"${/^\d{4}\.\d{2}\.\d{2}$/.test(String(v)) ? ' style="white-space:nowrap;word-break:keep-all"' : ""}>${esc(v)}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${t.head.length}" class="c">내용 없음</td></tr>`}</tbody></table>
         <p class="note">${esc(two ? "※ 개정 일자는 공포일, 등록현황 개정일자는 시행일 기준. 출처: 국가법령정보센터(law.go.kr)" : DOCNOTE[tab])}</p></div>`;
