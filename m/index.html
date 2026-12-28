@@ -64,6 +64,7 @@ details[open] summary{margin-bottom:10px}
       <input type="file" id="alb" accept="image/*" hidden>
       <img id="preview" alt="선택한 영수증">
       <button class="btn" id="ai" type="button" hidden>✨ AI로 영수증 읽기</button>
+      <div class="msg" id="aiMsg"></div>
       <div class="hint">AI가 읽은 값은 틀릴 수 있으니 확인 후 저장하세요.</div>
       <label>금액(원)<input id="amt" inputmode="numeric" placeholder="0"></label>
       <label>사용일자<input type="date" id="date"></label>
@@ -100,7 +101,7 @@ const won = n => Math.round(Number(n) || 0).toLocaleString("ko-KR");
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
 const today = () => { const d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
-let db, user, photo = "", aiPhoto = "", unsub = null, shown = 0, timer = null;
+let cfgModel = "", db, user, photo = "", aiPhoto = "", unsub = null, shown = 0, timer = null;
 const GEM = "https://generativelanguage.googleapis.com/v1beta";
 const myKey = () => { try{ return localStorage.getItem("mx_key_" + (user && user.uid)) || ""; }catch(_){ return ""; } };
 
@@ -124,7 +125,7 @@ function shrink(file, max, q){
 }
 async function onFile(e){
   const f = e.target.files[0]; if(!f) return;
-  try{ photo = await shrink(f, 900, .6); aiPhoto = await shrink(f, 1400, .85); $("ai").hidden = !myKey(); $("preview").src = photo; $("preview").style.display = "block"; say(""); }
+  try{ aiSay(""); photo = await shrink(f, 900, .6); aiPhoto = await shrink(f, 1400, .85); $("ai").hidden = !myKey(); $("preview").src = photo; $("preview").style.display = "block"; say(""); }
   catch(_){ say("사진을 읽지 못했습니다.", "err"); }
   e.target.value = "";
 }
@@ -142,40 +143,62 @@ async function save(){
   try{
     await batch.commit();
     const m = $("date").value.slice(0, 7);
-    ["amt","purpose","merch"].forEach(id => $(id).value = ""); photo = aiPhoto = ""; $("preview").style.display = "none"; $("ai").hidden = true;
+    ["amt","purpose","merch"].forEach(id => $(id).value = ""); photo = aiPhoto = ""; $("preview").style.display = "none"; $("ai").hidden = true; aiSay("");
     say("저장했습니다.", "ok");
     if($("month").value !== m){ $("month").value = m; watch(); }
   }catch(e){ console.warn(e); say("저장하지 못했습니다.", "err"); }
   $("save").disabled = false;
 }
 
-/* AI 읽기: 본인이 등록한 키만 사용 */
+/* AI 읽기: 본인이 등록한 키만 사용. 모델 고르는 순서는 홈페이지 개인경비 도구와 같음 */
+function aiSay(text, cls){ $("aiMsg").className = "msg " + (cls || ""); $("aiMsg").textContent = text; }
 async function gem(path, body){
-  const r = await fetch(GEM + path, body ? { method:"POST", headers:{ "x-goog-api-key":myKey(), "Content-Type":"application/json" }, body:JSON.stringify(body) } : { headers:{ "x-goog-api-key":myKey() } });
-  if(!r.ok){ const e = new Error(r.status === 429 ? "AI 사용량 한도에 도달했습니다. 직접 입력해 주세요." : (r.status === 400 || r.status === 403) ? "API 키를 확인해 주세요." : "AI 호출에 실패했습니다. 직접 입력해 주세요."); e.status = r.status; throw e; }
-  return r.json();
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 30000);
+  try{
+    const opt = { headers:{ "x-goog-api-key":myKey() }, signal:ac.signal };
+    if(body){ opt.method = "POST"; opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+    const r = await fetch(GEM + path, opt);
+    if(!r.ok){
+      let m = ""; try{ m = (await r.json()).error.message || ""; }catch(_){}
+      const e = new Error((/API key/i.test(m) || r.status === 403 ? "API 키를 확인해 주세요." : r.status === 429 ? "AI 사용량 한도에 도달했습니다." : "AI 호출에 실패했습니다.") + " (" + r.status + " " + m.slice(0, 120) + ")");
+      e.fatal = /API key/i.test(m) || r.status === 403; throw e;
+    }
+    return await r.json();
+  }catch(e){
+    if(e.name === "AbortError") throw new Error("AI 응답이 30초 넘게 없습니다. 다시 눌러 주세요.");
+    if(e instanceof TypeError) throw new Error("AI 서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.");
+    throw e;
+  }finally{ clearTimeout(t); }
+}
+function modelRank(name){
+  const v = (name.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1];
+  let s = v ? parseFloat(v) * 100 : 0; if(/flash/.test(name)) s += 10;
+  if(/lite|image|tts|live|audio|embed|thinking|robotics|computer/.test(name)) s -= 1000; if(/preview|exp/.test(name)) s -= 5; return s;
 }
 async function readAI(){
-  $("ai").disabled = true; say("영수증을 읽는 중…");
+  $("ai").disabled = true; aiSay("영수증을 읽는 중…");
   const prompt = '한국 영수증 사진입니다. JSON 객체 하나만 답하세요: {"date":"YYYY-MM-DD","merchant":"상호","amount":결제금액(정수),"kind":"' + KINDS.join("|") + ' 중 하나"}. 읽을 수 없는 값은 추측하지 말고 빈 문자열로 두세요.';
   try{
-    const ver = n => parseFloat((n.match(/gemini-([\d.]+)/) || [])[1]) || 0;
-    const names = ((await gem("/models?pageSize=200")).models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
-      .map(m => m.name.replace(/^models\//, "")).filter(n => /gemini.*flash/.test(n) && !/lite|image|tts|live|audio|preview|exp|thinking/.test(n)).sort((a, b) => ver(b) - ver(a)).slice(0, 4);
-    let out = null, last = new Error("사용할 수 있는 AI 모델이 없습니다. 직접 입력해 주세요.");
+    const names = ((await gem("/models?pageSize=200")).models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent") && /gemini/.test(m.name))
+      .map(m => m.name.replace(/^models\//, "")).sort((a, b) => modelRank(b) - modelRank(a)).slice(0, 4);
+    if(cfgModel) names.unshift(cfgModel);
+    let out = null, last = new Error("사용할 수 있는 AI 모델이 없습니다.");
     for(const m of names){
       try{ out = await gem("/models/" + m + ":generateContent", { contents:[{ parts:[{ text:prompt }, { inline_data:{ mime_type:"image/jpeg", data:aiPhoto.split(",")[1] } }] }], generationConfig:{ responseMimeType:"application/json", temperature:0 } }); break; }
-      catch(e){ last = e; if(!(e.status === 404 || e.status === 429 || e.status >= 500)) break; }
+      catch(e){ last = e; if(e.fatal) break; }
     }
     if(!out) throw last;
-    let v = JSON.parse(out.candidates[0].content.parts.map(p => p.text || "").join("")); if(Array.isArray(v)) v = v[0];
+    let v;
+    try{ v = JSON.parse((out.candidates[0].content.parts || []).map(p => p.text || "").join("").replace(/^```json|```$/g, "").trim()); }
+    catch(_){ throw new Error("영수증을 읽지 못했습니다."); }
+    if(Array.isArray(v)) v = v[0] || {};
     const amt = String(v.amount || "").replace(/[^\d]/g, "");
     if(amt) $("amt").value = won(amt);
     if(/^\d{4}-\d{2}-\d{2}$/.test(v.date)) $("date").value = v.date;
     if(KINDS.includes(v.kind)) $("kind").value = v.kind;
     if(v.merchant) $("merch").value = v.merchant;
-    say("읽었습니다. 금액과 날짜를 확인해 주세요.", "ok");
-  }catch(e){ console.warn(e); say(e instanceof SyntaxError || e instanceof TypeError ? "영수증을 읽지 못했습니다. 직접 입력해 주세요." : e.message, "err"); }
+    aiSay("읽었습니다. 금액과 날짜를 확인해 주세요.", "ok");
+  }catch(e){ console.warn(e); aiSay(e.message + " 직접 입력해도 됩니다.", "err"); }
   $("ai").disabled = false;
 }
 
@@ -225,7 +248,7 @@ function watch(){
 
 async function start(){
   let persons = [];
-  try{ const s = await db.collection("ex_config").doc("main").get(); persons = (s.exists && s.data().persons) || []; }catch(e){ console.warn(e); }
+  try{ const s = await db.collection("ex_config").doc("main").get(); persons = (s.exists && s.data().persons) || []; cfgModel = (s.exists && s.data().model) || ""; }catch(e){ console.warn(e); }
   const names = persons.length ? persons.map(p => p.name) : ["박철민"];
   $("person").innerHTML = names.map(n => `<option>${esc(n)}</option>`).join("");
   let last = ""; try{ last = localStorage.getItem("mx_person") || ""; }catch(_){}
