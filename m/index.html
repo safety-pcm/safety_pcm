@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>개인경비</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#1d5673">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="개인경비">
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#eef1f4;color:#17212c;font:16px/1.5 -apple-system,'Noto Sans KR',sans-serif}
+header{background:#1d5673;color:#fff;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+header button{background:none;border:0;color:#cfe0ea;font-size:13px}
+main{padding:12px 12px 32px;max-width:520px;margin:0 auto}
+.card{background:#fff;border-radius:14px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:13px;color:#525f6e;margin-bottom:10px}
+input,select{display:block;width:100%;margin-top:4px;padding:11px;border:1px solid #cbd3db;border-radius:10px;font-size:16px;background:#fff;color:#17212c;min-height:46px}
+#amt{font-size:26px;font-weight:700;text-align:right}
+.btn{width:100%;padding:14px;border-radius:12px;border:1px solid #1d5673;background:#1d5673;color:#fff;font-size:16px;font-weight:700;margin-bottom:8px}
+.btn.ghost{background:#fff;color:#1d5673}
+.btn:disabled{opacity:.5}
+#preview{display:none;max-width:100%;max-height:240px;margin:0 auto 10px;border-radius:10px}
+.msg{font-size:14px;text-align:center;min-height:20px}
+.err{color:#b3261e}.ok{color:#1b6e3a}
+.sum{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.sum input{width:190px;margin:0}
+.item{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid #e6eaee;font-size:14px}
+.item small{display:block;color:#6b7785}
+.item b{white-space:nowrap}
+.item button{border:0;background:none;color:#b3261e;font-size:13px;padding:0 0 0 6px}
+</style>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script src="../auth.js"></script>
+</head>
+<body>
+<header><span>개인경비</span><button id="logout" hidden>로그아웃</button></header>
+<main>
+  <div class="card" id="wait">확인하는 중…</div>
+
+  <form class="card" id="login" hidden>
+    <label>이메일<input type="email" id="email" autocomplete="username"></label>
+    <label>비밀번호<input type="password" id="pw" autocomplete="current-password"></label>
+    <button class="btn" type="submit">로그인</button>
+    <button class="btn ghost" type="button" id="google">구글로 로그인</button>
+    <div class="msg err" id="loginMsg"></div>
+  </form>
+
+  <div id="app" hidden>
+    <div class="card">
+      <button class="btn ghost" id="shot" type="button">📷 영수증 촬영</button>
+      <button class="btn ghost" id="pick" type="button">🖼 앨범에서 선택</button>
+      <input type="file" id="cam" accept="image/*" capture="environment" hidden>
+      <input type="file" id="alb" accept="image/*" hidden>
+      <img id="preview" alt="선택한 영수증">
+      <label>금액(원)<input id="amt" inputmode="numeric" placeholder="0"></label>
+      <label>사용일자<input type="date" id="date"></label>
+      <label>항목<select id="kind"></select></label>
+      <label>사용 목적(선택)<input id="purpose" placeholder="예: 동두천 현장점검"></label>
+      <label>거래처(선택)<input id="merch"></label>
+      <label>사용자<select id="person"></select></label>
+      <button class="btn" id="save" type="button">저장</button>
+      <div class="msg" id="msg"></div>
+    </div>
+    <div class="card">
+      <div class="sum"><input type="month" id="month" aria-label="조회 월"><b id="total">0원</b></div>
+      <div id="list"></div>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+const SA = window.SafetyAuth, $ = id => document.getElementById(id);
+const KINDS = ["식대","조식비","석식비","음료비","주유","톨비","주차비","기차비","대중교통비","택시비","숙박비","비품","택배비","기타"];
+const won = n => Math.round(Number(n) || 0).toLocaleString("ko-KR");
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad = n => String(n).padStart(2, "0");
+const today = () => { const d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
+let db, user, photo = "", unsub = null;
+
+function view(id){ ["wait","login","app"].forEach(v => $(v).hidden = v !== id); $("logout").hidden = !user; }
+function say(text, cls){ $("msg").className = "msg " + (cls || ""); $("msg").textContent = text; }
+
+/* 사진은 PC 도구와 같은 크기(긴 변 900px)로 줄여 저장 */
+function shrink(file){
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const r = Math.min(1, 900 / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement("canvas");
+      cv.width = Math.round(img.naturalWidth * r); cv.height = Math.round(img.naturalHeight * r);
+      const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+      res(cv.toDataURL("image/jpeg", .6));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("image")); };
+    img.src = url;
+  });
+}
+async function onFile(e){
+  const f = e.target.files[0]; if(!f) return;
+  try{ photo = await shrink(f); $("preview").src = photo; $("preview").style.display = "block"; say(""); }
+  catch(_){ say("사진을 읽지 못했습니다.", "err"); }
+  e.target.value = "";
+}
+
+async function save(){
+  const amount = Number($("amt").value.replace(/[^\d]/g, ""));
+  if(!amount || !$("date").value){ say("금액과 사용일자를 입력해 주세요.", "err"); return; }
+  if(!navigator.onLine){ say("인터넷 연결이 없습니다. 연결 후 저장해 주세요.", "err"); return; }
+  $("save").disabled = true; say("저장 중…");
+  const now = new Date().toISOString(), purpose = $("purpose").value.trim();
+  const ref = db.collection("ex_txns").doc(), batch = db.batch();
+  batch.set(ref, { date:$("date").value, person:$("person").value, amount, desc:$("kind").value + (purpose ? "(" + purpose + ")" : ""),
+    merchant:$("merch").value.trim(), bizNo:"", hasImg:!!photo, seq:Date.now() * 1000, createdAt:now, createdBy:user.uid, src:"mobile" });
+  if(photo) batch.set(db.collection("ex_imgs").doc(ref.id), { data:photo, createdAt:now });
+  try{
+    await batch.commit();
+    const m = $("date").value.slice(0, 7);
+    ["amt","purpose","merch"].forEach(id => $(id).value = ""); photo = ""; $("preview").style.display = "none";
+    say("저장했습니다.", "ok");
+    if($("month").value !== m){ $("month").value = m; watch(); }
+  }catch(e){ console.warn(e); say("저장하지 못했습니다.", "err"); }
+  $("save").disabled = false;
+}
+
+function watch(){
+  if(unsub) unsub();
+  const m = $("month").value || today().slice(0, 7);
+  unsub = db.collection("ex_txns").where("date", ">=", m + "-01").where("date", "<=", m + "-31").onSnapshot(s => {
+    const rows = s.docs.map(d => ({ id:d.id, ...d.data() })).filter(t => t.person === $("person").value)
+      .sort((a, b) => b.date.localeCompare(a.date) || (b.seq || 0) - (a.seq || 0));
+    $("total").textContent = won(rows.reduce((n, t) => n + (Number(t.amount) || 0), 0)) + "원";
+    $("list").innerHTML = rows.length ? rows.map(t => `<div class="item"><div>${esc(t.desc)}${t.hasImg ? " 📎" : ""}<small>${esc(t.date)} ${esc(t.merchant || "")}</small></div>
+      <div><b>${won(t.amount)}원</b>${t.src === "mobile" ? `<button data-del="${t.id}">삭제</button>` : ""}</div></div>`).join("")
+      : '<div class="item">입력한 내역이 없습니다.</div>';
+  }, e => { console.warn(e); say("내역을 불러오지 못했습니다.", "err"); });
+}
+
+async function start(){
+  let persons = [];
+  try{ const s = await db.collection("ex_config").doc("main").get(); persons = (s.exists && s.data().persons) || []; }catch(e){ console.warn(e); }
+  const names = persons.length ? persons.map(p => p.name) : ["박철민"];
+  $("person").innerHTML = names.map(n => `<option>${esc(n)}</option>`).join("");
+  let last = ""; try{ last = localStorage.getItem("mx_person") || ""; }catch(_){}
+  if(names.includes(last)) $("person").value = last;
+  $("date").value = today(); $("month").value = today().slice(0, 7);
+  view("app"); watch();
+}
+
+$("kind").innerHTML = KINDS.map(k => `<option>${k}</option>`).join("");
+$("shot").onclick = () => $("cam").click();
+$("pick").onclick = () => $("alb").click();
+$("cam").onchange = onFile; $("alb").onchange = onFile;
+$("amt").oninput = e => { const v = e.target.value.replace(/[^\d]/g, ""); e.target.value = v ? won(v) : ""; };
+$("save").onclick = save;
+$("month").onchange = watch;
+$("list").onclick = async e => {
+  const id = e.target.dataset && e.target.dataset.del;
+  if(!id || !confirm("이 내역과 사진을 삭제할까요? 되돌릴 수 없습니다.")) return;
+  const b = db.batch(); b.delete(db.collection("ex_txns").doc(id)); b.delete(db.collection("ex_imgs").doc(id));
+  try{ await b.commit(); say("삭제했습니다.", "ok"); }catch(err){ console.warn(err); say("삭제하지 못했습니다.", "err"); }
+};
+$("person").onchange = () => { try{ localStorage.setItem("mx_person", $("person").value); }catch(_){} watch(); };
+
+if(!SA || !SA.boot()){ $("wait").textContent = "접속할 수 없습니다. 인터넷 연결을 확인해 주세요."; }
+else{
+  db = SA.db;
+  $("login").onsubmit = async e => { e.preventDefault(); $("loginMsg").textContent = "";
+    try{ await SA.auth.signInWithEmailAndPassword($("email").value.trim(), $("pw").value); $("pw").value = ""; }
+    catch(_){ $("loginMsg").textContent = "이메일 또는 비밀번호를 확인해 주세요."; } };
+  $("google").onclick = async () => { $("loginMsg").textContent = "";
+    try{ await SA.auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); }
+    catch(_){ $("loginMsg").textContent = "구글 로그인에 실패했습니다. 인터넷 창(크롬·사파리)에서 다시 시도해 주세요."; } };
+  $("logout").onclick = () => SA.auth.signOut();
+  SA.auth.onAuthStateChanged(async u => {
+    user = u;
+    if(!u){ if(unsub){ unsub(); unsub = null; } view("login"); return; }
+    view("wait");
+    try{
+      const s = await db.collection("users").doc(u.uid).get();
+      if(!SA.can(s.exists ? s.data().role : "pending", "ex", "write")){ $("wait").textContent = "이 앱은 관리자만 사용할 수 있습니다."; return; }
+      start();
+    }catch(e){ console.warn(e); $("wait").textContent = "권한을 확인하지 못했습니다. 다시 열어 주세요."; }
+  });
+}
+</script>
+</body>
+</html>
