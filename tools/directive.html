@@ -20,7 +20,7 @@
    지시전·공문 관리 (도구 키: dc) — 본사 캐비넷 7-3-3 · 7-3-4
    - 지시전 (dc_orders)  : 그룹웨어 지시전·게시판 지시 발행 기록 (DRSC-SHM-P-04 4.10)
        · 회신 요구 지시전은 대상 현장마다 후속조치 관리대장(fu_items)에 「지시전」 1줄씩 자동 등록 → 회신 기한 = 발행일 + 14일 (P-18)
-   - 공문 (dc_letters)   : 외부 공문 접수·발송대장 (DRSC-SHM-P-10 [붙임 4·5], 5.1.6.1)
+   - 공문 (dc_letters)   : 외부 공문 접수·발송대장 (DRSC-SHM-P-10 [붙임 3·4], 5.1.6.1)
        · 외부기관 지적 공문은 여기서 회신 기한·발송번호로 관리 (후속조치 관리대장에는 넣지 않음)
        · 현장이 직접 받은 시정지시서는 본사 보고 후 여기 등록
    - 시기별 지시 (계산)  : 지침서 I-14~I-18 시기별 안전관리 지시전 발행 여부 (근거 문서에 지침 번호를 적으면 자동 확인)
@@ -71,7 +71,7 @@ FL.start({
     });
 
     LG.ledger(ctx, {
-      view: "l", col: "dc_letters", title: "공문 접수·발송대장", code: "DRSC-SHM-P-10 [붙임 4·5]", cab: "7-3-4",
+      view: "l", col: "dc_letters", title: "공문 접수·발송대장", code: "DRSC-SHM-P-10 [붙임 3·4]", cab: "7-3-4",
       intro: "외부기관(노동부·발주처·감리 등) 공문을 접수·발송 순서대로 적습니다. 지적·시정 요구가 있는 공문은 「회신 필요」를 체크하고 회신 기한과 회신 발송번호를 적습니다. 현장이 직접 받은 시정지시서도 본사 보고 후 여기 등록합니다.",
       year: "date",
       fields: [
@@ -95,7 +95,7 @@ FL.start({
         { k: "replyNo", l: "회신번호", w: "10%", f: r => r.needReply ? esc(r.replyNo || "") : "-" }
       ],
       filters: [{ k: "io", l: "구분", o: ["접수", "발송"] }],
-      /* 출력: 원본 [붙임 5] 문서발송대장 양식(NO·일자·발신처·문서번호·제목·인수자·비고). 접수대장도 같은 칸으로 출력 */
+      /* 출력: 원본 문서발송대장 양식(개정안 [붙임 4])(NO·일자·발신처·문서번호·제목·인수자·비고). 접수대장도 같은 칸으로 출력 */
       print: (rows, filt) => {
         const one = io => { const L = rows.filter(r => r.io === io); if(filt.io && filt.io !== io) return "";
           const bi = r => [r.note, r.needReply ? `회신기한 ${r.replyDue || "미정"}${r.replyDate ? " / 회신 " + r.replyDate + (r.replyNo ? " " + r.replyNo : "") : ""}` : "", r.site && r.site !== "본사" ? r.site : ""].filter(Boolean).join("\n");
@@ -104,7 +104,7 @@ FL.start({
             <table><thead><tr><th style="width:6%">NO</th><th style="width:11%">${io}일자</th><th style="width:13%">${io === "접수" ? "발신처" : "수신처"}</th><th style="width:15%">문서번호</th><th>제&nbsp;&nbsp;목</th><th style="width:9%">인수자</th><th style="width:15%">비&nbsp;&nbsp;고</th></tr></thead>
             <tbody>${L.map((r, i) => `<tr><td class="c" style="height:24pt">${i + 1}</td><td class="c">${esc(r.date)}</td><td>${esc(r.org)}</td><td>${esc(r.no || "")}</td><td>${esc(r.title)}</td><td class="c">${esc(r.handler || "")}</td><td style="font-size:8pt">${esc(bi(r))}</td></tr>`).join("")}
             ${"<tr>" + "<td style=\"height:24pt\"></td>".repeat(7) + "</tr>"}${("<tr>" + "<td style=\"height:24pt\"></td>".repeat(7) + "</tr>").repeat(Math.max(0, blank - 1))}</tbody></table>
-            <div class="note">DRSC-SHM-P-10 [붙임 ${io === "접수" ? 4 : 5}]</div></div>`; };
+            <div class="note">DRSC-SHM-P-10 [붙임 ${io === "접수" ? 3 : 4}]</div></div>`; };
         return { html: one("접수") + one("발송") };
       },
       status: r => r.io !== "접수" || !r.needReply ? { t: "", c: "" } : r.replyDate ? { t: "회신 완료", c: "good" } : (r.replyDue && r.replyDue < FL.today() ? { t: "지연", c: "bad" } : { t: "회신 대기", c: "warn" }),
