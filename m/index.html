@@ -71,6 +71,7 @@ details[open] summary{margin-bottom:10px}
       <label>항목<select id="kind"></select></label>
       <label>사용 목적(선택)<input id="purpose" placeholder="예: 동두천 현장점검"></label>
       <label>거래처(선택)<input id="merch"></label>
+      <label>사업자번호(선택)<input id="biz" inputmode="numeric"></label>
       <label>사용자<select id="person"></select></label>
       <button class="btn" id="save" type="button">저장</button>
       <div class="msg" id="msg"></div>
@@ -138,12 +139,12 @@ async function save(){
   const now = new Date().toISOString(), purpose = $("purpose").value.trim();
   const ref = db.collection("ex_txns").doc(), batch = db.batch();
   batch.set(ref, { date:$("date").value, person:$("person").value, amount, desc:$("kind").value + (purpose ? "(" + purpose + ")" : ""),
-    merchant:$("merch").value.trim(), bizNo:"", hasImg:!!photo, seq:Date.now() * 1000, createdAt:now, createdBy:user.uid, src:"mobile" });
+    merchant:$("merch").value.trim(), bizNo:$("biz").value.replace(/[^\d]/g, ""), hasImg:!!photo, seq:Date.now() * 1000, createdAt:now, createdBy:user.uid, src:"mobile" });
   if(photo) batch.set(db.collection("ex_imgs").doc(ref.id), { data:photo, createdAt:now });
   try{
     await batch.commit();
     const m = $("date").value.slice(0, 7);
-    ["amt","purpose","merch"].forEach(id => $(id).value = ""); photo = aiPhoto = ""; $("preview").style.display = "none"; $("ai").hidden = true; aiSay("");
+    ["amt","purpose","merch","biz"].forEach(id => $(id).value = ""); photo = aiPhoto = ""; $("preview").style.display = "none"; $("ai").hidden = true; aiSay("");
     say("저장했습니다.", "ok");
     if($("month").value !== m){ $("month").value = m; watch(); }
   }catch(e){ console.warn(e); say("저장하지 못했습니다.", "err"); }
@@ -177,7 +178,7 @@ function modelRank(name){
 }
 async function readAI(){
   $("ai").disabled = true; aiSay("영수증을 읽는 중…");
-  const prompt = '한국 영수증 사진입니다. JSON 객체 하나만 답하세요: {"date":"YYYY-MM-DD","merchant":"상호","amount":결제금액(정수),"kind":"' + KINDS.join("|") + ' 중 하나"}. 읽을 수 없는 값은 추측하지 말고 빈 문자열로 두세요.';
+  const prompt = '한국 영수증 사진입니다. JSON 객체 하나만 답하세요: {"date":"YYYY-MM-DD","merchant":"상호","bizNo":"사업자등록번호(숫자 10자리, 없으면 빈 문자열)","amount":결제금액(정수),"kind":"' + KINDS.join("|") + ' 중 하나"}. 읽을 수 없는 값은 추측하지 말고 빈 문자열로 두세요.';
   try{
     const names = ((await gem("/models?pageSize=200")).models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent") && /gemini/.test(m.name))
       .map(m => m.name.replace(/^models\//, "")).sort((a, b) => modelRank(b) - modelRank(a)).slice(0, 4);
@@ -197,6 +198,7 @@ async function readAI(){
     if(/^\d{4}-\d{2}-\d{2}$/.test(v.date)) $("date").value = v.date;
     if(KINDS.includes(v.kind)) $("kind").value = v.kind;
     if(v.merchant) $("merch").value = v.merchant;
+    $("biz").value = String(v.bizNo || "").replace(/[^\d]/g, "");
     aiSay("읽었습니다. 금액과 날짜를 확인해 주세요.", "ok");
   }catch(e){ console.warn(e); aiSay(e.message + " 직접 입력해도 됩니다.", "err"); }
   $("ai").disabled = false;
