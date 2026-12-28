@@ -34,7 +34,7 @@ FL.start({
     const CAN = ctx.canWrite();
     const RS = ["개정 예정", "작성 중", "승인 대기", "배포 완료"];
     const REASONS = ["법령 개정", "조직·업무 변경", "내부심사·점검 지적", "사고·부적합 시정조치", "기타"];
-    const KINDS = ["법률", "시행령", "시행규칙", "고시", "규칙", "지침", "기타"];
+    const KINDS = ["법률", "대통령령", "고용노동부령", "고용노동부고시", "고시", "훈령·예규", "지침", "기타"];
     const CATS = ["매뉴얼", "절차서", "지침서", "현장배포"];
     const METHODS = ["그룹웨어 게시", "공문", "출력본 전달", "메일"];
     const D = v => String(v || "").slice(0, 10);
@@ -175,7 +175,7 @@ FL.start({
       const revs = EDIT.id ? lawRevs(v) : [], miss = (v.affected || []).filter(no => !revs.some(r => r.docNo === no));
       return `<div class="card pn"><h2>${EDIT.id ? "법규 수정" : "법규 등록"} <span class="sm" style="font-weight:400">DRSC-SHM-P-06 [붙임 1]</span></h2><div class="g2">
         ${fld("no", "번호", inp("no", v.no))}${fld("name", "법령명", inp("name", v.name), "w2")}
-        ${fld("kind", "구분", `<select data-k="kind">${opt(KINDS, v.kind)}</select>`)}${fld("promDate", "공포일", inp("promDate", D(v.promDate), "date"))}${fld("effDate", "시행일", inp("effDate", D(v.effDate), "date"))}
+        ${fld("kind", "구분", `<select data-k="kind">${opt(KINDS.concat(v.kind && !KINDS.includes(v.kind) ? [v.kind] : []), v.kind)}</select>`)}${fld("promDate", "공포일", inp("promDate", D(v.promDate), "date"))}${fld("effDate", "시행일", inp("effDate", D(v.effDate), "date"))}
         ${fld("summary", "주요 개정사항", `<textarea data-k="summary">${esc(v.summary)}</textarea>`, "w3")}
         ${fld("articles", "관련 조문", inp("articles", v.articles), "w2")}${fld("regDate", "등록일", inp("regDate", D(v.regDate), "date"))}
         ${fld("affected", "영향 문서 (문서번호, 쉼표로 구분)", `<textarea data-k="affected" style="min-height:44px" placeholder="DRSC-SHM-P-05, DRSC-SHM-M-03">${esc((v.affected || []).join(", "))}</textarea>`, "w3")}
@@ -455,8 +455,10 @@ FL.start({
     const ymd8 = v => { v = String(v || ""); return v.length === 8 ? `${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6)}` : ""; };
     /* 법규대장의 날짜 후보(개정 공포일, 제정일자)와 법제처 공포일을 비교합니다. 이름은 괄호 설명을 뗀 뒤 비교합니다. */
     const dateOf = v => { const m = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(String(v || "")); return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}` : ""; };
+    /* 같은 공포번호(예: 2026-73)가 이름·법규번호에 들어 있는 줄 = 같은 개정 (개정 관리 자동 등록 줄 포함) */
+    const sameNo = (l, it) => { const n = String(it.no || "").replace(/^0+/, ""); return !!n && new RegExp("제\\s*0*" + n.replace(/-/g, "\\-") + "\\s*호").test(`${l.name} ${l.amendNo || ""}`); };
     const chkState = it => { const same = LAWS.filter(l => baseName(l.name) === it.name), pd = ymd8(it.promDate);
-      const hit = same.some(l => D(l.promDate) === pd || dateOf(l.enactDate) === pd || dateOf(l.promDate) === pd);
+      const hit = same.some(l => D(l.promDate) === pd || dateOf(l.enactDate) === pd || dateOf(l.promDate) === pd || (sameNo(l, it) && !!D(l.promDate)));
       const newest = same.map(l => D(l.promDate) || dateOf(l.enactDate)).sort().pop() || ""; return hit ? "ok" : (newest && newest > pd ? "older" : "new"); };
     function renderChk(){
       const host = $("v-c"); if(!host) return;
@@ -474,11 +476,13 @@ FL.start({
     }
     async function chkRegister(i){
       const it = CHK.items[i]; if(!it) return;
-      const prev = LAWS.filter(l => l.name === it.name).sort((a, b) => D(b.promDate) > D(a.promDate) ? 1 : -1)[0];
-      const docs = prev ? lawDocs(prev) : [];
-      if(!confirm(`'${it.name}' ${dd(ymd8(it.promDate))} 공포(${it.type})를 법규대장에 등록합니다.\n영향 문서(이전 개정에서 가져옴): ${docs.length ? docs.join(", ") : "없음"}\n\n진행할까요?`)) return;
-      const no = String(Math.max(0, ...LAWS.map(l => parseFloat(l.no) || 0)) + 1), id = "l_api_" + hash(it.name + it.promDate);
-      try{ await db.collection("lw_laws").doc(id).set(Object.assign({ no, name: it.name, kind: it.kind, promDate: ymd8(it.promDate), effDate: ymd8(it.effDate), amendNo: `${it.kind} 제${it.no}호(${it.type})`, summary: `${it.type} (법제처 확인) — 주요 개정사항은 개정문을 확인해 입력하세요.`, articles: "", affected: docs, regDate: FL.today(), source: "법제처 API", note: "" }, stamp()), { merge: true });
+      const ph = LAWS.find(l => baseName(l.name) === it.name && sameNo(l, it) && !D(l.promDate));   /* 개정 관리에서 먼저 만든 빈 줄 */
+      const prev = LAWS.filter(l => l.name === it.name && l !== ph && D(l.promDate)).sort((a, b) => D(b.promDate) > D(a.promDate) ? 1 : -1)[0];
+      const docs = [...new Set((prev ? lawDocs(prev) : []).concat(ph ? lawDocs(ph) : []))];
+      if(!confirm(`'${it.name}' ${dd(ymd8(it.promDate))} 공포(${it.type})를 법규대장에 ${ph ? ph.no + '번(개정 관리에서 먼저 만든 줄)에 채워 넣습니다' : '등록합니다'}.\n영향 문서(이전 개정에서 가져옴): ${docs.length ? docs.join(", ") : "없음"}\n\n진행할까요?`)) return;
+      const no = ph ? String(ph.no) : String(Math.max(0, ...LAWS.map(l => parseFloat(l.no) || 0)) + 1), id = ph ? ph.id : "l_api_" + hash(it.name + it.promDate);
+      const rv = prev && /^\d+$/.test(String(prev.revNo || "")) ? String(+prev.revNo + 1).padStart(2, "0") : "";
+      try{ await db.collection("lw_laws").doc(id).set(Object.assign({ no, name: it.name, kind: it.kind, enactDate: prev ? prev.enactDate || "" : "", enactNo: prev ? prev.enactNo || "" : "", revNo: rv, promDate: ymd8(it.promDate), effDate: ymd8(it.effDate), amendNo: `${it.kind} 제${it.no}호(${it.type})`, summary: ph && ph.summary && !/자동 등록/.test(ph.summary) ? ph.summary : `${it.type} (법제처 확인) — 주요 개정사항은 개정문을 확인해 입력하세요.`, articles: ph ? ph.articles || "" : "", affected: docs, regDate: FL.today(), source: "법제처 API", note: ph ? ph.note || "" : "" }, stamp()), { merge: true });
         FL.show("l"); setTimeout(() => openLaw(id), 400); }catch(e){ FL.onErr(e); alert("등록하지 못했습니다."); }
     }
 
