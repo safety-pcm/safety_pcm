@@ -31,6 +31,10 @@ input,select{display:block;width:100%;margin-top:4px;padding:11px;border:1px sol
 .item{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid #e6eaee;font-size:14px}
 .item small{display:block;color:#6b7785}
 .item b{white-space:nowrap}
+.hint{font-size:12px;color:#6b7785;margin:0 0 10px}
+summary{font-weight:700;cursor:pointer}
+details[open] summary{margin-bottom:10px}
+#frame{position:fixed;left:-10000px;top:0;width:900px;height:1200px;border:0}
 .item button{border:0;background:none;color:#b3261e;font-size:13px;padding:0 0 0 6px}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -59,6 +63,8 @@ input,select{display:block;width:100%;margin-top:4px;padding:11px;border:1px sol
       <input type="file" id="cam" accept="image/*" capture="environment" hidden>
       <input type="file" id="alb" accept="image/*" hidden>
       <img id="preview" alt="선택한 영수증">
+      <button class="btn" id="ai" type="button" hidden>✨ AI로 영수증 읽기</button>
+      <div class="hint">AI가 읽은 값은 틀릴 수 있으니 확인 후 저장하세요.</div>
       <label>금액(원)<input id="amt" inputmode="numeric" placeholder="0"></label>
       <label>사용일자<input type="date" id="date"></label>
       <label>항목<select id="kind"></select></label>
@@ -72,6 +78,18 @@ input,select{display:block;width:100%;margin-top:4px;padding:11px;border:1px sol
       <div class="sum"><input type="month" id="month" aria-label="조회 월"><b id="total">0원</b></div>
       <div id="list"></div>
     </div>
+    <div class="card">
+      <button class="btn" id="print" type="button" disabled>🖨 명세서 인쇄 / PDF 저장</button>
+      <div class="hint" id="printHint">위에서 고른 월·사용자의 개인카드사용명세서와 영수증이 인쇄됩니다.</div>
+    </div>
+    <details class="card">
+      <summary>설정 · 내 Gemini API 키</summary>
+      <label>API 키<input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="붙여넣기"></label>
+      <div class="hint">이 폰에만 저장되고 서버에는 올리지 않습니다. 키는 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>에서 발급합니다. 사진은 Google로 전송되며, 무료 등급은 제품 개선에 쓰일 수 있으니 카드번호는 가리고 찍으세요.</div>
+      <button class="btn" id="keySave" type="button">키 저장</button>
+      <button class="btn ghost" id="keyDel" type="button">키 삭제</button>
+      <div class="msg" id="keyMsg"></div>
+    </details>
   </div>
 </main>
 <script>
@@ -82,21 +100,23 @@ const won = n => Math.round(Number(n) || 0).toLocaleString("ko-KR");
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const pad = n => String(n).padStart(2, "0");
 const today = () => { const d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
-let db, user, photo = "", unsub = null;
+let db, user, photo = "", aiPhoto = "", unsub = null, shown = 0, timer = null;
+const GEM = "https://generativelanguage.googleapis.com/v1beta";
+const myKey = () => { try{ return localStorage.getItem("mx_key_" + (user && user.uid)) || ""; }catch(_){ return ""; } };
 
 function view(id){ ["wait","login","app"].forEach(v => $(v).hidden = v !== id); $("logout").hidden = !user; }
 function say(text, cls){ $("msg").className = "msg " + (cls || ""); $("msg").textContent = text; }
 
 /* 사진은 PC 도구와 같은 크기(긴 변 900px)로 줄여 저장 */
-function shrink(file){
+function shrink(file, max, q){
   return new Promise((res, rej) => {
     const url = URL.createObjectURL(file), img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(url);
-      const r = Math.min(1, 900 / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement("canvas");
+      const r = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement("canvas");
       cv.width = Math.round(img.naturalWidth * r); cv.height = Math.round(img.naturalHeight * r);
       const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
-      res(cv.toDataURL("image/jpeg", .6));
+      res(cv.toDataURL("image/jpeg", q));
     };
     img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("image")); };
     img.src = url;
@@ -104,7 +124,7 @@ function shrink(file){
 }
 async function onFile(e){
   const f = e.target.files[0]; if(!f) return;
-  try{ photo = await shrink(f); $("preview").src = photo; $("preview").style.display = "block"; say(""); }
+  try{ photo = await shrink(f, 900, .6); aiPhoto = await shrink(f, 1400, .85); $("ai").hidden = !myKey(); $("preview").src = photo; $("preview").style.display = "block"; say(""); }
   catch(_){ say("사진을 읽지 못했습니다.", "err"); }
   e.target.value = "";
 }
@@ -122,11 +142,70 @@ async function save(){
   try{
     await batch.commit();
     const m = $("date").value.slice(0, 7);
-    ["amt","purpose","merch"].forEach(id => $(id).value = ""); photo = ""; $("preview").style.display = "none";
+    ["amt","purpose","merch"].forEach(id => $(id).value = ""); photo = aiPhoto = ""; $("preview").style.display = "none"; $("ai").hidden = true;
     say("저장했습니다.", "ok");
     if($("month").value !== m){ $("month").value = m; watch(); }
   }catch(e){ console.warn(e); say("저장하지 못했습니다.", "err"); }
   $("save").disabled = false;
+}
+
+/* AI 읽기: 본인이 등록한 키만 사용 */
+async function gem(path, body){
+  const r = await fetch(GEM + path, body ? { method:"POST", headers:{ "x-goog-api-key":myKey(), "Content-Type":"application/json" }, body:JSON.stringify(body) } : { headers:{ "x-goog-api-key":myKey() } });
+  if(!r.ok){ const e = new Error(r.status === 429 ? "AI 사용량 한도에 도달했습니다. 직접 입력해 주세요." : (r.status === 400 || r.status === 403) ? "API 키를 확인해 주세요." : "AI 호출에 실패했습니다. 직접 입력해 주세요."); e.status = r.status; throw e; }
+  return r.json();
+}
+async function readAI(){
+  $("ai").disabled = true; say("영수증을 읽는 중…");
+  const prompt = '한국 영수증 사진입니다. JSON 객체 하나만 답하세요: {"date":"YYYY-MM-DD","merchant":"상호","amount":결제금액(정수),"kind":"' + KINDS.join("|") + ' 중 하나"}. 읽을 수 없는 값은 추측하지 말고 빈 문자열로 두세요.';
+  try{
+    const ver = n => parseFloat((n.match(/gemini-([\d.]+)/) || [])[1]) || 0;
+    const names = ((await gem("/models?pageSize=200")).models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map(m => m.name.replace(/^models\//, "")).filter(n => /gemini.*flash/.test(n) && !/lite|image|tts|live|audio|preview|exp|thinking/.test(n)).sort((a, b) => ver(b) - ver(a)).slice(0, 4);
+    let out = null, last = new Error("사용할 수 있는 AI 모델이 없습니다. 직접 입력해 주세요.");
+    for(const m of names){
+      try{ out = await gem("/models/" + m + ":generateContent", { contents:[{ parts:[{ text:prompt }, { inline_data:{ mime_type:"image/jpeg", data:aiPhoto.split(",")[1] } }] }], generationConfig:{ responseMimeType:"application/json", temperature:0 } }); break; }
+      catch(e){ last = e; if(!(e.status === 404 || e.status === 429 || e.status >= 500)) break; }
+    }
+    if(!out) throw last;
+    let v = JSON.parse(out.candidates[0].content.parts.map(p => p.text || "").join("")); if(Array.isArray(v)) v = v[0];
+    const amt = String(v.amount || "").replace(/[^\d]/g, "");
+    if(amt) $("amt").value = won(amt);
+    if(/^\d{4}-\d{2}-\d{2}$/.test(v.date)) $("date").value = v.date;
+    if(KINDS.includes(v.kind)) $("kind").value = v.kind;
+    if(v.merchant) $("merch").value = v.merchant;
+    say("읽었습니다. 금액과 날짜를 확인해 주세요.", "ok");
+  }catch(e){ console.warn(e); say(e instanceof SyntaxError || e instanceof TypeError ? "영수증을 읽지 못했습니다. 직접 입력해 주세요." : e.message, "err"); }
+  $("ai").disabled = false;
+}
+
+/* 인쇄: 홈페이지 개인경비 도구를 화면 밖에 불러와 그 인쇄 버튼을 그대로 사용(양식 동일) */
+function loadFrame(){
+  if($("frame")) return;
+  const f = document.createElement("iframe"); f.id = "frame"; f.title = "인쇄용"; f.src = "../tools/expense.html?g=pay"; document.body.appendChild(f);
+}
+function readyPrint(){
+  clearInterval(timer); $("print").disabled = true;
+  const ym = $("month").value, pn = $("person").value;
+  if(!shown){ $("printHint").textContent = "인쇄할 내역이 없습니다."; return; }
+  loadFrame(); $("printHint").textContent = "인쇄 준비 중…";
+  let n = 0;
+  timer = setInterval(() => {
+    let ok = false;
+    try{
+      const w = $("frame").contentWindow;
+      ok = w.document.getElementById("btnPrint") && [...w.document.getElementById("stPerson").options].some(o => o.value === pn)
+        && w.eval("S").txns.filter(t => t.person === pn && String(t.date).startsWith(ym)).length === shown;
+    }catch(_){}
+    if(ok){ clearInterval(timer); $("print").disabled = false; $("printHint").textContent = ym + " " + pn + " · " + shown + "건 인쇄"; }
+    else if(++n > 60){ clearInterval(timer); $("printHint").textContent = "인쇄 준비가 안 됩니다. 앱을 다시 열어 주세요."; }
+  }, 300);
+}
+function doPrint(){
+  const d = $("frame").contentWindow.document, ym = $("month").value.split("-");
+  const pick = (id, v) => { const el = d.getElementById(id); el.value = v; return el.value === v; };
+  if(!pick("stYear", ym[0]) || !pick("stMonth", String(Number(ym[1]))) || !pick("stPerson", $("person").value)){ $("printHint").textContent = "해당 월을 선택할 수 없습니다. 홈페이지에서 인쇄해 주세요."; return; }
+  d.getElementById("btnPrint").click();
 }
 
 function watch(){
@@ -135,10 +214,12 @@ function watch(){
   unsub = db.collection("ex_txns").where("date", ">=", m + "-01").where("date", "<=", m + "-31").onSnapshot(s => {
     const rows = s.docs.map(d => ({ id:d.id, ...d.data() })).filter(t => t.person === $("person").value)
       .sort((a, b) => b.date.localeCompare(a.date) || (b.seq || 0) - (a.seq || 0));
+    shown = rows.length;
     $("total").textContent = won(rows.reduce((n, t) => n + (Number(t.amount) || 0), 0)) + "원";
     $("list").innerHTML = rows.length ? rows.map(t => `<div class="item"><div>${esc(t.desc)}${t.hasImg ? " 📎" : ""}<small>${esc(t.date)} ${esc(t.merchant || "")}</small></div>
       <div><b>${won(t.amount)}원</b>${t.src === "mobile" ? `<button data-del="${t.id}">삭제</button>` : ""}</div></div>`).join("")
       : '<div class="item">입력한 내역이 없습니다.</div>';
+    readyPrint();
   }, e => { console.warn(e); say("내역을 불러오지 못했습니다.", "err"); });
 }
 
@@ -150,6 +231,7 @@ async function start(){
   let last = ""; try{ last = localStorage.getItem("mx_person") || ""; }catch(_){}
   if(names.includes(last)) $("person").value = last;
   $("date").value = today(); $("month").value = today().slice(0, 7);
+  $("key").placeholder = myKey() ? "저장된 키 있음" : "붙여넣기";
   view("app"); watch();
 }
 
@@ -160,6 +242,10 @@ $("cam").onchange = onFile; $("alb").onchange = onFile;
 $("amt").oninput = e => { const v = e.target.value.replace(/[^\d]/g, ""); e.target.value = v ? won(v) : ""; };
 $("save").onclick = save;
 $("month").onchange = watch;
+$("ai").onclick = readAI;
+$("print").onclick = doPrint;
+$("keySave").onclick = () => { const k = $("key").value.trim(); if(!k) return; try{ localStorage.setItem("mx_key_" + user.uid, k); $("key").value = ""; $("keyMsg").textContent = "저장했습니다."; $("ai").hidden = !aiPhoto; }catch(_){ $("keyMsg").textContent = "저장하지 못했습니다."; } };
+$("keyDel").onclick = () => { try{ localStorage.removeItem("mx_key_" + user.uid); }catch(_){} $("ai").hidden = true; $("keyMsg").textContent = "삭제했습니다."; };
 $("list").onclick = async e => {
   const id = e.target.dataset && e.target.dataset.del;
   if(!id || !confirm("이 내역과 사진을 삭제할까요? 되돌릴 수 없습니다.")) return;
