@@ -26,8 +26,8 @@
    ========================================================================= */
 FL.start({
   key: "lw", title: "법규·문서 개정관리",
-  tabs: [["r", "개정 관리"], ["l", "법규대장"], ["d", "문서 현황"], ["b", "배포 기록"], ["c", "법령 확인"]],
-  hashMap: { rev: "r", law: "l", doc: "d", dist: "b", chk: "c" },
+  tabs: [["r", "개정 관리"], ["l", "법규대장"], ["d", "문서 현황"], ["b", "배포 기록"], ["c", "법령 확인"], ["m", "작업 내역(참고)"]],
+  hashMap: { rev: "r", law: "l", doc: "d", dist: "b", chk: "c", memo: "m" },
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc;
     document.head.insertAdjacentHTML("beforeend", "<style>main{max-width:1280px!important;margin-left:0!important}.lt{width:100%;border-collapse:collapse;font-size:12.5px}.lt th{background:var(--surface-2);border:1px solid var(--line);padding:6px 7px;white-space:nowrap;text-align:left;font-weight:700}.lt td{border:1px solid var(--line);padding:5px 7px;vertical-align:top}.lt tr.cl{cursor:pointer}.lt tr.cl:hover td{background:var(--surface-2)}.sm{font-size:12px;color:var(--ink-soft)}.chip{display:inline-block;margin:1px 3px 1px 0;padding:0 7px;border:1px solid var(--line);background:var(--surface-2);font-size:11.5px;white-space:nowrap}.cnt{display:inline-block;margin:0 8px 6px 0;padding:5px 11px;border:1px solid var(--line);background:var(--surface);font:600 12.5px var(--font);cursor:pointer}.cnt.on{border-color:var(--accent);background:var(--accent-soft)}.cnt b{font-size:14px}.g2{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}.g2 .w2{grid-column:span 2}.g2 .w3{grid-column:1/-1}.pn{border:2px solid var(--accent)}</style>");
@@ -44,7 +44,7 @@ FL.start({
     const tag = (t, extra) => t ? `<span class="tag ${tagCls[t] || ""}" style="${tagSty[t] || ""}${extra || ""}">${esc(t)}</span>` : "";
     const hash = s => { let h = 2166136261; for(const c of s){ h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
     const opt = (list, cur, blank) => (blank != null ? `<option value="">${esc(blank)}</option>` : "") + list.map(v => { const [val, lb] = Array.isArray(v) ? v : [v, v]; return `<option value="${esc(val)}"${String(val) === String(cur == null ? "" : cur) ? " selected" : ""}>${esc(lb)}</option>`; }).join("");
-    let DOCS = [], REVS = [], LAWS = [], DISTS = [];
+    let DOCS = [], REVS = [], LAWS = [], DISTS = [], ALL = [], MEMO = [];
     const docBy = no => DOCS.find(x => x.no === no);
     const docName = no => (docBy(no) || {}).name || "";
 
@@ -59,14 +59,16 @@ FL.start({
     const lawNoNum = l => { const m = /제\s*(\d+)\s*호/.exec(String(l.amendNo || l.enactNo || "")); return m ? String(+m[1]) : ""; };
     const lawUrl = (l, cur) => { const base = "https://www.law.go.kr/" + (isRule(l) ? "행정규칙" : "법령") + "/" + encodeURIComponent(baseName(l.name)), pd = D(l.promDate).replace(/-/g, ""), no = lawNoNum(l);
       return (!cur && no && pd) ? `${base}/(${no},${pd})` : base; };
-    const lawRevs = l => REVS.filter(r => r.lawNo && String(r.lawNo) === String(l.no));
+    /* 작업 내역(memo): 승인 전 초안 수정 기록. 대장(개정 관리·문서 현황)에는 넣지 않고, 같은 문서의 개정이 '배포 완료'되면 함께 반영된 것으로 봄 */
+    const memoSt = r => REVS.some(x => x.docNo === r.docNo && x.status === "배포 완료" && D(x.regDate) >= D(r.regDate)) ? "배포 완료" : r.status;
+    const lawRevs = l => ALL.filter(r => r.lawNo && String(r.lawNo) === String(l.no)).map(r => r.memo ? Object.assign({}, r, { status: memoSt(r) }) : r);
     const lawStatus = l => { const rv = lawRevs(l); if(!rv.length) return "해당 없음"; if(rv.every(r => r.status === "배포 완료")) return "반영 완료"; if(rv.every(r => r.status === "개정 예정")) return "개정 예정"; return "진행 중"; };
     const lawDocs = l => { const s = new Set((l.affected || [])); lawRevs(l).forEach(r => s.add(r.docNo)); return [...s].filter(Boolean).sort(); };
 
     /* ---------- 데이터 구독 ---------- */
     const sub = (name, set) => db.collection(name).onSnapshot(s => { set(s.docs.map(d => Object.assign({ id: d.id }, d.data()))); renderLists(); }, FL.onErr);
     sub("lw_docs", a => { DOCS = a.sort((x, y) => CATS.indexOf(x.cat) - CATS.indexOf(y.cat) || String(x.no).localeCompare(String(y.no), "ko", { numeric: true })); });
-    sub("lw_revisions", a => { REVS = a; });
+    sub("lw_revisions", a => { ALL = a; REVS = a.filter(r => !r.memo); MEMO = a.filter(r => r.memo); });
     sub("lw_laws", a => { LAWS = a.sort((x, y) => (parseFloat(y.no) || 0) - (parseFloat(x.no) || 0)); });
     sub("lw_dist", a => { DISTS = a; });
 
@@ -193,7 +195,7 @@ FL.start({
     }
     async function registerAffected(id){
       const l = LAWS.find(x => x.id === id); if(!l) return;
-      const miss = (l.affected || []).filter(no => !REVS.some(r => r.docNo === no && String(r.lawNo) === String(l.no)));
+      const miss = (l.affected || []).filter(no => !ALL.some(r => r.docNo === no && String(r.lawNo) === String(l.no)));
       if(!miss.length) return;
       if(!confirm(`'${l.name}' 영향 문서 ${miss.length}건을 '개정 예정'으로 등록합니다.\n(등록일 = 오늘, 목표일 = 시행일 ${dd(l.effDate) || "없음"})\n\n${miss.join("\n")}`)) return;
       const b = db.batch(); miss.forEach(no => b.set(db.collection("lw_revisions").doc(), { regDate: FL.today(), docNo: no, article: "", summary: `${l.name} 개정 반영 (${l.summary ? String(l.summary).slice(0, 60) : "내용 확인 필요"})`, reason: "법령 개정", basis: l.name, lawNo: String(l.no), target: D(l.effDate), status: "개정 예정", workFile: "", compared: "X", revNo: "", csoDate: "", distDate: "", note: "법규대장에서 등록", createdAt: FL.iso(), createdByName: ctx.name }));
@@ -332,7 +334,7 @@ FL.start({
     function showImp(){
       const host = $(IMP.kind === "p10" ? "v-r" : "v-l").querySelector(".pnh"); if(!host) return;
       if(IMP.kind === "p10"){
-        const exR = new Set(REVS.map(revKey)), newR = IMP.revs.filter(r => !exR.has(revKey(r))).length, exD = new Set(DOCS.map(d => d.no)), newD = IMP.docs.filter(d => !exD.has(d.no)).length;
+        const exR = new Set(ALL.map(revKey)), newR = IMP.revs.filter(r => !exR.has(revKey(r))).length, exD = new Set(DOCS.map(d => d.no)), newD = IMP.docs.filter(d => !exD.has(d.no)).length;
         host.innerHTML = `<div class="card pn"><h2>P-10 문서관리대장 가져오기 미리보기 <span class="sm" style="font-weight:400">${esc(IMP.fileName)}</span></h2>
           <table class="lt" style="max-width:560px"><tr><th>시트</th><th>파일</th><th>새로 추가</th><th>이미 있음</th></tr>
           <tr><td>개정 관리</td><td>${IMP.revs.length}건</td><td><b>${newR}건</b></td><td>${IMP.revs.length - newR}건</td></tr><tr><td>문서 현황</td><td>${IMP.docs.length}개</td><td><b>${newD}개</b></td><td>${IMP.docs.length - newD}개</td></tr><tr><td>배포 기록</td><td>${IMP.dists.length}건</td><td><b>${IMP.dists.length}건</b></td><td>-</td></tr></table>
@@ -365,7 +367,7 @@ FL.start({
       if(!IMP) return;
       const writes = [];
       if(IMP.kind === "p10"){
-        const ov = $("impOv") && $("impOv").checked, exR = new Set(REVS.map(revKey)), exD = new Set(DOCS.map(d => d.no));
+        const ov = $("impOv") && $("impOv").checked, exR = new Set(ALL.map(revKey)), exD = new Set(DOCS.map(d => d.no));
         IMP.docs.forEach(d => { if(exD.has(d.no) && !ov) return; const ex = docBy(d.no); writes.push([db.collection("lw_docs").doc(ex ? ex.id : FL.key(d.no)), Object.assign({}, d, stamp(), { source: "엑셀 가져오기" })]); });
         IMP.revs.forEach(r => { if(exR.has(revKey(r))) return; exR.add(revKey(r)); writes.push([db.collection("lw_revisions").doc("rv_" + hash(revKey(r))), Object.assign({}, r, { createdAt: FL.iso(), createdByName: ctx.name, source: "엑셀 가져오기" })]); });
         IMP.dists.forEach(x => writes.push([db.collection("lw_dist").doc("ds_" + hash(`${x.date}|${x.docNo}|${x.to}|${x.rev}`)), Object.assign({}, x, { createdAt: FL.iso(), createdByName: ctx.name })]));
@@ -490,7 +492,33 @@ FL.start({
     }
 
     /* ============================ 화면·이벤트 ============================ */
-    function renderLists(){ renderRev(); renderLaw(); renderDoc(); renderDist(); if(CHK) renderChk(); }
+    /* ============================ 작업 내역(참고) ============================
+       승인 전 초안 작업 중 고친 내용 기록. 문서관리대장(개정 관리)에는 CSO 승인 단위로 문서당 1줄만 남김(P-10 5.1.7) */
+    let MF = "";
+    function renderMemo(){
+      const host = $("v-m"); if(!host) return;
+      let rows = MEMO.slice().sort((a, b) => String(a.docNo).localeCompare(String(b.docNo), "ko", { numeric: true }) || (D(a.regDate) > D(b.regDate) ? 1 : -1));
+      const docs = [...new Set(rows.map(r => r.docNo))];
+      if(MF) rows = rows.filter(r => r.docNo === MF);
+      host.innerHTML = `<div class="card"><h2>작업 내역(참고) <span class="sm" style="font-weight:400">${MEMO.length}건 · 문서관리대장에는 넣지 않음</span></h2>
+        <p class="hint" style="margin-top:0">CSO 승인 전 초안을 만들며 고친 내용입니다. 승인 전에는 몇 번을 고쳐도 개정으로 보지 않고, 승인된 최종본만 '개정 관리'에 문서당 1줄로 기록합니다. 이 목록은 신구대비표 작성 근거로 씁니다.</p>
+        <div class="filters"><select id="mDoc"><option value="">문서 전체</option>${docs.map(n => `<option value="${esc(n)}"${n === MF ? " selected" : ""}>${esc(n)} ${esc(docName(n))}</option>`).join("")}</select><span style="flex:1"></span><button class="sbtn" data-act="memoPrint">출력 · 엑셀/PDF</button></div>
+        ${rows.length ? `<div style="overflow-x:auto"><table class="lt"><tr><th>등록일</th><th>문서번호</th><th>문서명</th><th>조항</th><th>수정 내용</th><th>사유</th><th>반영</th>${CAN ? "<th></th>" : ""}</tr>
+        ${rows.map(r => `<tr><td style="white-space:nowrap">${dd(r.regDate)}</td><td style="white-space:nowrap"><b>${esc(r.docNo)}</b></td><td>${esc(docName(r.docNo))}</td><td>${esc(r.article)}</td><td>${esc(r.summary)}${r.note ? `<div class="sm">${esc(r.note)}</div>` : ""}</td><td>${esc(r.reason)}</td><td>${tag(memoSt(r) === "배포 완료" ? "배포 완료" : "작성 중")}</td>${CAN ? `<td style="white-space:nowrap"><button class="sbtn" data-act="memoBack" data-id="${esc(r.id)}">대장으로</button></td>` : ""}</tr>`).join("")}</table></div>` : `<div class="empty">작업 내역이 없습니다.</div>`}</div>`;
+    }
+    function printMemo(){
+      const rows = MEMO.filter(r => !MF || r.docNo === MF).sort((a, b) => String(a.docNo).localeCompare(String(b.docNo), "ko", { numeric: true }) || (D(a.regDate) > D(b.regDate) ? 1 : -1));
+      FL.showDoc(`<div class="fm" style="font-size:7.5pt"><style>.fm thead{display:table-header-group}.fm td{vertical-align:top;word-break:keep-all;overflow-wrap:anywhere}</style><h1 style="font-size:15pt;letter-spacing:2pt">개정 작업 내역(참고)</h1>
+        <div class="meta"><span>CSO 승인 전 초안 수정 기록 — 문서관리대장(P-10 붙임 2) 아님</span><span>출력일 : ${dd(FL.today())}</span></div>
+        <table><colgroup><col style="width:4%"><col style="width:9%"><col style="width:13%"><col style="width:14%"><col style="width:13%"><col style="width:38%"><col style="width:9%"></colgroup><thead><tr><th>연번</th><th>등록일</th><th>문서번호</th><th>문서명</th><th>조항</th><th>수정 내용</th><th>사유</th></tr></thead>
+        <tbody>${rows.map((r, i) => `<tr><td style="text-align:center">${i + 1}</td><td style="text-align:center">${dd(r.regDate)}</td><td>${esc(r.docNo)}</td><td>${esc(docName(r.docNo))}</td><td>${esc(r.article)}</td><td>${esc(r.summary)}</td><td>${esc(r.reason)}</td></tr>`).join("") || `<tr><td colspan="7" style="text-align:center">내용 없음</td></tr>`}</tbody></table></div>`, true);
+    }
+    document.addEventListener("change", e => { if(e.target.id === "mDoc"){ MF = e.target.value; renderMemo(); } });
+    document.addEventListener("click", e => { const b = e.target.closest("[data-act]"); if(!b) return;
+      if(b.dataset.act === "memoPrint") printMemo();
+      else if(b.dataset.act === "memoBack" && confirm("이 줄을 문서관리대장(개정 관리)으로 되돌릴까요?")) db.collection("lw_revisions").doc(b.dataset.id).set({ memo: false }, { merge: true }).catch(FL.onErr); });
+
+    function renderLists(){ renderRev(); renderLaw(); renderDoc(); renderDist(); renderMemo(); if(CHK) renderChk(); }
     document.addEventListener("click", async e => {
       const b = e.target.closest("[data-act]"); if(!b || b.tagName === "SELECT") return; const a = b.dataset.act, id = b.dataset.id;
       if(a === "closeP"){ IMP = null; closePanel(); }
