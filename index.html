@@ -433,7 +433,6 @@ const MODES = {
         { id:"hq.dc", title:"지시전·공문", icon:"chat", key:"dc", url:"tools/directive.html" },
         { id:"hq.edu", title:"본사 교육·자격", icon:"cap", key:"ed", url:"tools/hq-edu.html" } ] },
       { label: "법무·거버넌스", items: [
-        { id:"hq.legal", title:"법률자문 미팅일지",     icon:"book", key:"lg", url:"tools/legal-meeting.html" },
         { id:"hq.rev",   title:"법규·문서 개정관리",     icon:"book", key:"lw", url:"tools/revision.html", hash:"rev" },
         { id:"hq.gov",   title:"안전보건 관리체계 문서", icon:"folder", key:"gv", url:"tools/gov-docs.html" },
         { id:"hq.rc",    title:"보존연한·양식 관리", icon:"folder", key:"rc", url:"tools/records.html" } ] }
@@ -472,8 +471,7 @@ const WIDGETS = {
     ],
     rail: [
       { id:"hqsched", title:"본사 점검 일정",          sk:"schedule", hint:"연간 업무 계획표의 이번 달·다음 달 일정이 표시됩니다", more:{label:"계획표", go:"hq.plan"} },
-      { id:"review",  title:"중대재해 이행점검 진행",   sk:"progress", hint:"이행점검 서류심사 진행 상황이 표시됩니다", more:{label:"더보기", go:"hq.review"} },
-      { id:"legal",   title:"최근 법률자문 일지",       sk:"list",     hint:"최근 자문 미팅 내용이 표시됩니다", more:{label:"더보기", go:"hq.legal"} }
+      { id:"review",  title:"중대재해 이행점검 진행",   sk:"progress", hint:"이행점검 서류심사 진행 상황이 표시됩니다", more:{label:"더보기", go:"hq.review"} }
     ]
   }
 };
