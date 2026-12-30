@@ -146,6 +146,7 @@
     <div class="toolbar">
       <button class="btn pri" id="btnNew" type="button" hidden>+ 새 회의록</button>
       <input id="q" type="search" placeholder="검색 (주요내용·참석자·장소)">
+      <select id="fScopeFilter"><option value="">내부·외부 전체</option><option value="내부">내부 회의</option><option value="외부">외부 회의</option></select>
       <select id="fKindFilter"><option value="">전체 회의</option></select>
       <select id="fYear"></select>
     </div>
@@ -162,7 +163,8 @@
     <div class="card">
       <h2>회의 개요</h2>
       <div class="grid">
-        <div class="s2"><label for="fKind">회의종류</label><input id="fKind" list="kindList" placeholder="목록에서 고르거나 직접 입력"><datalist id="kindList"></datalist></div>
+        <div><label for="fScope">구분</label><select id="fScope"><option value="내부">내부 회의</option><option value="외부">외부 회의</option></select></div>
+        <div><label for="fKind">회의종류</label><input id="fKind" list="kindList" placeholder="목록에서 고르거나 직접 입력"><datalist id="kindList"></datalist></div>
         <div><label for="fDate">일자</label><input id="fDate" type="date"></div>
         <div><label for="fTime">시간</label>
           <div style="display:flex;gap:4px;align-items:center"><input id="fStart" type="time"><span>~</span><input id="fEnd" type="time"></div></div>
@@ -246,7 +248,10 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp
 const pad = n => String(n).padStart(2, "0");
 const iso = () => new Date().toISOString();
 const WD = ["일","월","화","수","목","금","토"];
-const KINDS = ["주간 안전회의","월간 안전보건 회의","산업안전보건위원회","안전보건협의체","안전보건 경영회의","본사 실무회의","현장 점검 회의","외부 기관 회의","교육·설명회"];
+/* 구분: 내부 = 회사 직원만 참석(7-3-2 업무협의 회의록), 외부 = 외부 사람 참석(7-3-4 외부 의사소통 기록) */
+const scopeGuess = k => /외부|협력업체|자문|기관|발주|공단|작성업체|설명회/.test(k || "") ? "외부" : "내부";
+const scopeOf = m => m.scope || scopeGuess(m.kind);
+const KINDS = ["법무팀 회의","외부 법률자문","협력업체 회의","관계기관 협의","주간 안전회의","월간 안전보건 회의","산업안전보건위원회","안전보건협의체","안전보건 경영회의","본사 실무회의","현장 점검 회의","외부 기관 회의","교육·설명회"];
 const MAX_PHOTOS = 12;
 
 let db = null;
@@ -285,8 +290,8 @@ $("btnBack").addEventListener("click", () => {
    목록
    ========================================================================= */
 function filtered(){
-  const q = $("q").value.trim().toLowerCase(), k = $("fKindFilter").value, y = $("fYear").value;
-  return S.list.filter(m => (!k || m.kind === k) && (!y || String(m.date || "").startsWith(y)) &&
+  const q = $("q").value.trim().toLowerCase(), k = $("fKindFilter").value, y = $("fYear").value, sc = $("fScopeFilter").value;
+  return S.list.filter(m => (!sc || scopeOf(m) === sc) && (!k || m.kind === k) && (!y || String(m.date || "").startsWith(y)) &&
     (!q || [m.kind, m.summary, m.body, m.attendees, m.place, m.writer].join(" ").toLowerCase().includes(q)));
 }
 function renderFilters(){
@@ -308,27 +313,28 @@ function renderList(){
     return `<button class="mcard" data-id="${esc(m.id)}" type="button">
       <span class="mdate">${y ? `${Number(mo)}월 ${Number(d)}일<small>${y}년${m.start ? " · " + esc(m.start) : ""}</small>` : "—"}</span>
       <span style="min-width:0">
-        <span class="mmeta">${m.kind ? `<span class="tag kind">${esc(m.kind)}</span>` : ""}${esc(m.place || "")}${m.photoCount ? `<span class="tag">사진 ${m.photoCount}</span>` : ""}</span>
+        <span class="mmeta"><span class="tag">${scopeOf(m)}</span>${m.kind ? `<span class="tag kind">${esc(m.kind)}</span>` : ""}${esc(m.place || "")}${m.photoCount ? `<span class="tag">사진 ${m.photoCount}</span>` : ""}</span>
         <div class="mtopic">${esc(firstLine(m.summary) || firstLine(m.body)) || '<span style="color:var(--ink-faint)">내용 없음</span>'}</div>
       </span>
       <span class="mside">${esc(m.writer || m.createdByName || "")}</span>
     </button>`;
   }).join("");
 }
-["q", "fKindFilter", "fYear"].forEach(id => $(id).addEventListener("input", renderList));
+["q", "fScopeFilter", "fKindFilter", "fYear"].forEach(id => $(id).addEventListener("input", renderList));
 $("mlist").addEventListener("click", e => {
   const b = e.target.closest(".mcard"); if(!b) return;
   const m = S.list.find(x => x.id === b.dataset.id); if(m) openEditor(m);
 });
 $("btnNew").addEventListener("click", () => openEditor(null));
+$("fKind").addEventListener("change", () => { $("fScope").value = scopeGuess($("fKind").value); });
 
 /* =========================================================================
    작성·조회
    ========================================================================= */
-const FIELDS = { kind:"fKind", date:"fDate", start:"fStart", end:"fEnd", place:"fPlace", writer:"fWriter",
+const FIELDS = { scope:"fScope", kind:"fKind", date:"fDate", start:"fStart", end:"fEnd", place:"fPlace", writer:"fWriter",
                  attendees:"fAtt", summary:"fSummary" };
 function blank(){
-  return { id:null, kind:"", date:today(), start:"", end:"", place:"", writer:S.name, attendees:"",
+  return { id:null, scope:"내부", kind:"", date:today(), start:"", end:"", place:"", writer:S.name, attendees:"",
            summary:"", body:"" };
 }
 async function openEditor(m){
@@ -336,6 +342,7 @@ async function openEditor(m){
   S.cur._rm = [];
   S.photos = []; S.dirty = false;
   Object.entries(FIELDS).forEach(([k, id]) => { $(id).value = S.cur[k] || ""; });
+  $("fScope").value = scopeOf(S.cur);
   edLoad(S.cur.bodyHtml != null && S.cur.bodyHtml !== "" ? S.cur.bodyHtml : textToHtml(S.cur.body || ""));
   $("fBodyEd").contentEditable = canWrite() ? "true" : "false";
   $("edBar").hidden = !canWrite();
@@ -543,7 +550,7 @@ $("btnSave").addEventListener("click", async () => {
   try{
     const now = iso(), who = { updatedAt:now, updatedBy:S.user.uid, updatedByName:S.name };
     const ref = c.id ? db.collection("mt_minutes").doc(c.id) : db.collection("mt_minutes").doc();
-    const doc = { kind:c.kind, date:c.date, start:c.start, end:c.end, place:c.place, writer:c.writer,
+    const doc = { scope:c.scope || scopeGuess(c.kind), kind:c.kind, date:c.date, start:c.start, end:c.end, place:c.place, writer:c.writer,
                   attendees:c.attendees, summary:c.summary, body:c.body, bodyHtml:c.bodyHtml,
                   photoCount:S.photos.length, ...who };
     if(!c.id){ Object.assign(doc, { createdAt:now, createdBy:S.user.uid, createdByName:S.name }); await ref.set(doc); }
