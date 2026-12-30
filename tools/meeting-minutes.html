@@ -41,6 +41,14 @@
   body{font-family:var(--font);color:var(--ink);font-size:14px;line-height:1.55;-webkit-text-size-adjust:100%;padding-bottom:env(safe-area-inset-bottom,0px)}
   .bar{display:flex;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px;background:var(--surface);border-bottom:3px solid var(--accent);position:sticky;top:0;z-index:20}
   .bar h1{font-size:15px;margin:0;font-weight:800;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar h1{flex:none}
+  .mtabs{display:flex;gap:2px;flex:1}
+  .mtabs button{border:none;background:none;padding:6px 14px;font:700 14px var(--font);color:var(--ink-soft);cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-13px}
+  .mtabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
+  .adv{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}
+  .adv b{margin-right:6px}
+  .adv span{border:1px solid var(--line);padding:2px 8px;background:var(--surface-2)}
+  .adv span.over{border-color:var(--bad);color:var(--bad)}
   .role{font-size:11.5px;color:var(--ink-soft);white-space:nowrap}
   .banner{margin:12px 16px 0;padding:10px 14px;background:var(--hazard-soft);border:1px solid var(--hazard);font-size:13px}
   .banner[hidden]{display:none}
@@ -136,6 +144,7 @@
 <body>
 <div class="bar">
   <h1>회의록</h1>
+  <nav class="mtabs" id="mtabs"><button type="button" data-s="내부" class="on">내부 회의</button><button type="button" data-s="외부">외부 회의</button></nav>
   <span class="role" id="roleBadge"></span>
 </div>
 <div class="banner" id="banner" hidden></div>
@@ -146,10 +155,10 @@
     <div class="toolbar">
       <button class="btn pri" id="btnNew" type="button" hidden>+ 새 회의록</button>
       <input id="q" type="search" placeholder="검색 (주요내용·참석자·장소)">
-      <select id="fScopeFilter"><option value="">내부·외부 전체</option><option value="내부">내부 회의</option><option value="외부">외부 회의</option></select>
       <select id="fKindFilter"><option value="">전체 회의</option></select>
       <select id="fYear"></select>
     </div>
+    <div class="card adv" id="advBox" hidden></div>
     <div class="mlist" id="mlist"><div class="card empty">불러오는 중…</div></div>
   </section>
 
@@ -170,6 +179,7 @@
           <div style="display:flex;gap:4px;align-items:center"><input id="fStart" type="time"><span>~</span><input id="fEnd" type="time"></div></div>
         <div class="s2"><label for="fPlace">장소</label><input id="fPlace" placeholder="예: 본사 3층 회의실"></div>
         <div class="s2"><label for="fWriter">작성자</label><input id="fWriter"></div>
+        <div id="hoursBox" hidden><label for="fHours">자문시간(시간)</label><input id="fHours" type="number" min="0" step="0.25" placeholder="비우면 시작·종료로 계산"></div>
         <div class="s4"><label for="fAtt">참석자</label><textarea id="fAtt" rows="2" placeholder="예: 박건률 CSO, 오병삼 부장, 박철민 차장, 서경포 과장"></textarea></div>
       </div>
     </div>
@@ -251,11 +261,15 @@ const WD = ["일","월","화","수","목","금","토"];
 /* 구분: 내부 = 회사 직원만 참석(7-3-2 업무협의 회의록), 외부 = 외부 사람 참석(7-3-4 외부 의사소통 기록) */
 const scopeGuess = k => /외부|협력업체|자문|기관|발주|공단|작성업체|설명회/.test(k || "") ? "외부" : "내부";
 const scopeOf = m => m.scope || scopeGuess(m.kind);
+const isAdv = k => /자문/.test(k || "");
+const ADV_MONTH = 10;   // 외부 법률자문 월 계약 시간
+const calcHours = (a, b) => { if(!a || !b) return null; const [h1, m1] = a.split(":").map(Number), [h2, m2] = b.split(":").map(Number); const v = (h2 * 60 + m2 - h1 * 60 - m1) / 60; return v > 0 ? Math.round(v * 100) / 100 : null; };
+const hoursOf = m => m.hours != null && m.hours !== "" ? Number(m.hours) : calcHours(m.start, m.end);
 const KINDS = ["법무팀 회의","외부 법률자문","협력업체 회의","관계기관 협의","주간 안전회의","월간 안전보건 회의","산업안전보건위원회","안전보건협의체","안전보건 경영회의","본사 실무회의","현장 점검 회의","외부 기관 회의","교육·설명회"];
 const MAX_PHOTOS = 12;
 
 let db = null;
-const S = { user:null, role:"pending", lv:null, name:"", list:[], cur:null, photos:[], dirty:false };
+const S = { scope:"내부", user:null, role:"pending", lv:null, name:"", list:[], cur:null, photos:[], dirty:false };
 
 function canWrite(){ return S.lv === "write" || S.lv === "delete"; }
 function canDelete(){ return S.lv === "delete"; }
@@ -290,12 +304,12 @@ $("btnBack").addEventListener("click", () => {
    목록
    ========================================================================= */
 function filtered(){
-  const q = $("q").value.trim().toLowerCase(), k = $("fKindFilter").value, y = $("fYear").value, sc = $("fScopeFilter").value;
-  return S.list.filter(m => (!sc || scopeOf(m) === sc) && (!k || m.kind === k) && (!y || String(m.date || "").startsWith(y)) &&
+  const q = $("q").value.trim().toLowerCase(), k = $("fKindFilter").value, y = $("fYear").value;
+  return S.list.filter(m => scopeOf(m) === S.scope && (!k || m.kind === k) && (!y || String(m.date || "").startsWith(y)) &&
     (!q || [m.kind, m.summary, m.body, m.attendees, m.place, m.writer].join(" ").toLowerCase().includes(q)));
 }
 function renderFilters(){
-  const kinds = Array.from(new Set(S.list.map(m => m.kind).filter(Boolean))).sort();
+  const kinds = Array.from(new Set(S.list.filter(m => scopeOf(m) === S.scope).map(m => m.kind).filter(Boolean))).sort();
   const curK = $("fKindFilter").value;
   $("fKindFilter").innerHTML = `<option value="">전체 회의</option>` + kinds.map(k => `<option${k === curK ? " selected" : ""}>${esc(k)}</option>`).join("");
   const years = Array.from(new Set(S.list.map(m => String(m.date || "").slice(0, 4)).filter(Boolean))).sort().reverse();
@@ -304,7 +318,7 @@ function renderFilters(){
   $("kindList").innerHTML = Array.from(new Set(KINDS.concat(kinds))).map(k => `<option value="${esc(k)}">`).join("");
 }
 function renderList(){
-  renderFilters();
+  renderFilters(); renderAdv();
   const el = $("mlist"), ms = filtered();
   if(!S.list.length){ el.innerHTML = `<div class="card empty">아직 작성된 회의록이 없습니다.${canWrite() ? "<br>‘+ 새 회의록’을 눌러 첫 회의록을 작성해 보세요." : ""}</div>`; return; }
   if(!ms.length){ el.innerHTML = `<div class="card empty">조건에 맞는 회의록이 없습니다.</div>`; return; }
@@ -313,20 +327,35 @@ function renderList(){
     return `<button class="mcard" data-id="${esc(m.id)}" type="button">
       <span class="mdate">${y ? `${Number(mo)}월 ${Number(d)}일<small>${y}년${m.start ? " · " + esc(m.start) : ""}</small>` : "—"}</span>
       <span style="min-width:0">
-        <span class="mmeta"><span class="tag">${scopeOf(m)}</span>${m.kind ? `<span class="tag kind">${esc(m.kind)}</span>` : ""}${esc(m.place || "")}${m.photoCount ? `<span class="tag">사진 ${m.photoCount}</span>` : ""}</span>
+        <span class="mmeta"><span class="tag">${scopeOf(m)}</span>${m.kind ? `<span class="tag kind">${esc(m.kind)}</span>` : ""}${esc(m.place || "")}${m.photoCount ? `<span class="tag">사진 ${m.photoCount}</span>` : ""}${isAdv(m.kind) && hoursOf(m) != null ? `<span class="tag">자문 ${hoursOf(m)}시간</span>` : ""}</span>
         <div class="mtopic">${esc(firstLine(m.summary) || firstLine(m.body)) || '<span style="color:var(--ink-faint)">내용 없음</span>'}</div>
       </span>
       <span class="mside">${esc(m.writer || m.createdByName || "")}</span>
     </button>`;
   }).join("");
 }
-["q", "fScopeFilter", "fKindFilter", "fYear"].forEach(id => $(id).addEventListener("input", renderList));
+["q", "fKindFilter", "fYear"].forEach(id => $(id).addEventListener("input", renderList));
 $("mlist").addEventListener("click", e => {
   const b = e.target.closest(".mcard"); if(!b) return;
   const m = S.list.find(x => x.id === b.dataset.id); if(m) openEditor(m);
 });
+$("mtabs").addEventListener("click", e => {
+  const b = e.target.closest("button[data-s]"); if(!b) return;
+  if(S.cur && S.dirty && !confirm("저장하지 않은 내용이 있습니다. 목록으로 갈까요?")) return;
+  S.scope = b.dataset.s; document.querySelectorAll("#mtabs button").forEach(x => x.classList.toggle("on", x === b));
+  $("fKindFilter").value = ""; S.dirty = false; S.cur = null; showView("list"); renderList();
+});
+function renderAdv(){
+  const box = $("advBox"), y = $("fYear").value || String(new Date().getFullYear());
+  const rows = S.list.filter(m => scopeOf(m) === "외부" && isAdv(m.kind) && String(m.date || "").startsWith(y));
+  if(S.scope !== "외부" || !rows.length){ box.hidden = true; return; }
+  const by = {}; rows.forEach(m => { const mo = Number(String(m.date).slice(5, 7)); by[mo] = (by[mo] || 0) + (hoursOf(m) || 0); });
+  const tot = Object.values(by).reduce((a, b) => a + b, 0);
+  box.innerHTML = `<b>${y}년 외부 법률자문 시간</b>` + Object.keys(by).map(Number).sort((a, b) => a - b).map(mo => `<span class="${by[mo] > ADV_MONTH ? "over" : ""}">${mo}월 ${Math.round(by[mo] * 100) / 100}h / ${ADV_MONTH}h</span>`).join("") + `<span>합계 ${Math.round(tot * 100) / 100}h</span>`;
+  box.hidden = false;
+}
 $("btnNew").addEventListener("click", () => openEditor(null));
-$("fKind").addEventListener("change", () => { $("fScope").value = scopeGuess($("fKind").value); });
+$("fKind").addEventListener("change", () => { $("fScope").value = scopeGuess($("fKind").value); $("hoursBox").hidden = !isAdv($("fKind").value); });
 
 /* =========================================================================
    작성·조회
@@ -334,7 +363,7 @@ $("fKind").addEventListener("change", () => { $("fScope").value = scopeGuess($("
 const FIELDS = { scope:"fScope", kind:"fKind", date:"fDate", start:"fStart", end:"fEnd", place:"fPlace", writer:"fWriter",
                  attendees:"fAtt", summary:"fSummary" };
 function blank(){
-  return { id:null, scope:"내부", kind:"", date:today(), start:"", end:"", place:"", writer:S.name, attendees:"",
+  return { id:null, scope:S.scope, kind:"", date:today(), start:"", end:"", place:"", writer:S.name, attendees:"",
            summary:"", body:"" };
 }
 async function openEditor(m){
@@ -343,6 +372,7 @@ async function openEditor(m){
   S.photos = []; S.dirty = false;
   Object.entries(FIELDS).forEach(([k, id]) => { $(id).value = S.cur[k] || ""; });
   $("fScope").value = scopeOf(S.cur);
+  $("fHours").value = S.cur.hours == null ? "" : S.cur.hours; $("hoursBox").hidden = !isAdv(S.cur.kind);
   edLoad(S.cur.bodyHtml != null && S.cur.bodyHtml !== "" ? S.cur.bodyHtml : textToHtml(S.cur.body || ""));
   $("fBodyEd").contentEditable = canWrite() ? "true" : "false";
   $("edBar").hidden = !canWrite();
@@ -369,6 +399,7 @@ async function openEditor(m){
 function collect(){
   const c = Object.assign({}, S.cur);
   Object.entries(FIELDS).forEach(([k, id]) => { c[k] = $(id).value.trim(); });
+  const hv = $("fHours").value.trim(); c.hours = isAdv(c.kind) ? (hv === "" ? calcHours(c.start, c.end) : Number(hv)) : null;
   c.bodyHtml = edHtml();
   c.body = edPlain();
   return c;
@@ -550,7 +581,7 @@ $("btnSave").addEventListener("click", async () => {
   try{
     const now = iso(), who = { updatedAt:now, updatedBy:S.user.uid, updatedByName:S.name };
     const ref = c.id ? db.collection("mt_minutes").doc(c.id) : db.collection("mt_minutes").doc();
-    const doc = { scope:c.scope || scopeGuess(c.kind), kind:c.kind, date:c.date, start:c.start, end:c.end, place:c.place, writer:c.writer,
+    const doc = { scope:c.scope || scopeGuess(c.kind), hours:c.hours == null ? null : c.hours, kind:c.kind, date:c.date, start:c.start, end:c.end, place:c.place, writer:c.writer,
                   attendees:c.attendees, summary:c.summary, body:c.body, bodyHtml:c.bodyHtml,
                   photoCount:S.photos.length, ...who };
     if(!c.id){ Object.assign(doc, { createdAt:now, createdBy:S.user.uid, createdByName:S.name }); await ref.set(doc); }
