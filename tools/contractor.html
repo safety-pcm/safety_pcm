@@ -16,7 +16,8 @@
 <script>
 /* =========================================================================
    협력업체 관리 (도구 키: ct, 컬렉션 ct_partners)  — 파일철 8-2
-   - 협력업체 1곳 = 문서 1개. 공종·계약 정보, 안전보건관리계획서·안전수칙 준수 서약서 접수일, 반기 평가 점수를 기록합니다.
+   - 협력업체 1곳 = 문서 1개. 공종·계약 정보, 안전보건 인증서 또는 안전수준평가 결과 보유 여부(cert: 있음/없음/확인 전, certKind 종류·등급), 반기 평가 점수를 기록합니다.
+   - 계획서·서약서 접수일(planDate·pledgeDate)은 2026.12.31부터 받지 않음(기존 값은 남겨 둠).
    - 선임 현황 대장(ap_records)에 같은 회사명으로 등록된 안전보건 관계자 수를 함께 보여 줍니다(회사명이 같아야 연결됩니다).
    - 서류 미접수·반기 평가 누락은 본사 「현장 현황 집계」에 표시됩니다.
    ========================================================================= */
@@ -27,20 +28,29 @@ FL.start({
     const { db } = ctx, $ = FL.$, esc = FL.esc, num = FL.num;
     let LIST = [], AP = [], F = null;
     const hy = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() < 6 ? "상반기" : "하반기"}`; };
-    const blank = () => ({ id: "", site: "", name: "", trade: "", boss: "", tel: "", amount: "", start: "", end: "", active: true, planDate: "", pledgeDate: "", evals: [], note: "" });
+    const blank = () => ({ id: "", site: "", name: "", trade: "", boss: "", tel: "", amount: "", start: "", end: "", active: true, cert: "", certKind: "", evals: [], note: "" });
     $("v-n").innerHTML = `<div class="card"><h2>협력업체 등록·평가</h2><div id="fForm"></div></div>`;
     $("v-l").innerHTML = `<div class="card"><h2>협력업체 현황</h2><div class="row2"><div><label class="first">현장</label><select id="lSite"></select></div><div><label class="first">보기</label><select id="lAct"><option value="1">진행 중인 업체</option><option value="">종료 포함 전체</option></select></div></div><div id="lBody"></div></div>`;
     const inp = (k, l, t) => `<div><label>${l}</label><input data-k="${k}" ${t ? `type="${t}"` : ""} value="${esc(F[k] || "")}"></div>`;
     function renderForm(){
-      $("fForm").innerHTML = `<div class="row2"><div><label class="first">현장</label><select data-k="site" id="fSite"></select></div>${inp("name", "업체명(선임 현황 대장의 회사명과 같게)")}</div>
-        <div class="row3">${inp("trade", "공종")}${inp("boss", "대표·현장대리인")}${inp("tel", "연락처")}</div><div class="row3">${inp("amount", "계약금액(원)")}${inp("start", "공사 시작", "date")}${inp("end", "공사 종료", "date")}</div>
-        <h3>안전보건 서류 접수</h3><div class="row2">${inp("planDate", "안전보건관리계획서 접수일", "date")}${inp("pledgeDate", "안전수칙 준수 서약서 접수일", "date")}</div>
+      const site = F.site || FL.defSite(), mine = LIST.filter(r => r.site === site).sort((a, c) => (a.active === false) - (c.active === false) || String(a.name).localeCompare(String(c.name), "ko"));
+      $("fForm").innerHTML = `<div style="background:var(--surface-2,#f3f5f7);border:1px solid var(--line);padding:10px;margin-bottom:10px"><label class="first">등록된 업체 불러오기 (협력업체 현황)</label>
+        <select id="fPick"><option value="">— 새 업체 등록 —</option>${mine.map(r => `<option value="${esc(r.id)}"${r.id === F.id ? " selected" : ""}>${esc(r.name)} · ${esc(r.trade || "")}${r.active === false ? " (종료)" : ""}</option>`).join("")}</select>
+        <div class="hint" style="margin-top:4px">${F.id ? "불러온 업체를 수정하는 중입니다. 저장하면 이 업체 정보가 바뀝니다." : "업체를 고르면 아래 칸에 등록 내용이 채워집니다. 고르지 않으면 새 업체로 등록합니다."}</div></div>
+        <div class="row2"><div><label class="first">현장</label><select data-k="site" id="fSite"></select></div>${inp("name", "업체명(선임 현황 대장의 회사명과 같게)")}</div>
+        <div class="row3">${inp("trade", "공종")}${inp("boss", "대표·현장대리인")}${inp("tel", "연락처")}</div><div class="row3"><div><label>계약금액(원)</label><input data-k="amount" inputmode="numeric" value="${F.amount ? Number(String(F.amount).replace(/[^\d]/g, "")).toLocaleString("ko-KR") : ""}"></div>${inp("start", "공사 시작", "date")}${inp("end", "공사 종료", "date")}</div>
+        <h3>안전보건 인증·안전수준평가 확인</h3><div class="row2"><div><label>인증서 또는 안전수준평가 결과</label><select data-k="cert">${[["", "확인 전"], ["있음", "있음"], ["없음", "없음"]].map(([v, t]) => `<option value="${v}"${(F.cert || "") === v ? " selected" : ""}>${t}</option>`).join("")}</select></div>${inp("certKind", "종류·등급 (예: ISO 45001, KOSHA-MS, SA 등급)")}</div>
         <h3>반기 평가</h3>${F.evals.map((v, i) => `<div class="row4" data-i="${i}" style="margin-bottom:6px"><input data-e="period" value="${esc(v.period)}" placeholder="예: 2026-하반기"><input data-e="score" type="number" min="0" max="100" value="${esc(v.score)}" placeholder="점수(100점)"><input data-e="date" type="date" value="${esc(v.date)}"><div style="display:flex;gap:6px"><input data-e="memo" value="${esc(v.memo || "")}" placeholder="조치·메모"><button class="sbtn" type="button" data-act="rmE">삭제</button></div></div>`).join("")}
         <div class="btns"><button class="sbtn" type="button" data-act="addE">반기 평가 추가</button></div>
         <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-k="active"${F.active ? " checked" : ""}>진행 중인 업체(종료 시 해제)</label><label>비고</label><textarea data-k="note">${esc(F.note || "")}</textarea><button class="primary" type="button" data-act="save">저장</button>`;
-      FL.fillSite($("fSite")); if(!F.site && $("fSite").options.length) F.site = $("fSite").value; $("fSite").value = F.site; if(!ctx.canWrite()) $("fForm").querySelectorAll("input,select,textarea,button").forEach(x => x.disabled = true);
+      FL.fillSite($("fSite")); setTimeout(() => { const w = $("fSite") && $("fSite").parentElement; if(w && $("fSite").style.display === "none"){ w.style.display = "none"; w.parentElement.style.gridTemplateColumns = "1fr"; } }, 0); if(!F.site && $("fSite").options.length) F.site = $("fSite").value; $("fSite").value = F.site; if(!ctx.canWrite()) $("fForm").querySelectorAll("input,select,textarea,button").forEach(x => x.disabled = true);
     }
-    $("fForm").addEventListener("input", e => { const k = e.target.dataset.k, m = e.target.dataset.e; if(k) F[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value; else if(m) F.evals[+e.target.closest("[data-i]").dataset.i][m] = e.target.value; });
+    $("fForm").addEventListener("change", e => {
+      if(e.target.id === "fPick"){ const r = LIST.find(x => x.id === e.target.value); F = r ? FL.clone(r) : { ...blank(), site: F.site }; F.evals = F.evals || []; renderForm(); return; }
+      if(e.target.dataset.k === "cert") F.cert = e.target.value;
+      if(e.target.id === "fSite" && !F.id) renderForm();
+    });
+    $("fForm").addEventListener("input", e => { const k = e.target.dataset.k, m = e.target.dataset.e; if(k === "amount"){ const d = e.target.value.replace(/[^\d]/g, ""); F.amount = d; e.target.value = d ? Number(d).toLocaleString("ko-KR") : ""; } else if(k) F[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value; else if(m) F.evals[+e.target.closest("[data-i]").dataset.i][m] = e.target.value; });
     $("fForm").addEventListener("click", async e => {
       const b = e.target.closest("[data-act]"); if(!b) return;
       if(b.dataset.act === "addE"){ F.evals.push({ period: hy(), score: "", date: FL.today(), memo: "" }); renderForm(); }
@@ -54,14 +64,14 @@ FL.start({
     });
     async function load(){
       try{ const [a, b] = await Promise.all([db.collection("ct_partners").orderBy("createdAt", "desc").limit(500).get(), db.collection("ap_records").orderBy("appointDate", "desc").limit(500).get()]);
-        LIST = a.docs.map(d => ({ ...d.data(), id: d.id })); AP = b.docs.map(d => d.data()); FL.banner(""); }catch(e){ FL.onErr(e); } renderList();
+        LIST = a.docs.map(d => ({ ...d.data(), id: d.id })); AP = b.docs.map(d => d.data()); FL.banner(""); }catch(e){ FL.onErr(e); } renderList(); if(F && !F.id) renderForm();
     }
     const apN = r => AP.filter(x => x.site === r.site && (x.company === r.name || x.dept === r.name) && (!x.dismissDate || x.dismissDate > FL.today())).length;
     function renderList(){
       const s = $("lSite").value, act = $("lAct").value, rows = LIST.filter(r => (!s || r.site === s) && (!act || r.active !== false));
       $("lBody").innerHTML = rows.length ? rows.map(r => { const ev = (r.evals || []).slice().sort((a, c) => String(c.period).localeCompare(String(a.period)))[0], n = apN(r);
         return `<div style="border:1px solid var(--line);padding:10px;margin-top:8px" data-id="${esc(r.id)}"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b style="flex:1;min-width:180px">${esc(r.name)} <span style="font-weight:400;color:var(--ink-soft)">${esc(r.site)} · ${esc(r.trade || "")}</span></b>
-        ${r.active === false ? `<span class="tag off">종료</span>` : ""}${!r.planDate ? `<span class="tag warn">계획서 미접수</span>` : ""}${!r.pledgeDate ? `<span class="tag warn">서약서 미접수</span>` : ""}${n ? `<span class="tag good">선임 ${n}명</span>` : `<span class="tag off">선임 연결 없음</span>`}</div>
+        ${r.active === false ? `<span class="tag off">종료</span>` : ""}${r.cert === "있음" ? `<span class="tag good">인증·평가 있음${r.certKind ? " · " + esc(r.certKind) : ""}</span>` : r.cert === "없음" ? `<span class="tag bad">인증·평가 없음</span>` : `<span class="tag warn">인증·평가 확인 전</span>`}${n ? `<span class="tag good">선임 ${n}명</span>` : `<span class="tag off">선임 연결 없음</span>`}</div>
         <div style="font-size:12px;color:var(--ink-soft)">${ev ? `최근 평가 ${esc(ev.period)} · ${esc(ev.score)}점` : "반기 평가 없음"}${r.start ? ` · 공사 ${esc(r.start)} ~ ${esc(r.end || "")}` : ""}</div>
         <div class="btns"><button class="sbtn" type="button" data-act="open">열기·수정</button>${ctx.canDelete() ? `<button class="sbtn" type="button" data-act="del">삭제</button>` : ""}</div></div>`; }).join("") : `<div class="empty">등록된 협력업체가 없습니다.</div>`;
     }
@@ -71,7 +81,7 @@ FL.start({
       else if(b.dataset.act === "del"){ if(!ctx.canDelete() || !confirm("이 협력업체 기록을 삭제할까요?")) return; try{ await db.collection("ct_partners").doc(id).delete(); LIST = LIST.filter(x => x.id !== id); renderList(); }catch(err){ FL.onErr(err); } }
     });
     $("lSite").onchange = renderList; $("lAct").onchange = renderList;
-    FL.onSites(() => { FL.fillSite($("lSite"), true); if(F){ const v = F.site; FL.fillSite($("fSite")); if(!v && $("fSite").options.length) F.site = $("fSite").value; $("fSite").value = F.site; } });
+    FL.onSites(() => { FL.fillSite($("lSite"), true); if(F && !F.id) renderForm(); else if(F){ const v = F.site; FL.fillSite($("fSite")); if(!v && $("fSite").options.length) F.site = $("fSite").value; $("fSite").value = F.site; } });
     F = blank(); renderForm(); load();
   }
 });

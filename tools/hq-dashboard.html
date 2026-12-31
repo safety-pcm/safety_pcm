@@ -111,8 +111,8 @@ FL.start({
           if(!d || !d.date || d.date < hs) r.flags.push(["warn", `${hl} ${n}(${c}) 미확인 — 현장 서류 현황에 작성일 입력 필요`]); }); }
       /* 협력업체(8-2) */
       const ct = D.ct.filter(x => x.site === site && x.active !== false), hy = t.slice(0, 4) + (+t.slice(5, 7) <= 6 ? "-상반기" : "-하반기"); r.ctN = ct.length;
-      r.ctDoc = ct.filter(x => !x.planDate || !x.pledgeDate).length; r.ctEval = ct.filter(x => !(x.evals || []).some(e => e.period === hy)).length;
-      if(r.ctDoc) r.flags.push(["warn", `협력업체 안전서류 미접수 ${r.ctDoc}곳`]);
+      r.ctDoc = ct.filter(x => x.cert !== "있음").length; r.ctEval = ct.filter(x => !(x.evals || []).some(e => e.period === hy)).length;
+      if(r.ctDoc) r.flags.push(["warn", `협력업체 인증·안전수준평가 미확인·없음 ${r.ctDoc}곳`]);
       if(r.ctEval) r.flags.push(["warn", `협력업체 ${hy} 평가 미실시 ${r.ctEval}곳`]);
       /* 목표·세부추진계획(6-3) */
       r.gp = D.gp.find(x => x.site === site && String(x.year) === t.slice(0, 4)) || null;
@@ -160,7 +160,7 @@ FL.start({
           <td style="${td}">${r.mrOk ? chip("good", r.mrLast) : chip("warn", "미작성")}</td>
           <td style="${td}">${r.cl ? `${esc(r.cl.period)}<div style="font-size:11px">서류 ${esc(r.cl.docScore)}/${esc(r.cl.docMax)} · 지적 ${esc(r.cl.fldCount)}</div>` : `<span style="color:var(--ink-faint)">기록 없음</span>`}</td>
           <td style="${td}">${r.acN ? `${r.acN}건${r.acOpen ? `<div>${chip("warn", "미이행 " + r.acOpen)}</div>` : ""}` : "-"}</td>
-          <td style="${td}">${r.ctN ? `${r.ctN}곳${r.ctDoc || r.ctEval ? `<div style="font-size:11px">서류 ${r.ctDoc} · 평가 ${r.ctEval} 미비</div>` : ""}` : "-"}</td>
+          <td style="${td}">${r.ctN ? `${r.ctN}곳${r.ctDoc || r.ctEval ? `<div style="font-size:11px">인증 ${r.ctDoc} · 평가 ${r.ctEval} 미비</div>` : ""}` : "-"}</td>
           <td style="${td}">${r.dsN ? `서류 ${r.dsN}건${r.dsOver ? `<div>${chip("warn", "경과 " + r.dsOver)}</div>` : ""}` : "서류 -"}<div style="font-size:11px">${r.plSt ? "방침 " + (r.plSt === "게시 완료" ? "게시 ✔" : esc(r.plSt)) + " · " : ""}${r.gp ? "추진계획 달성 " + (r.gp.pct >= 0 ? r.gp.pct + "%" : "작성") : "추진계획 없음"}</div></td></tr>`).join("") || `<tr><td style="${td}" colspan="11">등록된 현장이 없습니다.</td></tr>`}
         </table></div></div>`;
     }
