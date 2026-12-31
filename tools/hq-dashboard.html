@@ -50,7 +50,8 @@ FL.start({
       try{ const s = await db.collection("dr_audit").get(); ex.aud = s.docs.map(d => ({ id: d.id, ...d.data() })); }catch(e){}
       try{ const s = await db.collection(FU.COL).get(); ex.fu = s.docs.map(d => ({ id: d.id, ...d.data() })); }catch(e){ failed.push("후속조치 대장"); }
       try{ const s = await db.collection("mg_reviews").doc(String(new Date().getFullYear())).get(); ex.mg = s.exists ? s.data() : null; }catch(e){}
-      D = { ap, dl, pt, ca, si, mr, cl, ss, ac, ds, ct, gp, pl, pls, pm: pm.filter(x => x.id !== "_config"), po, pcCfg, ex }; loadedAt = FL.nowInput().replace("T", " "); busy = false; render();
+      const co = {}; try{ const s = await db.collection("ct_partners").where("isCompany", "==", true).get(); s.docs.forEach(d => { const x = d.data(); if(x.key) co[x.key] = x; }); }catch(e){}
+      D = { co, ap, dl, pt, ca, si, mr, cl, ss, ac, ds, ct, gp, pl, pls, pm: pm.filter(x => x.id !== "_config"), po, pcCfg, ex }; loadedAt = FL.nowInput().replace("T", " "); busy = false; render();
     }
 
 
@@ -112,7 +113,7 @@ FL.start({
           if(!d || !d.date || d.date < hs) r.flags.push(["warn", `${hl} ${n}(${c}) 미확인 — 현장 서류 현황에 작성일 입력 필요`]); }); }
       /* 협력업체(8-2) */
       const ct = D.ct.filter(x => x.site === site && x.active !== false), hy = t.slice(0, 4) + (+t.slice(5, 7) <= 6 ? "-상반기" : "-하반기"); r.ctN = ct.length; r.ctSep = ct.filter(x => x.ctype === "분리발주").length;
-      r.ctDoc = ct.filter(x => x.cert !== "있음").length; r.ctEval = ct.filter(x => CT.status(x, hy).st === "대상").length;
+      r.ctDoc = ct.filter(x => CT.cert(x, D.co).st !== "있음").length; r.ctEval = ct.filter(x => CT.status(x, hy).st === "대상").length;
       if(r.ctDoc) r.flags.push(["warn", `협력업체 인증·안전수준평가 미확인·없음 ${r.ctDoc}곳`]);
       if(r.ctEval) r.flags.push(["warn", `협력업체 ${hy} 평가 대상 미실시 ${r.ctEval}곳`]);
       /* 목표·세부추진계획(6-3) */

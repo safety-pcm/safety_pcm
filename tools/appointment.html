@@ -12,6 +12,7 @@
 <script src="../auth.js"></script>
 <script src="field-lib.js"></script>
 <script src="drive-lib.js"></script>
+<script src="ct-lib.js"></script>
 </head>
 <body>
 <script>
@@ -399,7 +400,7 @@ FL.start({
         return { t: r.signTitle || "선임권자", n: r.signName || "", stamp: mine ? (hq.stamp || "") : "" };
       }
       if(r.org === "협력업체"){
-        try{ const q = await db.collection("ct_partners").where("name", "==", r.company || "").limit(1).get(); if(!q.empty){ const d = q.docs[0].data(); return { t: "대표", n: d.boss || "" }; } }catch(e){}
+        try{ const c = await db.collection("ct_partners").doc(CT.coId(r.company || "")).get(); if(c.exists && c.data().boss) return { t: "대표", n: c.data().boss }; }catch(e){}   /* 본사 「협력업체 목록」의 대표자 */
         return { t: "대표", n: "" };
       }
       return { t: "CSO", n: (CFG.hq || {}).cso || "", stamp: (CFG.hq || {}).stamp || "" };

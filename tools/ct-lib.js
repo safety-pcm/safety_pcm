@@ -7,6 +7,10 @@
        · 그 반기에 투입 구간이 걸친 업체만 평가
        · 반기 투입일수가 30일 미만이면 「투입 짧음」 → 다음 반기로 넘겨 합산, 합계 30일 이상이 되는 반기에 평가
        · 단, 투입 짧음이어도 공사가 끝났으면(진행 중 해제 또는 공사 종료일이 그 반기 안) 그 반기에 평가
+   - 회사 단위 정보(본사 「협력업체 목록」): 같은 컬렉션 ct_partners 의 문서 "co_<key>" (isCompany:true)
+       · key = 업체명에서 ㈜·(주)·주식회사·(유)·(자) 등과 공백을 빼고, 맨 뒤 「○○지점/지사」를 뺀 것 → 표기가 달라도 같은 회사로 묶음
+       · 인증서·안전수준평가(cert 있음/없음, certKind 종류·등급, certExpire 유효기간)와 대표·본사 안전담당 연락처는 여기에만 입력 → 현장 화면은 읽기 전용으로 표시
+       · 회사 문서에는 createdAt 을 두지 않음(createdAt 정렬로 읽는 현장 목록·집계에 섞이지 않게), 업체명은 coName (선임 도구의 name 검색에 걸리지 않게)
    ========================================================================= */
 window.CT = (function(){
   const MIN = 30;
@@ -48,5 +52,11 @@ window.CT = (function(){
     return out || { st: "제외", days: 0, acc: 0, ev: evalOf(r, p) };
   }
   const periods = (n, t) => { let p = half(t), a = [p]; for(let i = 1; i < (n || 6); i++){ p = prev(p); a.push(p); } return a; };
-  return { MIN, today, half, range, next, prev, inputs, onSite, days, status, periods, evalOf };
+  const key = n => { const t = String(n || "").trim().split(/\s+/); if(t.length > 1 && /(지점|지사)$/.test(t[t.length - 1])) t.pop();
+    return t.join("").replace(/㈜|\(주\)|주식회사|\(유\)|유한회사|\(자\)|합자회사|\(사\)|사단법인|\(재\)|재단법인/g, "").toLowerCase(); };
+  const coId = n => "co_" + key(n).replace(/[\/.#\[\]]/g, "_");
+  /* 업체 인증 상태: 본사 회사 문서 우선, 없으면 예전에 현장에 적은 값 */
+  const cert = (r, CO) => { const c = CO && CO[key(r.name || r.coName)]; const src = c && (c.cert || c.certKind) ? c : r;
+    const exp = src === c ? (c.certExpire || "") : ""; return { st: src.cert || "", kind: src.certKind || "", exp, hq: src === c, expired: !!(exp && exp < today()) }; };
+  return { key, coId, cert, MIN, today, half, range, next, prev, inputs, onSite, days, status, periods, evalOf };
 })();

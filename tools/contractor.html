@@ -27,9 +27,10 @@ FL.start({
   tabs: [["l", "계약 현황"], ["i", "투입 현황"], ["n", "협력업체 등록·평가"]],
   onReady(ctx){
     const { db } = ctx, $ = FL.$, esc = FL.esc, num = FL.num;
-    let LIST = [], AP = [], F = null;
+    let LIST = [], AP = [], CO = {}, F = null;
+    const certTag = r => { const c = CT.cert(r, CO); return c.st === "있음" ? `<span class="tag ${c.expired ? "bad" : "good"}">인증·평가 있음${c.kind ? " · " + esc(c.kind) : ""}${c.expired ? " · 유효기간 지남" : ""}</span>` : c.st === "없음" ? `<span class="tag bad">인증·평가 없음</span>` : `<span class="tag warn">인증·평가 확인 전</span>`; };
     const hy = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() < 6 ? "상반기" : "하반기"}`; };
-    const blank = () => ({ id: "", site: "", name: "", trade: "", boss: "", tel: "", amount: "", start: "", end: "", active: true, cert: "", certKind: "", inputs: [], evals: [], note: "" });
+    const blank = () => ({ id: "", site: "", name: "", trade: "", boss: "", tel: "", amount: "", start: "", end: "", active: true, safetyName: "", safetyTel: "", inputs: [], evals: [], note: "" });
     $("v-n").innerHTML = `<div class="card"><h2>협력업체 등록·평가</h2><div id="fForm"></div></div>`;
     $("v-l").innerHTML = `<div class="card"><h2>계약 현황</h2><div class="row3"><div><label class="first">현장</label><select id="lSite"></select></div><div><label class="first">보기</label><select id="lAct"><option value="1">진행 중인 업체</option><option value="">종료 포함 전체</option></select></div><div><label class="first">계약 구분</label><select id="lType"><option value="">전체</option><option value="하도급">하도급</option><option value="분리발주">분리발주</option></select></div></div>
       <div class="hint" style="margin-top:6px">분리발주는 시행사가 직접 도급한 공정입니다. 업체마다 「분리발주로」「하도급으로」 버튼으로 지정합니다. 「표에 도급) 표시」는 계약현황표에 도급)으로 적혀 있던 업체입니다.</div><div id="lSum" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"></div><div id="lBody"></div></div>`;
@@ -43,8 +44,11 @@ FL.start({
         <div class="hint" style="margin-top:4px">${F.id ? "불러온 업체를 수정하는 중입니다. 저장하면 이 업체 정보가 바뀝니다." : "업체를 고르면 아래 칸에 등록 내용이 채워집니다. 고르지 않으면 새 업체로 등록합니다."}</div></div>
         <div class="row2"><div><label class="first">현장</label><select data-k="site" id="fSite"></select></div>${inp("name", "업체명(선임 현황 대장의 회사명과 같게)")}</div>
         <div class="row2" style="margin-top:12px"><div><label class="first">계약 구분</label><select data-k="ctype"><option value=""${!F.ctype ? " selected" : ""}>하도급</option><option value="분리발주"${F.ctype === "분리발주" ? " selected" : ""}>분리발주 (시행사 직접 도급)</option></select></div><div></div></div>
-        <div class="row3">${inp("trade", "공종")}${inp("boss", "대표·현장대리인")}${inp("tel", "연락처")}</div><div class="row3"><div><label>계약금액(원)</label><input data-k="amount" inputmode="numeric" value="${F.amount ? Number(String(F.amount).replace(/[^\d]/g, "")).toLocaleString("ko-KR") : ""}"></div>${inp("start", "공사 시작", "date")}${inp("end", "공사 종료", "date")}</div>
-        <h3>안전보건 인증·안전수준평가 확인</h3><div class="row2"><div><label>인증서 또는 안전수준평가 결과</label><select data-k="cert">${[["", "확인 전"], ["있음", "있음"], ["없음", "없음"]].map(([v, t]) => `<option value="${v}"${(F.cert || "") === v ? " selected" : ""}>${t}</option>`).join("")}</select></div>${inp("certKind", "종류·등급 (예: ISO 45001, KOSHA-MS, SA 등급)")}</div>
+        <div class="row3">${inp("trade", "공종")}${inp("boss", "현장대리인")}${inp("tel", "현장대리인 연락처")}</div><div class="row3">${inp("safetyName", "현장 안전담당")}${inp("safetyTel", "현장 안전담당 연락처")}<div></div></div><div class="row3"><div><label>계약금액(원)</label><input data-k="amount" inputmode="numeric" value="${F.amount ? Number(String(F.amount).replace(/[^\d]/g, "")).toLocaleString("ko-KR") : ""}"></div>${inp("start", "공사 시작", "date")}${inp("end", "공사 종료", "date")}</div>
+        <h3>안전보건 인증·안전수준평가 (본사 등록)</h3>${(() => { const c = CT.cert(F, CO), co = CO[CT.key(F.name)] || {};
+          return `<div style="border:1px solid var(--line);padding:10px;background:var(--surface-2,#f3f5f7)"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${F.name ? certTag(F) : `<span class="tag off">업체명을 먼저 입력</span>`}${c.exp ? `<span style="font-size:12px">유효기간 ~${esc(c.exp)}</span>` : ""}</div>
+          ${co.boss || co.safetyName ? `<div style="font-size:12px;margin-top:6px;color:var(--ink-soft)">대표 ${esc(co.boss || "-")}${co.bossTel ? " (" + esc(co.bossTel) + ")" : ""} · 본사 안전담당 ${esc(co.safetyName || "-")}${co.safetyTel ? " (" + esc(co.safetyTel) + ")" : ""}</div>` : ""}
+          <div class="hint" style="margin-top:6px">인증서·안전수준평가와 대표·본사 안전담당 연락처는 본사 「협력업체 평가(본사) → 협력업체 목록」에서 한 번만 입력하며, 여기에는 자동으로 표시됩니다.</div></div>`; })()}
         <h3>투입 구간</h3><div class="hint" style="margin:0 0 6px">현장에 실제로 들어온 기간입니다. 철수일을 비우면 「투입 중」입니다. 띄엄띄엄 들어오면 구간을 여러 개 적습니다.</div>
         ${(F.inputs || []).map((v, i) => `<div class="row3" data-ii="${i}" style="margin:0 0 6px"><input data-in="from" type="date" value="${esc(v.from || "")}" title="투입일"><input data-in="to" type="date" value="${esc(v.to || "")}" title="철수일(비우면 투입 중)"><div style="display:flex;gap:6px"><input data-in="memo" value="${esc(v.memo || "")}" placeholder="메모(공정 등)"><button class="sbtn" type="button" data-act="rmI">삭제</button></div></div>`).join("")}
         <div class="btns"><button class="sbtn" type="button" data-act="addI">투입 구간 추가</button></div>
@@ -55,7 +59,7 @@ FL.start({
     }
     $("fForm").addEventListener("change", e => {
       if(e.target.id === "fPick"){ const r = LIST.find(x => x.id === e.target.value); F = r ? FL.clone(r) : { ...blank(), site: F.site }; F.evals = F.evals || []; F.inputs = F.inputs || []; renderForm(); return; }
-      if(e.target.dataset.k === "cert") F.cert = e.target.value; if(e.target.dataset.k === "ctype") F.ctype = e.target.value;
+      if(e.target.dataset.k === "ctype") F.ctype = e.target.value;
       if(e.target.id === "fSite" && !F.id) renderForm();
     });
     $("fForm").addEventListener("input", e => { const k = e.target.dataset.k, m = e.target.dataset.e; if(k === "amount"){ const d = e.target.value.replace(/[^\d]/g, ""); F.amount = d; e.target.value = d ? Number(d).toLocaleString("ko-KR") : ""; } else if(k) F[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value; else if(m) F.evals[+e.target.closest("[data-i]").dataset.i][m] = e.target.value; else if(e.target.dataset.in) F.inputs[+e.target.closest("[data-ii]").dataset.ii][e.target.dataset.in] = e.target.value; });
@@ -74,7 +78,8 @@ FL.start({
     });
     async function load(){
       try{ const [a, b] = await Promise.all([db.collection("ct_partners").orderBy("createdAt", "desc").limit(500).get(), db.collection("ap_records").orderBy("appointDate", "desc").limit(500).get()]);
-        LIST = a.docs.map(d => ({ ...d.data(), id: d.id })); AP = b.docs.map(d => d.data()); FL.banner(""); }catch(e){ FL.onErr(e); } renderList(); renderIn(); if(F && !F.id) renderForm();
+        LIST = a.docs.map(d => ({ ...d.data(), id: d.id })).filter(r => !r.isCompany);
+        try{ const c = await db.collection("ct_partners").where("isCompany", "==", true).get(); CO = {}; c.docs.forEach(d => { const x = d.data(); if(x.key) CO[x.key] = x; }); }catch(_){} AP = b.docs.map(d => d.data()); FL.banner(""); }catch(e){ FL.onErr(e); } renderList(); renderIn(); if(F && !F.id) renderForm();
     }
     const apN = r => AP.filter(x => x.site === r.site && (x.company === r.name || x.dept === r.name) && (!x.dismissDate || x.dismissDate > FL.today())).length;
     function renderList(){
@@ -82,7 +87,7 @@ FL.start({
       $("lSum").innerHTML = `<span class="tag off">${base.length}곳</span><span class="tag off">하도급 ${base.filter(r => !isSep(r)).length}</span><span class="tag info">분리발주 ${base.filter(isSep).length}</span>`;
       $("lBody").innerHTML = rows.length ? rows.map(r => { const ev = (r.evals || []).slice().sort((a, c) => String(c.period).localeCompare(String(a.period)))[0], n = apN(r);
         return `<div style="border:1px solid var(--line);padding:10px;margin-top:8px" data-id="${esc(r.id)}"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b style="flex:1;min-width:180px">${esc(r.name)} ${sepTag(r)}${!isSep(r) && r.sheetMark ? `<span class="tag off" style="font-weight:400">표에 도급) 표시</span>` : ""} <span style="font-weight:400;color:var(--ink-soft)">${esc(r.site)} · ${esc(r.trade || "")}</span></b>
-        ${r.active === false ? `<span class="tag off">종료</span>` : ""}${CT.onSite(r) ? `<span class="tag good">투입 중</span>` : CT.inputs(r).length ? `<span class="tag off">철수</span>` : `<span class="tag off">투입 기록 없음</span>`}${r.cert === "있음" ? `<span class="tag good">인증·평가 있음${r.certKind ? " · " + esc(r.certKind) : ""}</span>` : r.cert === "없음" ? `<span class="tag bad">인증·평가 없음</span>` : `<span class="tag warn">인증·평가 확인 전</span>`}${n ? `<span class="tag good">선임 ${n}명</span>` : `<span class="tag off">선임 연결 없음</span>`}</div>
+        ${r.active === false ? `<span class="tag off">종료</span>` : ""}${CT.onSite(r) ? `<span class="tag good">투입 중</span>` : CT.inputs(r).length ? `<span class="tag off">철수</span>` : `<span class="tag off">투입 기록 없음</span>`}${certTag(r)}${n ? `<span class="tag good">선임 ${n}명</span>` : `<span class="tag off">선임 연결 없음</span>`}</div>
         <div style="font-size:12px;color:var(--ink-soft)">${ev ? `최근 평가 ${esc(ev.period)} · ${esc(ev.score)}점` : "반기 평가 없음"}${r.start ? ` · 공사 ${esc(r.start)} ~ ${esc(r.end || "")}` : ""}</div>
         <div class="btns"><button class="sbtn" type="button" data-act="open">열기·수정</button>${ctx.canWrite() ? `<button class="sbtn" type="button" data-act="ctype">${isSep(r) ? "하도급으로" : "분리발주로"}</button>` : ""}${ctx.canDelete() ? `<button class="sbtn" type="button" data-act="del">삭제</button>` : ""}</div></div>`; }).join("") : `<div class="empty">등록된 협력업체가 없습니다.</div>`;
     }
