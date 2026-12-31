@@ -83,7 +83,7 @@ FL.start({
     }
     const apN = r => AP.filter(x => x.site === r.site && (x.company === r.name || x.dept === r.name) && (!x.dismissDate || x.dismissDate > FL.today())).length;
     function renderList(){
-      const s = $("lSite").value, act = $("lAct").value, base = LIST.filter(r => (!s || r.site === s) && (!act || r.active !== false)), ty = $("lType").value, rows = base.filter(r => !ty || (ty === "분리발주" ? isSep(r) : !isSep(r)));
+      const s = $("lSite").value, act = $("lAct").value, base = LIST.filter(r => (!s || r.site === s) && (!act || r.active !== false)), ty = $("lType").value, rows = base.filter(r => !ty || (ty === "분리발주" ? isSep(r) : !isSep(r))).sort((a, b) => isSep(a) - isSep(b));   /* 분리발주는 맨 아래 */
       $("lSum").innerHTML = `<span class="tag off">${base.length}곳</span><span class="tag off">하도급 ${base.filter(r => !isSep(r)).length}</span><span class="tag info">분리발주 ${base.filter(isSep).length}</span>`;
       $("lBody").innerHTML = rows.length ? rows.map(r => { const ev = (r.evals || []).slice().sort((a, c) => String(c.period).localeCompare(String(a.period)))[0], n = apN(r);
         return `<div style="border:1px solid var(--line);padding:10px;margin-top:8px" data-id="${esc(r.id)}"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><b style="flex:1;min-width:180px">${esc(r.name)} ${sepTag(r)}${!isSep(r) && r.sheetMark ? `<span class="tag off" style="font-weight:400">표에 도급) 표시</span>` : ""} <span style="font-weight:400;color:var(--ink-soft)">${esc(r.site)} · ${esc(r.trade || "")}</span></b>
