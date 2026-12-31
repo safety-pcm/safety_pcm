@@ -12,6 +12,7 @@
 <script src="../auth.js"></script>
 <script src="field-lib.js"></script>
 <script src="fu-lib.js"></script>
+<script src="ct-lib.js"></script>
 </head>
 <body>
 <script>
@@ -111,9 +112,9 @@ FL.start({
           if(!d || !d.date || d.date < hs) r.flags.push(["warn", `${hl} ${n}(${c}) 미확인 — 현장 서류 현황에 작성일 입력 필요`]); }); }
       /* 협력업체(8-2) */
       const ct = D.ct.filter(x => x.site === site && x.active !== false), hy = t.slice(0, 4) + (+t.slice(5, 7) <= 6 ? "-상반기" : "-하반기"); r.ctN = ct.length;
-      r.ctDoc = ct.filter(x => x.cert !== "있음").length; r.ctEval = ct.filter(x => !(x.evals || []).some(e => e.period === hy)).length;
+      r.ctDoc = ct.filter(x => x.cert !== "있음").length; r.ctEval = ct.filter(x => CT.status(x, hy).st === "대상").length;
       if(r.ctDoc) r.flags.push(["warn", `협력업체 인증·안전수준평가 미확인·없음 ${r.ctDoc}곳`]);
-      if(r.ctEval) r.flags.push(["warn", `협력업체 ${hy} 평가 미실시 ${r.ctEval}곳`]);
+      if(r.ctEval) r.flags.push(["warn", `협력업체 ${hy} 평가 대상 미실시 ${r.ctEval}곳`]);
       /* 목표·세부추진계획(6-3) */
       r.gp = D.gp.find(x => x.site === site && String(x.year) === t.slice(0, 4)) || null;
       if(!r.gp) r.flags.push(["warn", `${t.slice(0, 4)}년 안전보건 목표·세부추진계획 미작성`]);

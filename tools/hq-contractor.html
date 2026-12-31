@@ -12,6 +12,7 @@
 <script src="../auth.js"></script>
 <script src="field-lib.js"></script>
 <script src="ledger-lib.js"></script>
+<script src="ct-lib.js"></script>
 </head>
 <body>
 <script>
@@ -91,22 +92,22 @@ FL.start({
 
     /* ---------- 반기 평가 집계 ---------- */
     const half = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() < 6 ? "상반기" : "하반기"}`; };
-    let CT = [], SEL = half();
+    let CTL = [], SEL = half();
     async function loadCt(){
-      try{ const s = await db.collection("ct_partners").limit(1000).get(); CT = s.docs.map(d => ({ id: d.id, ...d.data() })); }catch(e){ FL.onErr(e); }
+      try{ const s = await db.collection("ct_partners").limit(1000).get(); CTL = s.docs.map(d => ({ id: d.id, ...d.data() })); }catch(e){ FL.onErr(e); }
       renderHalf();
     }
     function renderHalf(){
       const host = FL.$("v-h");
-      const periods = [...new Set([half()].concat(...CT.map(r => (r.evals || []).map(e => e.period))))].filter(Boolean).sort().reverse();
-      const act = CT.filter(r => r.active !== false);
+      const periods = [...new Set([half()].concat(...CTL.map(r => (r.evals || []).map(e => e.period))))].filter(Boolean).sort().reverse();
+      const act = CTL.filter(r => ["대상", "완료"].includes(window.CT.status(r, SEL).st));
       const sites = [...new Set(act.map(r => r.site).filter(Boolean))].sort();
       const ev = r => (r.evals || []).find(e => e.period === SEL);
       const rows = sites.map(s => { const L = act.filter(r => r.site === s), done = L.filter(ev), sc = done.map(r => num(ev(r).score)).filter(v => v > 0);
         return { s, n: L.length, d: done.length, avg: sc.length ? Math.round(sc.reduce((a, b) => a + b, 0) / sc.length * 10) / 10 : null, miss: L.filter(r => !ev(r)), low: done.filter(r => num(ev(r).score) > 0 && num(ev(r).score) < 60) }; });
       host.innerHTML = `<div class="card"><h2>협력업체 반기 평가 집계 (8-2-3)</h2>
         <div class="lg-tb"><select id="hcP">${periods.map(p => `<option${p === SEL ? " selected" : ""}>${esc(p)}</option>`).join("")}</select><span class="sp"></span><button class="sbtn" type="button" id="hcPr">출력</button></div>
-        <div class="hint" style="margin:0 0 8px">현장에서 「협력업체 관리」에 입력한 반기 평가(6월·12월)를 모은 표입니다. 평가 누락 업체와 60점 미만 업체를 함께 보여 줍니다.</div>
+        <div class="hint" style="margin:0 0 8px">현장에서 「협력업체 관리」에 입력한 반기 평가(6월·12월)를 모은 표입니다. 그 반기에 투입된 업체만 대상이며, 반기 투입 30일 미만 업체는 다음 반기로 넘겨 합산합니다. 평가 누락 업체와 60점 미만 업체를 함께 보여 줍니다.</div>
         <div class="lg-wrap"><table class="lg-tbl"><thead><tr><th>현장</th><th>협력업체</th><th>평가 완료</th><th>평균 점수</th><th>평가 누락</th><th>60점 미만</th></tr></thead><tbody>
         ${rows.length ? rows.map(x => `<tr><td><b>${esc(x.s)}</b></td><td>${x.n}</td><td>${x.d}/${x.n} ${x.d === x.n ? tag("완료", "good") : tag("누락 " + (x.n - x.d), "warn")}</td><td>${x.avg == null ? "-" : x.avg}</td>
           <td>${x.miss.map(r => esc(r.name)).join(", ") || "-"}</td><td>${x.low.map(r => esc(r.name) + " (" + esc(ev(r).score) + ")").join(", ") || "-"}</td></tr>`).join("") : `<tr><td colspan="6"><div class="empty">등록된 협력업체가 없습니다.</div></td></tr>`}
