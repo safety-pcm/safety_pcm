@@ -134,7 +134,7 @@ FL.start({
       const s = $("iSite").value, p = $("iHalf").value, v = $("iView").value;
       return LIST.filter(r => (!s || r.site === s) && (v === "all" || r.active !== false || CT.onSite(r))).map(r => ({ r, c: CT.status(r, p) }))
         .filter(x => v === "on" ? CT.onSite(x.r) : v === "due" ? x.c.st === "대상" : true)
-        .sort((a, b) => (CT.onSite(b.r) - CT.onSite(a.r)) || (b.c.days - a.c.days) || String(a.r.name).localeCompare(String(b.r.name), "ko"));
+        .sort((a, b) => (isSep(a.r) - isSep(b.r)) || (CT.onSite(b.r) - CT.onSite(a.r)) || (b.c.days - a.c.days) || String(a.r.name).localeCompare(String(b.r.name), "ko"));
     }
     function renderIn(){
       if(!$("iSite")) return; const L = inRows(), p = $("iHalf").value, all = LIST.filter(r => !$("iSite").value || r.site === $("iSite").value).map(r => CT.status(r, p));

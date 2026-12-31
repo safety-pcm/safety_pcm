@@ -110,7 +110,7 @@ FL.start({
         x.name = (x.co && x.co.coName) || (nm ? nm[0].replace(/\s+\S*(지점|지사)$/, "") : x.key); x.live = x.rows.some(r => r.active !== false || window.CT.onSite(r)); x.on = x.rows.some(r => window.CT.onSite(r));
         x.cert = window.CT.cert({ name: x.name }, COS); if(!x.cert.st){ const lg = x.rows.find(r => r.cert); if(lg) x.cert = { st: lg.cert, kind: lg.certKind || "", exp: "", hq: false }; } return x; })
         .map(x => { x.sepAll = x.rows.length > 0 && x.rows.every(r => r.ctype === "분리발주"); x.sepSome = x.rows.some(r => r.ctype === "분리발주"); return x; })
-        .sort((a, b) => (b.live - a.live) || (a.sepAll - b.sepAll) || a.name.localeCompare(b.name, "ko"));   /* 분리발주만 있는 업체는 맨 아래 */
+        .sort((a, b) => (b.live - a.live) || ((a.sepAll ? 2 : a.sepSome ? 1 : 0) - (b.sepAll ? 2 : b.sepSome ? 1 : 0)) || a.name.localeCompare(b.name, "ko"));   /* 분리발주만 있는 업체는 맨 아래 */
     }
     const certTag = c => c.st === "있음" ? tag(`있음${c.kind ? " · " + c.kind : ""}${c.exp ? " (~" + c.exp + ")" : ""}`, c.expired ? "bad" : "good") + (c.expired ? " " + tag("유효기간 지남", "bad") : "") : c.st === "없음" ? tag("없음", "bad") : tag("확인 전", "warn");
     const siteChip = r => `<span class="tag ${window.CT.onSite(r) ? "good" : r.active === false ? "off" : "info"}" title="${esc(r.trade || "")}">${esc(short(r.site))}${r.ctype === "분리발주" ? "·분리" : ""} ${window.CT.onSite(r) ? "투입 중" : r.active === false ? "종료" : "계약"}</span>`;
@@ -135,7 +135,7 @@ FL.start({
           <td>${esc(c.boss || "")}${c.bossTel ? `<div class="sm">${esc(c.bossTel)}</div>` : ""}</td><td>${esc(c.safetyName || "")}${c.safetyTel ? `<div class="sm">${esc(c.safetyTel)}</div>` : ""}</td>
           <td class="sm">${(c.calls || [])[0] ? `${esc(String(c.calls[0].date || "").slice(2).replace(/-/g, "."))} ${esc(c.calls[0].result || "")}${c.calls.length > 1 ? ` <span style="color:var(--ink-faint)">외 ${c.calls.length - 1}건</span>` : ""}` : ""}</td></tr>`; }).join("")
           : `<tr><td colspan="7"><div class="empty">해당하는 업체가 없습니다.</div></td></tr>`}</tbody></table></div>
-        <div class="hint" style="margin-top:6px">줄을 누르면 회사 정보를 입력·수정합니다. 현장 표시: 초록 점 = 투입 중, 파랑 점 = 계약(투입 기록 없음·철수), 회색 점 = 종료. 노란 「분리발주」 칸은 시행사가 직접 도급한 공정이고, 분리발주만 있는 업체는 맨 아래에 나옵니다.</div></div>`;
+        <div class="hint" style="margin-top:6px">줄을 누르면 회사 정보를 입력·수정합니다. 현장 표시: 초록 점 = 투입 중, 파랑 점 = 계약(투입 기록 없음·철수), 회색 점 = 종료. 노란 「분리발주」 칸은 시행사가 직접 도급한 공정이고, 분리발주가 있는 업체는 아래쪽(분리발주 포함 → 분리발주만 순서)에 나옵니다.</div></div>`;
       FL.$("coSite").onchange = e => { CF.site = e.target.value; renderCo(); };
       FL.$("coCert").onchange = e => { CF.cert = e.target.value; renderCo(); };
       FL.$("coAct").onchange = e => { CF.act = e.target.value; renderCo(); };
