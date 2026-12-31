@@ -12,7 +12,7 @@
 <script src="../auth.js"></script>
 <script src="field-lib.js"></script>
 <script src="ledger-lib.js"></script>
-<script src="ct-lib.js?v=20261231c"></script>
+<script src="ct-lib.js?v=20261231d"></script>
 </head>
 <body>
 <script>
@@ -94,8 +94,13 @@ FL.start({
 
     /* ---------- 협력업체 목록 (회사 단위) ---------- */
     const CF = { site: "", cert: "", q: "", act: "1" }; let CED = null;
-    { const st = document.createElement("style"); st.textContent = `.co-tbl{table-layout:fixed;font-size:12.5px}.co-tbl th,.co-tbl td{border:1px solid var(--line);padding:6px 6px;word-break:keep-all;overflow-wrap:anywhere;vertical-align:top}.co-tbl th{text-align:center}.co-tbl td.c{text-align:center}.co-tbl .sm{font-size:11px;color:var(--ink-soft);line-height:1.4}.co-tbl .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:1px}.co-tbl .dot.g{background:var(--good)}.co-tbl .dot.b{background:var(--accent)}.co-tbl .dot.o{background:var(--ink-faint)}`; document.head.appendChild(st); }
+    { const st = document.createElement("style"); st.textContent = `.co-tbl{table-layout:fixed;font-size:12.5px}.co-tbl th,.co-tbl td{border:1px solid var(--line);padding:6px 6px;word-break:keep-all;overflow-wrap:anywhere;vertical-align:top}.co-tbl th{text-align:center}.co-tbl td.c{text-align:center}.co-tbl .sm{font-size:11px;color:var(--ink-soft);line-height:1.4}.co-tbl .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:1px}.co-tbl .dot.g{background:var(--good)}.co-tbl .dot.b{background:var(--accent)}.co-tbl .dot.o{background:var(--ink-faint)}.co-tbl .sep{display:inline-block;font-size:10.5px;font-weight:700;color:#7a4b00;background:#fff3dc;border:1px solid #e8c37a;padding:0 5px;border-radius:3px;vertical-align:1px}.co-tbl .sepbox{margin-top:4px;padding:3px 6px;border-left:3px solid #e8c37a;background:#fffaf0}.co-tbl .seph{font-size:10.5px;font-weight:700;color:#7a4b00}`; document.head.appendChild(st); }
     { const tb = document.querySelector('.tabs button[data-v="b"]'); if(tb) tb.style.display = "none"; }   /* 입찰 사전평가 탭은 쓰지 않음(2026.12.31) — 데이터는 남겨 둠 */
+    /* 현장 칸: 하도급 줄 먼저, 분리발주 줄은 아래에 「분리발주」로 따로 묶음 — 같은 업체가 소방(분리)·기계(하도급)처럼 섞여도 구분되게 공종을 같이 표시 */
+    const siteLine = r => `<div><span class="dot ${window.CT.onSite(r) ? "g" : r.active === false ? "o" : "b"}"></span>${esc(short(r.site))} <span class="sm">${window.CT.onSite(r) ? "투입 중" : r.active === false ? "종료" : "계약"}${r.trade ? " · " + esc(String(r.trade).slice(0, 18)) : ""}</span></div>`;
+    const ord = (a, b) => window.CT.onSite(b) - window.CT.onSite(a) || (a.active === false) - (b.active === false);
+    const siteCell = x => { const h = x.rows.filter(r => r.ctype !== "분리발주").sort(ord), sp = x.rows.filter(r => r.ctype === "분리발주").sort(ord);
+      return (h.map(siteLine).join("") + (sp.length ? `<div class="sepbox"><div class="seph">분리발주</div>${sp.map(siteLine).join("")}</div>` : "")) || "-"; };
     const short = s => String(s || "").replace(/\s*현장$/, "");
     function companies(){
       const M = {};
@@ -104,7 +109,8 @@ FL.start({
       return Object.values(M).map(x => { x.co = x.co || COS[x.key] || null; const nm = Object.entries(x.names).sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0];
         x.name = (x.co && x.co.coName) || (nm ? nm[0].replace(/\s+\S*(지점|지사)$/, "") : x.key); x.live = x.rows.some(r => r.active !== false || window.CT.onSite(r)); x.on = x.rows.some(r => window.CT.onSite(r));
         x.cert = window.CT.cert({ name: x.name }, COS); if(!x.cert.st){ const lg = x.rows.find(r => r.cert); if(lg) x.cert = { st: lg.cert, kind: lg.certKind || "", exp: "", hq: false }; } return x; })
-        .sort((a, b) => (b.live - a.live) || a.name.localeCompare(b.name, "ko"));
+        .map(x => { x.sepAll = x.rows.length > 0 && x.rows.every(r => r.ctype === "분리발주"); x.sepSome = x.rows.some(r => r.ctype === "분리발주"); return x; })
+        .sort((a, b) => (b.live - a.live) || (a.sepAll - b.sepAll) || a.name.localeCompare(b.name, "ko"));   /* 분리발주만 있는 업체는 맨 아래 */
     }
     const certTag = c => c.st === "있음" ? tag(`있음${c.kind ? " · " + c.kind : ""}${c.exp ? " (~" + c.exp + ")" : ""}`, c.expired ? "bad" : "good") + (c.expired ? " " + tag("유효기간 지남", "bad") : "") : c.st === "없음" ? tag("없음", "bad") : tag("확인 전", "warn");
     const siteChip = r => `<span class="tag ${window.CT.onSite(r) ? "good" : r.active === false ? "off" : "info"}" title="${esc(r.trade || "")}">${esc(short(r.site))}${r.ctype === "분리발주" ? "·분리" : ""} ${window.CT.onSite(r) ? "투입 중" : r.active === false ? "종료" : "계약"}</span>`;
@@ -123,13 +129,13 @@ FL.start({
         <div id="coForm"></div>
         <div class="lg-wrap"><table class="lg-tbl co-tbl"><colgroup><col style="width:4%"><col style="width:16%"><col style="width:24%"><col style="width:20%"><col style="width:11%"><col style="width:12%"><col style="width:13%"></colgroup>
         <thead><tr><th>NO</th><th>업체명</th><th>계약·투입 현장</th><th>인증·안전수준평가</th><th>대표 / 연락처</th><th>본사 안전담당</th><th>최근 통화</th></tr></thead><tbody>
-        ${L.length ? L.map((x, i) => { const c = x.co || {}, cc = x.cert; return `<tr class="r" data-co="${esc(x.key)}"><td class="c">${i + 1}</td><td><b>${esc(x.name)}</b><div class="sm">${esc([...new Set(x.rows.map(r => r.trade).filter(Boolean))].join(", ")).slice(0, 60)}</div></td>
-          <td>${x.rows.slice().sort((a, b) => window.CT.onSite(b) - window.CT.onSite(a) || (a.active === false) - (b.active === false)).map(r => `<div><span class="dot ${window.CT.onSite(r) ? "g" : r.active === false ? "o" : "b"}"></span>${esc(short(r.site))}${r.ctype === "분리발주" ? "(분리)" : ""} <span class="sm">${window.CT.onSite(r) ? "투입 중" : r.active === false ? "종료" : "계약"}</span></div>`).join("") || "-"}</td>
+        ${L.length ? L.map((x, i) => { const c = x.co || {}, cc = x.cert; return `<tr class="r" data-co="${esc(x.key)}"><td class="c">${i + 1}</td><td><b>${esc(x.name)}</b>${x.sepAll ? ` <span class="sep">분리발주</span>` : x.sepSome ? ` <span class="sep">분리발주 포함</span>` : ""}<div class="sm">${esc([...new Set(x.rows.map(r => r.trade).filter(Boolean))].join(", ")).slice(0, 60)}</div></td>
+          <td>${siteCell(x)}</td>
           <td>${cc.st === "있음" ? `<b style="color:${cc.expired ? "var(--bad)" : "var(--good)"}">있음</b>${cc.kind ? `<div class="sm">${esc(cc.kind)}</div>` : ""}${cc.exp ? `<div class="sm">유효 ~${esc(cc.exp)}${cc.expired ? " (지남)" : ""}</div>` : ""}` : cc.st === "없음" ? `<b style="color:var(--bad)">없음</b>` : `<span style="color:#b26a00">확인 전</span>`}</td>
           <td>${esc(c.boss || "")}${c.bossTel ? `<div class="sm">${esc(c.bossTel)}</div>` : ""}</td><td>${esc(c.safetyName || "")}${c.safetyTel ? `<div class="sm">${esc(c.safetyTel)}</div>` : ""}</td>
           <td class="sm">${(c.calls || [])[0] ? `${esc(String(c.calls[0].date || "").slice(2).replace(/-/g, "."))} ${esc(c.calls[0].result || "")}${c.calls.length > 1 ? ` <span style="color:var(--ink-faint)">외 ${c.calls.length - 1}건</span>` : ""}` : ""}</td></tr>`; }).join("")
           : `<tr><td colspan="7"><div class="empty">해당하는 업체가 없습니다.</div></td></tr>`}</tbody></table></div>
-        <div class="hint" style="margin-top:6px">줄을 누르면 회사 정보를 입력·수정합니다. 현장 표시: 초록 점 = 투입 중, 파랑 점 = 계약(투입 기록 없음·철수), 회색 점 = 종료, 「(분리)」 = 분리발주.</div></div>`;
+        <div class="hint" style="margin-top:6px">줄을 누르면 회사 정보를 입력·수정합니다. 현장 표시: 초록 점 = 투입 중, 파랑 점 = 계약(투입 기록 없음·철수), 회색 점 = 종료. 노란 「분리발주」 칸은 시행사가 직접 도급한 공정이고, 분리발주만 있는 업체는 맨 아래에 나옵니다.</div></div>`;
       FL.$("coSite").onchange = e => { CF.site = e.target.value; renderCo(); };
       FL.$("coCert").onchange = e => { CF.cert = e.target.value; renderCo(); };
       FL.$("coAct").onchange = e => { CF.act = e.target.value; renderCo(); };
@@ -139,7 +145,7 @@ FL.start({
           cert: c.cert || x.cert.st || "", certKind: c.certKind || x.cert.kind || "", certExpire: c.certExpire || "", memo: c.memo || "", calls: (c.calls || []).map(z => ({ ...z })) }; renderCoForm(); FL.$("coForm").scrollIntoView({ behavior: "smooth", block: "nearest" }); });
       FL.$("coPr").onclick = () => FL.showDoc(`<div class="fm"><div class="meta"><div>DRSC-SHM-P-14 · 협력업체 목록 · ${esc(CF.site || "전체 현장")}</div>${FL.signBox(["작성", "검토", "확인", "승인"])}</div><h1>협력업체 목록</h1>
         <table><thead><tr><th style="width:4%">NO</th><th style="width:15%">업체명</th><th>계약·투입 현장</th><th style="width:18%">인증·안전수준평가</th><th style="width:12%">대표 / 연락처</th><th style="width:14%">본사 안전담당 / 연락처</th></tr></thead><tbody>
-        ${L.map((x, i) => { const c = x.co || {}; return `<tr><td class="c">${i + 1}</td><td>${esc(x.name)}</td><td>${x.rows.map(r => esc(short(r.site)) + (r.ctype === "분리발주" ? "(분리)" : "") + " " + (window.CT.onSite(r) ? "투입 중" : r.active === false ? "종료" : "계약")).join(", ")}</td>
+        ${L.map((x, i) => { const c = x.co || {}; return `<tr><td class="c">${i + 1}</td><td>${esc(x.name)}${x.sepAll ? "<br>(분리발주)" : ""}</td><td>${(() => { const f = r => esc(short(r.site)) + " " + (window.CT.onSite(r) ? "투입 중" : r.active === false ? "종료" : "계약") + (r.trade ? "(" + esc(String(r.trade).slice(0, 14)) + ")" : ""), h = x.rows.filter(r => r.ctype !== "분리발주").map(f), sp = x.rows.filter(r => r.ctype === "분리발주").map(f); return h.join(", ") + (sp.length ? (h.length ? "<br>" : "") + "[분리발주] " + sp.join(", ") : ""); })()}</td>
           <td>${x.cert.st === "있음" ? "있음" + (x.cert.kind ? " · " + esc(x.cert.kind) : "") + (x.cert.exp ? " (~" + esc(x.cert.exp) + ")" : "") : x.cert.st === "없음" ? "없음" : "확인 전"}</td><td>${esc(c.boss || "")}${c.bossTel ? "<br>" + esc(c.bossTel) : ""}</td><td>${esc(c.safetyName || "")}${c.safetyTel ? "<br>" + esc(c.safetyTel) : ""}</td></tr>`; }).join("")}</tbody></table>
         <div class="note">출력일 ${FL.today()} · 안전관리 툴박스</div></div>`, true);
       renderCoForm();
@@ -178,9 +184,9 @@ FL.start({
     function renderHalf(){
       const host = FL.$("v-h");
       const periods = [...new Set([half()].concat(...CTL.map(r => (r.evals || []).map(e => e.period))))].filter(Boolean).sort().reverse();
-      const act = CTL.filter(r => ["대상", "완료"].includes(window.CT.status(r, SEL).st));
+      const act = CTL.filter(r => ["대상", "완료", "불가"].includes(window.CT.status(r, SEL).st));
       const sites = [...new Set(act.map(r => r.site).filter(Boolean))].sort();
-      const ev = r => (r.evals || []).find(e => e.period === SEL);
+      const ev = r => (r.evals || []).find(e => e.period === SEL && !e.na), isNa = r => (r.evals || []).some(e => e.period === SEL && e.na);
       const rows = sites.map(s => { const L = act.filter(r => r.site === s), done = L.filter(ev), sc = done.map(r => num(ev(r).score)).filter(v => v > 0);
         return { s, n: L.length, sep: L.filter(r => r.ctype === "분리발주").length, d: done.length, avg: sc.length ? Math.round(sc.reduce((a, b) => a + b, 0) / sc.length * 10) / 10 : null, miss: L.filter(r => !ev(r)), low: done.filter(r => num(ev(r).score) > 0 && num(ev(r).score) < 60) }; });
       host.innerHTML = `<div class="card"><h2>협력업체 반기 평가 집계 (8-2-3)</h2>
@@ -188,12 +194,12 @@ FL.start({
         <div class="hint" style="margin:0 0 8px">현장에서 「협력업체 관리」에 입력한 반기 평가(6월·12월)를 모은 표입니다. 그 반기에 투입된 업체만 대상이며, 반기 투입 30일 미만 업체는 다음 반기로 넘겨 합산합니다. 평가 누락 업체와 60점 미만 업체를 함께 보여 줍니다.</div>
         <div class="lg-wrap"><table class="lg-tbl"><thead><tr><th>현장</th><th>평가 대상 (분리발주)</th><th>평가 완료</th><th>평균 점수</th><th>평가 누락</th><th>60점 미만</th></tr></thead><tbody>
         ${rows.length ? rows.map(x => `<tr><td><b>${esc(x.s)}</b></td><td>${x.n}${x.sep ? ` (${x.sep})` : ""}</td><td>${x.d}/${x.n} ${x.d === x.n ? tag("완료", "good") : tag("누락 " + (x.n - x.d), "warn")}</td><td>${x.avg == null ? "-" : x.avg}</td>
-          <td>${x.miss.map(r => esc(r.name) + (r.ctype === "분리발주" ? "(분리)" : "")).join(", ") || "-"}</td><td>${x.low.map(r => esc(r.name) + " (" + esc(ev(r).score) + ")").join(", ") || "-"}</td></tr>`).join("") : `<tr><td colspan="6"><div class="empty">등록된 협력업체가 없습니다.</div></td></tr>`}
+          <td>${x.miss.map(r => esc(r.name) + (r.ctype === "분리발주" ? "(분리)" : "") + (isNa(r) ? " <span style=\"color:var(--bad)\">[점수 없음·반영 불가]</span>" : "")).join(", ") || "-"}</td><td>${x.low.map(r => esc(r.name) + " (" + esc(ev(r).score) + ")").join(", ") || "-"}</td></tr>`).join("") : `<tr><td colspan="6"><div class="empty">등록된 협력업체가 없습니다.</div></td></tr>`}
         </tbody></table></div></div>`;
       FL.$("hcP").onchange = e => { SEL = e.target.value; renderHalf(); };
       FL.$("hcPr").onclick = () => FL.showDoc(`<div class="fm"><div class="meta"><div>DRSC-SHM-P-14 · ${esc(SEL)}</div>${FL.signBox(["작성", "검토", "확인", "승인"])}</div><h1>협력업체 반기 평가 결과</h1>
         <table><thead><tr><th>현장</th><th style="width:9%">업체 수</th><th style="width:10%">평가 완료</th><th style="width:10%">평균</th><th>평가 누락</th><th>60점 미만</th></tr></thead><tbody>
-        ${rows.map(x => `<tr><td>${esc(x.s)}</td><td class="c">${x.n}</td><td class="c">${x.d}</td><td class="c">${x.avg == null ? "-" : x.avg}</td><td>${x.miss.map(r => esc(r.name)).join(", ")}</td><td>${x.low.map(r => esc(r.name)).join(", ")}</td></tr>`).join("")}</tbody></table>
+        ${rows.map(x => `<tr><td>${esc(x.s)}</td><td class="c">${x.n}</td><td class="c">${x.d}</td><td class="c">${x.avg == null ? "-" : x.avg}</td><td>${x.miss.map(r => esc(r.name) + (isNa(r) ? "[점수 없음·반영 불가]" : "")).join(", ")}</td><td>${x.low.map(r => esc(r.name)).join(", ")}</td></tr>`).join("")}</tbody></table>
         <div class="note">출력일 ${FL.today()} · 안전관리 툴박스</div></div>`, true);
     }
     FL.$("v-h").innerHTML = `<div class="card"><div class="empty">불러오는 중…</div></div>`; FL.$("v-c").innerHTML = `<div class="card"><div class="empty">불러오는 중…</div></div>`;
