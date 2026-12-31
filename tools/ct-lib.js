@@ -36,7 +36,8 @@ window.CT = (function(){
   const finishedIn = (r, p) => { const [s, e] = range(p); if(onSite(r)) return false; return r.active === false || (r.end && r.end >= s && r.end <= e) || (r.end && r.end < s); };
   /* 반기 p의 평가 상태: { st: "완료"|"대상"|"짧음"|"제외", days, acc(합산 일수), ev } */
   function status(r, p, t){
-    t = t || today(); const L = inputs(r);
+    t = t || today(); const L = inputs(r); const ev0 = evalOf(r, p);
+    if(ev0) return { st: "완료", days: days(r, p, t), acc: 0, ev: ev0 };   /* 평가 기록이 있으면 투입 기록과 관계없이 완료 */
     if(!L.length) return { st: "제외", days: 0, acc: 0, ev: evalOf(r, p), none: true };
     let q = half(L[0].from), acc = 0, out = null;
     for(let i = 0; i < 40; i++){
