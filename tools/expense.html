@@ -134,7 +134,7 @@
     <div class="row">
       <label class="f">카드 사용자<select id="rcPerson"></select></label>
       <label class="f">용도·장소 (예: 서울 본점 출장)<input id="rcPurpose" name="rc_purpose_x" autocomplete="off" style="width:240px" placeholder="서울 본점 출장"></label>
-      <label class="f">영수증 사진<input type="file" id="rcFile" accept="image/*" multiple></label>
+      <label class="f">영수증 사진·PDF<input type="file" id="rcFile" accept="image/*,application/pdf" multiple></label>
       <label class="f" style="justify-content:flex-end"><span><input type="checkbox" id="rcMerge"> 여러 장을 한 영수증으로 (앞·뒷면 등)</span></label>
       <button class="btn" id="btnRead">영수증 읽기</button>
     </div>
@@ -281,7 +281,7 @@
     <label class="f">도착지<input id="mTo" style="width:120px"></label>
     <label class="f">주행(km)<input type="number" id="mKm" style="width:80px"></label>
   </div>
-  <div class="row"><label class="f">영수증 사진 (여러 장 선택 가능 · 붙이기·바꾸기)<input type="file" id="mImgFile" accept="image/*" multiple></label></div>
+  <div class="row"><label class="f">영수증 사진·PDF (여러 장 선택 가능 · 붙이기·바꾸기)<input type="file" id="mImgFile" accept="image/*,application/pdf" multiple></label></div>
   <div class="row"><label class="f">분류<select id="mCat"></select></label><span class="hint" id="mCatHint"></span></div>
   <div class="row"><button class="btn" id="mSave">저장</button><button class="btn ghost" id="mCancel">닫기</button></div>
   <div class="aistat" id="mStat"></div>
@@ -448,7 +448,7 @@ $("mSave").addEventListener("click", async () => {
     const ref = editing ? db.collection("ex_txns").doc(editing.id) : db.collection("ex_txns").doc();
     await ref.set(editing ? data : { ...data, seq:seqNext(), createdAt:iso(), createdBy:S.user.uid }, { merge:true });
     const rfs = [...$("mImgFile").files];
-    if(rfs.length){ const ims = []; for(const f of rfs) ims.push(await loadImg(f)); const arr = fitImgs(ims); await db.collection("ex_imgs").doc(ref.id).set({ data:arr[0], extra:arr.slice(1), createdAt:iso() }); await ref.set({ hasImg:true }, { merge:true }); }
+    if(rfs.length){ const ims = []; for(const f of rfs){ if(f.type === "application/pdf" || /\.pdf$/i.test(f.name)) ims.push(...await pdfToImgs(f)); else ims.push(await loadImg(f)); } const arr = fitImgs(ims); await db.collection("ex_imgs").doc(ref.id).set({ data:arr[0], extra:arr.slice(1), createdAt:iso() }); await ref.set({ hasImg:true }, { merge:true }); }
     $("mTx").hidden = true;
   }catch(e){ onErr(e); $("mStat").className = "aistat err"; $("mStat").textContent = "저장하지 못했습니다."; }
 });
@@ -992,6 +992,7 @@ async function listModels(key){
   return (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent") && /gemini/.test(m.name)).map(m => m.name.replace(/^models\//, "")).sort((a, b) => modelRank(b) - modelRank(a));
 }
 function loadImg(file){
+  if(file instanceof HTMLImageElement) return Promise.resolve(file);
   return new Promise((res, rej) => { const url = URL.createObjectURL(file), img = new Image();
     img.onload = () => { URL.revokeObjectURL(url); res(img); }; img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("이미지를 읽지 못했습니다")); }; img.src = url; });
 }
@@ -1036,7 +1037,8 @@ async function aiTrip(key, dataUrl){
   throw last || new Error("AI 호출 실패");
 }
 $("btnRead").addEventListener("click", async () => {
-  const files = [...$("rcFile").files]; const st = $("rcStat");
+  const files = []; const st = $("rcStat");
+  try{ for(const f of [...$("rcFile").files]){ if(f.type === "application/pdf" || /\.pdf$/i.test(f.name)){ st.className = "aistat"; st.innerHTML = '<span class="spin"></span>PDF를 읽는 중입니다…'; files.push(...await pdfToImgs(f)); } else files.push(f); } }catch(e){ st.className = "aistat err"; st.textContent = "PDF를 열지 못했습니다."; return; }
   if(!files.length){ st.className = "aistat err"; st.textContent = "영수증 사진을 먼저 선택해 주세요."; return; }
   const key = S.aiKey || S.lgKey;
   if(!key){ st.className = "aistat err"; st.textContent = "설정 탭에서 Gemini API 키를 먼저 등록해 주세요."; return; }
