@@ -45,10 +45,11 @@ FL.start({
 
     $("v-l").innerHTML = `<div class="card"><h2>후속조치 관리대장</h2>
       <div class="filters"><select id="fYear"></select><select id="fKind"></select><select id="fSite"></select><select id="fSt"></select></div>
-      <div class="btns"><button class="sbtn pri" id="fNew" type="button">+ 새 항목</button><button class="sbtn" id="fPrint" type="button">출력 · PDF · 엑셀</button></div>
+      <div class="btns"><button class="sbtn pri" id="fNew" type="button">+ 새 항목</button><button class="sbtn" id="fPrint" type="button">출력 · PDF · 엑셀</button><button class="sbtn" id="fRead" type="button">회신 읽기 (사진·PDF)</button></div>
+      <div class="card" id="rdBox" style="display:none;border-color:var(--accent)"></div>
       <div class="fsum" id="fSum"></div>
       <div style="overflow-x:auto"><table class="ft" style="min-width:1250px"><thead><tr><th>통보일</th><th>구분</th><th>현장</th><th>근거 문서</th><th>지적</th><th>장기<br>조치</th><th>변경<br>기한</th><th>회신<br>기한</th><th>회신일</th><th>완료</th><th>미완료</th><th>확인일</th><th>확인자</th><th>상태</th><th>지연<br>일수</th><th>주간회의<br>상정일</th><th>비고</th></tr></thead><tbody id="fBody"></tbody></table></div>
-      <div class="hint">줄을 누르면 아래 입력창이 열립니다. 회신 기한 · 미완료 · 상태 · 지연일수는 자동 계산됩니다. 「자동」 표시는 점검 결과 저장 시 자동 등록된 줄입니다.</div></div>
+      <div class="hint">줄을 누르면 아래 입력창이 열립니다. 회신 기한 · 미완료 · 상태 · 지연일수는 자동 계산됩니다. 「자동」 표시는 점검 결과 저장 시 자동 등록된 줄입니다. 현장 회신 서류는 「회신 읽기」로 올리거나 이 화면에 Ctrl+V로 붙여넣으면 맞는 줄을 찾아 줍니다.</div></div>
       <div class="card" id="fForm" style="display:none"></div>`;
     $("v-s").innerHTML = `<div class="card"><h2>현황</h2><div class="filters"><select id="sYear"></select></div><div id="sBody"></div></div>`;
 
@@ -75,6 +76,7 @@ FL.start({
         : `<tr><td colspan="17" style="padding:18px;color:var(--ink-faint)">해당하는 항목이 없습니다.</td></tr>`;
       $("fSum").innerHTML = `<span class="tag off">${L.length}건</span>` + Object.entries(cnt).filter(([, n]) => n).map(([k, n]) => `<span class="tag ${CHIP[k]}">${k} ${n}</span>`).join("");
       $("fNew").style.display = full && ctx.canWrite() ? "" : "none";
+      $("fRead").style.display = full && ctx.canWrite() ? "" : "none";
     }
     ["fYear", "fKind", "fSite", "fSt"].forEach(id => $(id).onchange = renderL);
     $("fBody").onclick = e => { const tr = e.target.closest("tr[data-id]"); if(tr) openForm(ROWS.find(r => r.id === tr.dataset.id)); };
@@ -121,6 +123,98 @@ FL.start({
       if($("xDel")) $("xDel").onclick = async () => { if(!confirm("이 항목을 삭제할까요? 되돌릴 수 없습니다.")) return; try{ await db.collection(FU.COL).doc(r.id).delete(); ff.style.display = "none"; EDIT = null; }catch(err){ FL.onErr(err); } };
       ff.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
+
+    /* ---------- 회신 읽기 (Gemini, 키: lg_config/main.geminiKey — 재해서류·지시전 도구와 같은 키) ----------
+       회신 서류(사진·PDF, 여러 개)를 읽어 아직 회신일이 없는 줄 가운데 맞는 줄을 찾음 → 확인 목록에서 체크한 줄만 저장
+       저장 값: 회신일(기본 오늘, 수정 가능) · 완료 건수 = 지적 건수 · 확인일 = 오늘 · 확인자 = 로그인한 사람 · 비고에 받은 서류 추가 */
+    const GEM = "https://generativelanguage.googleapis.com/v1beta";
+    let GCFG = null, RD = [], RBUSY = false;
+    const gcfg = async () => { if(GCFG) return GCFG; try{ const s = await db.collection("lg_config").doc("main").get(); GCFG = s.exists ? s.data() : {}; }catch(_){ GCFG = {}; } return GCFG; };
+    const lsKey = () => { try{ return localStorage.getItem("toolbox_gemini_key") || ""; }catch(_){ return ""; } };
+    const b64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = () => rej(new Error("파일을 읽지 못했습니다.")); r.readAsDataURL(f); });
+    const openRows = () => ROWS.filter(r => !r.replyDate && (+r.findings || 0) > 0);
+    async function gemini(file, cands){
+      const c = await gcfg(), key = c.geminiKey || lsKey(); if(!key) throw new Error("Gemini 키를 찾지 못했습니다.");
+      const list = cands.map(r => `${r.id} | ${r.site} | ${r.kind} | ${r.doc} | 통보 ${r.noticeDate}`).join("\n");
+      const prompt = `이 파일은 건설현장이 본사의 지시전·점검 지적사항에 대해 보낸 회신(조치결과·제출) 서류입니다. 아래 「회신 대기 목록」 중 이 서류가 어느 줄에 대한 회신인지 고르고 JSON 한 개만 출력하세요.
+회신 대기 목록 (id | 현장 | 구분 | 근거 문서 | 통보일):
+${list}
+{"site":"서류에서 읽은 현장명","title":"서류 제목","summary":"서류 내용 한 줄 요약(20자 안팎)","match":"가장 맞는 줄의 id. 현장명이 같고 내용이 근거 문서와 관련 있을 때만. 확실하지 않으면 빈 문자열"}
+현장명은 '전주 금암', '전주대라수 주상복합' 처럼 표기가 달라도 같은 현장이면 맞는 것으로 봅니다.`;
+      const mime = file.type || (/\.pdf$/i.test(file.name) ? "application/pdf" : "image/jpeg");
+      const body = JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: await b64(file) } }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } });
+      const models = c.model ? [c.model] : ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"];
+      let r = null, err = "";
+      for(const m of models){
+        for(let t = 0; t < 3; t++){
+          r = await fetch(`${GEM}/models/${encodeURIComponent(m)}:generateContent`, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body });
+          if(r.ok) break; const j = await r.json().catch(() => ({})); err = (j.error && j.error.message) || ("AI 호출 실패(" + r.status + ")");
+          if(![500, 502, 503, 504].includes(r.status)) break; await new Promise(z => setTimeout(z, (t + 1) * 3000));
+        }
+        if(r.ok || ![403, 404, 429, 500, 502, 503, 504].includes(r.status)) break;
+      }
+      if(!r.ok) throw new Error(err);
+      const j = await r.json(), txt = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(x => x.text || "").join(""), mm = /\{[\s\S]*\}/.exec(txt);
+      if(!mm) throw new Error("읽은 결과를 해석하지 못했습니다."); return JSON.parse(mm[0]);
+    }
+    function renderRD(){
+      const box = $("rdBox"), C = openRows();
+      if(!RD.length){ box.style.display = "none"; box.innerHTML = ""; return; }
+      const used = {}; RD.forEach(x => { if(x.chk && x.match) used[x.match] = (used[x.match] || 0) + 1; });
+      box.style.display = "";
+      box.innerHTML = `<h2>회신 읽기 결과 — 맞는지 확인하고 저장</h2>
+        <div class="hint">「연결할 줄」이 맞는지 보고, 맞는 것만 체크한 뒤 저장하세요. 저장하면 회신일 · 완료 건수(= 지적 건수) · 확인일(오늘) · 확인자(${esc(ctx.name || "")}) · 비고가 채워집니다.</div>
+        <div style="overflow-x:auto"><table class="ft" style="min-width:900px"><thead><tr><th>저장</th><th>파일</th><th>읽은 내용</th><th>연결할 줄</th><th>회신일</th><th>비고에 추가</th></tr></thead><tbody>
+        ${RD.map((x, i) => `<tr><td><input type="checkbox" data-rc="${i}" ${x.chk ? "checked" : ""} ${x.st !== "ok" ? "disabled" : ""} style="width:auto"></td>
+          <td class="l" style="max-width:140px;word-break:break-all">${esc(x.file.name)}</td>
+          <td class="l">${x.st === "run" ? "읽는 중…" : x.st === "wait" ? "대기" : x.st === "err" ? `<span style="color:var(--bad)">${esc(x.msg)}</span>` : `<b>${esc(x.site || "")}</b> · ${esc(x.title || "")}`}</td>
+          <td class="l"><select data-rm="${i}" ${x.st !== "ok" ? "disabled" : ""}><option value="">— 연결 안 함 —</option>${C.map(r => `<option value="${esc(r.id)}" ${r.id === x.match ? "selected" : ""}>${esc(r.site)} · ${esc(r.doc)} (${fmt(r.noticeDate)})</option>`).join("")}</select>${x.chk && x.match && used[x.match] > 1 ? `<div style="color:var(--bad);font-size:11px">같은 줄에 2개 이상 연결됨</div>` : ""}</td>
+          <td><input type="date" data-rd="${i}" value="${esc(x.date)}" ${x.st !== "ok" ? "disabled" : ""}></td>
+          <td><input data-rn="${i}" value="${esc(x.note || "")}" ${x.st !== "ok" ? "disabled" : ""}></td></tr>`).join("")}
+        </tbody></table></div>
+        <div class="btns" style="margin-top:8px"><button class="sbtn pri" type="button" id="rdSave" ${RBUSY ? "disabled" : ""}>체크한 줄 저장</button><button class="sbtn" type="button" id="rdClose">닫기</button></div>`;
+      box.querySelectorAll("[data-rc]").forEach(e => e.onchange = () => { RD[+e.dataset.rc].chk = e.checked; renderRD(); });
+      box.querySelectorAll("[data-rm]").forEach(e => e.onchange = () => { const x = RD[+e.dataset.rm]; x.match = e.value; x.chk = !!e.value; renderRD(); });
+      box.querySelectorAll("[data-rd]").forEach(e => e.onchange = () => { RD[+e.dataset.rd].date = e.value; });
+      box.querySelectorAll("[data-rn]").forEach(e => e.oninput = () => { RD[+e.dataset.rn].note = e.value; });
+      $("rdClose").onclick = () => { RD = []; renderRD(); };
+      $("rdSave").onclick = saveRD;
+    }
+    async function readFiles(files){
+      files = files.filter(f => /^image\//.test(f.type) || /pdf$/i.test(f.type) || /\.(pdf|jpe?g|png)$/i.test(f.name)); if(!files.length) return;
+      if(RBUSY){ alert("읽는 중입니다. 끝난 뒤 다시 올려 주세요."); return; }
+      RBUSY = true; RD = RD.concat(files.map(f => ({ file: f, st: "wait", chk: false, match: "", date: FU.today(), note: "" }))); renderRD();
+      for(const x of RD.filter(z => z.st === "wait")){
+        x.st = "run"; renderRD();
+        try{
+          if(x.file.size > 14 * 1024 * 1024) throw new Error("파일이 너무 큽니다(14MB 이하).");
+          const o = await gemini(x.file, openRows());
+          x.site = o.site || ""; x.title = o.title || ""; x.note = [o.title, o.summary].filter(Boolean).join(" — ").slice(0, 80) + " 제출";
+          x.match = openRows().some(r => r.id === o.match) ? o.match : ""; x.chk = !!x.match; x.st = "ok";
+        }catch(e){ x.st = "err"; x.msg = e.message || String(e); }
+        renderRD();
+      }
+      RBUSY = false; renderRD();
+    }
+    async function saveRD(){
+      const L = RD.filter(x => x.st === "ok" && x.chk && x.match);
+      if(!L.length){ alert("저장할 줄을 체크해 주세요."); return; }
+      const ids = L.map(x => x.match); if(new Set(ids).size !== ids.length){ alert("같은 줄에 서류가 2개 이상 연결돼 있습니다. 하나만 체크해 주세요."); return; }
+      if(L.some(x => !x.date)){ alert("회신일을 넣어 주세요."); return; }
+      try{
+        for(const x of L){
+          const r = ROWS.find(z => z.id === x.match); if(!r) continue;
+          const note = [r.note, x.note].filter(Boolean).join(" / ");
+          await db.collection(FU.COL).doc(r.id).set({ replyDate: x.date, doneCount: +r.findings || 0, confirmDate: FU.today(), confirmer: ctx.name || "", note, updatedAt: new Date().toISOString() }, { merge: true });
+        }
+        RD = RD.filter(x => !L.includes(x)); renderRD(); alert(`${L.length}줄 저장했습니다.`);
+      }catch(err){ FL.onErr(err); }
+    }
+    $("fRead").onclick = () => { const i = document.createElement("input"); i.type = "file"; i.multiple = true; i.accept = "image/*,application/pdf"; i.onchange = () => readFiles([...i.files]); i.click(); };
+    document.addEventListener("paste", e => {
+      if(!full || !ctx.canWrite() || !$("v-l").offsetParent || EDIT) return;
+      const f = [...(e.clipboardData && e.clipboardData.files || [])]; if(!f.length) return; e.preventDefault(); readFiles(f);
+    });
 
     /* ---------- 현황 ---------- */
     function renderS(){
