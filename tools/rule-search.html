@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>우리 규정 찾기</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script>window.TOOL_KEY = "cm";</script>
+<script src="../auth.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/cfb@1.2.2/dist/cfb.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako_inflate.min.js"></script>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--fg:#1c1f24;--sub:#667085;--line:#d5d9e0;--ac:#1f5fbf;--mk:#ffe58a}
+@media (prefers-color-scheme:dark){:root{--bg:#15171b;--card:#1f2228;--fg:#eceef1;--sub:#9aa3b2;--line:#363b45;--ac:#6ea2ee;--mk:#6b5a12}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 "Malgun Gothic",system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:20px;margin:0 0 4px}p{margin:0 0 12px;color:var(--sub)}
+input,button,select{font:inherit;color:var(--fg);border:1px solid var(--line);background:var(--card);border-radius:8px}
+button{padding:7px 14px;cursor:pointer}button.main,button.on{background:var(--ac);border-color:var(--ac);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+#qrow{display:flex;gap:8px;flex-wrap:wrap}#q{flex:1;min-width:200px;padding:9px 12px}
+#chips{display:flex;gap:6px;margin:10px 0;flex-wrap:wrap}#chips button{padding:3px 12px;font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:10px 0;overflow-wrap:anywhere}
+.card .hd{font-weight:700}.card .path{color:var(--sub);font-size:13px}
+.card .tx{white-space:pre-wrap;margin:6px 0 0}
+.card .btns{margin-top:8px;display:flex;gap:6px}.card .btns button{padding:2px 10px;font-size:13px}
+mark{background:var(--mk);color:inherit;padding:0 1px}
+#ai{border-color:var(--ac)}#ai .tx a{color:var(--ac);cursor:pointer;font-weight:700}
+#msg{color:var(--sub);margin:8px 0;min-height:22px}
+details{margin-top:28px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0}td,th{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left}
+td input{width:64px;padding:2px 6px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>우리 규정 찾기</h1>
+<p>매뉴얼·절차서·지침서에서 조항을 찾습니다. <b>Enter</b>는 검색, <b>AI 답변</b>은 찾은 조항을 근거로 답합니다(질문과 해당 조항이 Google로 전송됩니다).</p>
+<div id="qrow">
+<input id="q" type="search" placeholder="예: 근로자 대표, 위험성평가 결과 공유, 동절기 콘크리트 양생" autocomplete="off">
+<button class="main" id="go">검색</button>
+<button id="ask">AI 답변</button>
+</div>
+<div id="chips"></div>
+<div id="msg" role="status">원문을 불러오는 중…</div>
+<div class="card" id="ai" hidden></div>
+<div id="out"></div>
+
+<details id="adm">
+<summary>원문 관리 (올리기·교체)</summary>
+<p>한글 원문 파일(.hwp · .hwpx, 또는 .md · .txt)을 여러 개 한 번에 고르면 문서번호별로 나눠 보여줍니다. 확인 후 <b>저장</b>하세요. 같은 문서번호는 새 내용으로 바뀝니다.</p>
+<input type="file" id="file" multiple accept=".md,.txt,.hwp,.hwpx">
+<div id="pre"></div>
+<div id="have"></div>
+</details>
+</main>
+
+<script>
+/* ===== 원문 나누기·검색 (화면과 무관) ===== */
+const RB = (() => {
+  const KIND = { M: "매뉴얼", P: "절차서", I: "지침서" };
+  const CODE = /(?:D[AR]SC|YIC)-SHM-([MPI])-(\d{2})/;
+  const HEAD = /^\s*(\d{1,2}(?:\.\d{1,2}){0,4})(?:\.?\s+|\.(?=[가-힣\[“"])|(?<=\.\d{1,2})(?=[가-힣]))/;
+  const clean = s => s.replace(/\r/g, "").replace(/[\u0300-\u036F\u0590-\u05FF]Ā?/g, "").replace(/\t+/g, " ");
+
+  function parseOne(header, body, fileName){
+    let m = null;
+    const fm = fileName && /(?:^|[^A-Za-z])([MPI])[-_ ]?(\d{1,2})(?!\d)/.exec(fileName);
+    m = CODE.exec(header) || (fm && [0, fm[1], fm[2].padStart(2, "0")]) || CODE.exec(body);
+    if(!m || (m[1] === "M" && m[2] === "00")) return null;
+    const kind = m[1], code = kind + "-" + m[2];
+    let lines = clean(body).split("\n").map(s => s.trim()).filter(s => s && s !== "---");
+    let title = "", rev = "";
+    const ri = lines.findIndex(s => /^개정\s*번호$/.test(s));
+    if(ri >= 0 && /^\d{1,2}$/.test(lines[ri + 1] || "")) rev = lines[ri + 1].padStart(2, "0");
+    if(kind === "M"){
+      title = lines.find(s => /^제\s*\d+\s*장/.test(s)) || "";
+      title = title.replace(/\s+/g, " ");
+      const junk = /^(안전보건\s*경영\s*시스템\s*매뉴얼|Safety & Health|Management System Manual|문서번호|개정일자|개정번호|페\s*이\s*지|-|\d{1,2}|\d*\s*of \d+|제\s*\d+\s*장.*|(?:D[AR]SC)-SHM-M-\d\d)$/;
+      lines = lines.filter(s => !junk.test(s));
+    } else {
+      /* 표지·결재란·개정이력과 쪽마다 반복되는 머리글은 뺀다 */
+      const first = lines.findIndex(s => /^1\.\s*목\s*적/.test(s));
+      if(first > 0) lines = lines.slice(first);
+      const junk = /^(안전보건\s*경영\s*(시스템\s*)?(절차서|지침서)|Safety & Health.*|Management System.*|문서\s*번호|개정\s*일자|개정\s*번호|페\s*이\s*지|-|\d*\s*of \d+|(?:D[AR]SC|YIC)-SHM-[PI]-\d\d)$/i;
+      lines = lines.filter((s, i) => !junk.test(s) && !(/^00$/.test(s) && /개정\s*번호/.test(lines[i - 1] || "")));
+      const i = lines.findIndex(s => /^1\.\s*목\s*적/.test(s));
+      if(i >= 0 && lines[i + 1] && !HEAD.test(lines[i + 1])){ title = lines[i + 1]; lines.splice(i + 1, 1); }
+    }
+    const flow = lines.indexOf("업무흐름도");
+    if(flow > 0) lines = lines.slice(0, flow);
+    lines = lines.filter((s, i) => s !== lines[i - 1]);
+    if(!title) title = lines.slice(0, 8).find(s => /(지침|절차|프로그램)$/.test(s) && s.length < 40) || "";
+    return { code, kind, title: title || code, rev, text: lines.join("\n") };
+  }
+
+  function parseBundle(raw, fileName){
+    const t = raw.replace(/\r/g, "");
+    if(!/^## /m.test(t)){ const d = parseOne("", t, fileName); return d ? [d] : []; }
+    const parts = t.split(/^(## .*)$/m), out = [];
+    for(let i = 1; i < parts.length; i += 2){ const d = parseOne(parts[i], parts[i + 1] || "", ""); if(d) out.push(d); }
+    return out;
+  }
+
+  function chunk(doc){
+    const out = [], path = [];
+    let cur = null;
+    const push = () => {
+      if(!cur) return;
+      const text = cur.lines.join("\n");
+      if(!(cur.lines.length === 1 && text.length < 22 && cur.no))
+        out.push({ code: doc.code, kind: doc.kind, title: doc.title, rev: doc.rev, no: cur.no, path: cur.path, text });
+      cur = null;
+    };
+    for(const line of doc.text.split("\n")){
+      const h = HEAD.exec(line);
+      if(h){
+        push();
+        const no = h[1], depth = no.split(".").length;
+        path.length = depth - 1;
+        path[depth - 1] = line.length > 28 ? line.slice(0, 28) + "…" : line;
+        cur = { no, path: path.slice(0, depth - 1).filter(Boolean).join(" › "), lines: [line] };
+      } else {
+        if(cur && cur.lines.join("\n").length + line.length > 900){ const c = cur; push(); cur = { no: c.no, path: c.path, lines: [] }; }
+        if(!cur) cur = { no: "", path: "", lines: [] };
+        cur.lines.push(line);
+      }
+    }
+    push();
+    return out;
+  }
+
+  const norm = s => s.toLowerCase().replace(/[\s·ㆍ・･.,()「」『』"'“”]/g, "");
+  const grams = s => { const out = []; for(const w of s.toLowerCase().split(/[^0-9a-z가-힣]+/)){ for(let i = 0; i < w.length - 1; i++) out.push(w.slice(i, i + 2)); } return out; };
+
+  function index(docs){
+    const list = docs.flatMap(chunk);
+    for(const c of list){ c.n = norm(c.title + c.path + c.text); c.h = norm(c.title + c.path + c.text.split("\n")[0]); c.g = norm(c.title + c.path + c.text); }
+    return list;
+  }
+
+  function exact(list, q){
+    const terms = q.split(/\s+/).map(norm).filter(Boolean);
+    if(!terms.length) return [];
+    return list.filter(c => terms.every(t => c.n.includes(t)))
+      .map(c => ({ c, s: terms.reduce((a, t) => a + Math.min(c.n.split(t).length - 1, 5) + (c.h.includes(t) ? 6 : 0), 0) - c.n.length / 2000 }))
+      .sort((a, b) => b.s - a.s).map(x => x.c);
+  }
+
+  function similar(list, q){
+    const gs = [...new Set(grams(q))];
+    if(!gs.length || !list.length) return [];
+    const df = gs.map(g => list.reduce((a, c) => a + (c.g.includes(g) ? 1 : 0), 0));
+    const avg = list.reduce((a, c) => a + c.g.length, 0) / list.length;
+    return list.map(c => {
+      let s = 0, hit = 0;
+      gs.forEach((g, i) => {
+        const f = c.g.split(g).length - 1;
+        if(!f) return;
+        hit++;
+        s += Math.log(1 + (list.length - df[i] + .5) / (df[i] + .5)) * (f * 2.2) / (f + 1.2 * (.25 + .75 * c.g.length / avg)) * (c.h.includes(g) ? 1.6 : 1);
+      });
+      return { c, s, hit };
+    }).filter(x => x.hit >= Math.min(2, gs.length)).sort((a, b) => b.s - a.s).map(x => x.c);
+  }
+
+  return { KIND, parseBundle, chunk, index, exact, similar };
+})();
+
+/* ===== 한글 .hwp(5.0) 본문 글자 뽑기 ===== */
+function hwpText(bytes, CFB, inflateRaw){
+  const cfb = CFB.read(bytes, { type: "array" });
+  const get = n => CFB.find(cfb, n);
+  const head = get("/FileHeader");
+  if(!head) throw new Error("한글 5.0 형식의 .hwp 파일이 아닙니다.");
+  const flags = head.content[36];
+  if(flags & 6) throw new Error("암호 또는 배포용 문서는 읽을 수 없습니다.");
+  const out = [];
+  for(let n = 0; ; n++){
+    const sec = get("/BodyText/Section" + n);
+    if(!sec) break;
+    let d = new Uint8Array(sec.content);
+    if(flags & 1) d = inflateRaw(d);
+    const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
+    for(let p = 0; p + 4 <= d.length; ){
+      const h = v.getUint32(p, true), tag = h & 1023; let size = h >>> 20; p += 4;
+      if(size === 4095){ size = v.getUint32(p, true); p += 4; }
+      if(tag === 67){
+        let s = "";
+        for(let i = 0; i + 1 < size; i += 2){
+          const c = v.getUint16(p + i, true);
+          if(c >= 32) s += String.fromCharCode(c);
+          else if(c === 10) s += "\n";
+          else if(c === 9){ s += " "; i += 14; }
+          else if(c !== 0 && c !== 13 && c < 24) i += 14;
+          else if(c === 30 || c === 31) s += " ";
+          else if(c === 24) s += "-";
+        }
+        if(s.trim()) out.push(s);
+      }
+      p += size;
+    }
+  }
+  return out.join("\n");
+}
+
+/* ===== 화면 ===== */
+if(typeof document !== "undefined") (() => {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const say = t => $("msg").textContent = t;
+  let DOCS = [], LIST = [], KIND = "", SHOWN = [], PENDING = [], db = null, user = null;
+
+  function mark(text, q){
+    const terms = q.split(/\s+/).map(t => t.replace(/[\s·ㆍ・]/g, "")).filter(t => t.length > 1);
+    if(!terms.length) return esc(text);
+    const re = new RegExp("(" + terms.map(t => [...t].map(ch => ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\s·ㆍ・]*")).join("|") + ")", "gi");
+    return text.split(re).map((p, i) => i % 2 ? "<mark>" + esc(p) + "</mark>" : esc(p)).join("");
+  }
+  const cite = c => c.code + " " + c.title + (c.no ? " " + c.no : "");
+  const card = (c, i, q) => `<div class="card" id="c${i}"><div class="hd">[${i + 1}] ${esc(cite(c))}</div>
+    <div class="path">${esc(RB.KIND[c.kind])}${c.rev ? " · 개정번호 " + esc(c.rev) : ""}${c.path ? " · " + esc(c.path) : ""}</div>
+    <div class="tx">${mark(c.text, q)}</div>
+    <div class="btns"><button data-copy="${i}">복사</button><button data-doc="${i}">앞뒤 조항 보기</button></div></div>`;
+  const pool = () => KIND ? LIST.filter(c => c.kind === KIND) : LIST;
+
+  function search(){
+    const q = $("q").value.trim();
+    $("ai").hidden = true;
+    if(!q){ $("out").innerHTML = ""; return ready(); }
+    let res = RB.exact(pool(), q), near = false;
+    if(!res.length){ res = RB.similar(pool(), q).slice(0, 10); near = true; }
+    SHOWN = res.slice(0, 30);
+    say(!res.length ? "찾은 조항이 없습니다. 다른 낱말로 검색해 보세요."
+      : near ? "모든 낱말이 들어간 조항이 없어 비슷한 조항을 보여드립니다."
+      : res.length + "개 조항" + (res.length > 30 ? " 중 30개 표시 (낱말을 더 넣으면 좁혀집니다)" : ""));
+    $("out").innerHTML = SHOWN.map((c, i) => card(c, i, q)).join("");
+  }
+
+  function ready(){
+    const n = { M: 0, P: 0, I: 0 };
+    DOCS.forEach(d => n[d.kind]++);
+    say(DOCS.length ? `매뉴얼 ${n.M} · 절차서 ${n.P} · 지침서 ${n.I} 문서에서 찾습니다.` : "저장된 원문이 없습니다. 아래 「원문 관리」에서 파일을 올려 주세요.");
+    if(!DOCS.length) $("adm").open = true;
+  }
+
+  async function ask(){
+    const q = $("q").value.trim();
+    if(!q) return $("q").focus();
+    search();
+    const hits = [...new Set([...RB.exact(pool(), q).slice(0, 8), ...RB.similar(pool(), q).slice(0, 14)])].slice(0, 16);
+    if(!hits.length) return;
+    SHOWN = hits;
+    $("out").innerHTML = hits.map((c, i) => card(c, i, q)).join("");
+    say("AI가 읽은 조항 " + hits.length + "개를 아래에 보여드립니다.");
+    const box = $("ai");
+    box.hidden = false; box.textContent = "조항을 읽고 답을 만드는 중…";
+    $("ask").disabled = true;
+    try{
+      const s = await db.collection("lg_config").doc("main").get(), cfg = s.exists ? s.data() : {};
+      let key = cfg.geminiKey || "";
+      if(!key) try{ key = localStorage.getItem("toolbox_gemini_key") || ""; }catch(_){}
+      if(!key) throw new Error("Gemini 키를 찾지 못했습니다.");
+      const prompt = `너는 건설회사 안전보건 규정 안내 담당이다. 아래 [조항]만 근거로 [질문]에 한국어로 짧게 답하라.
+- 첫 문장에 결론. 문장마다 근거 번호를 [3]처럼 붙인다.
+- 조항에 없는 내용은 지어내지 말고 "규정에서 찾지 못했습니다"라고 쓴다. 법령 지식을 덧붙이지 않는다.
+- 조항끼리 서로 다르면 그 사실을 알려 준다.
+- 꾸밈 기호(*, #) 없이 일반 글로 쓴다.
+
+[질문]
+${q}
+
+[조항]
+${hits.map((c, i) => `[${i + 1}] ${cite(c)} (${c.path})\n${c.text}`).join("\n\n")}`;
+      const body = JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0 } });
+      const models = cfg.model ? [cfg.model] : ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"];
+      let r = null, err = "";
+      for(const m of models){
+        for(let t = 0; t < 3; t++){
+          r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body });
+          if(r.ok) break;
+          const j = await r.json().catch(() => ({})); err = (j.error && j.error.message) || ("AI 호출 실패(" + r.status + ")");
+          if(![500, 502, 503, 504].includes(r.status)) break;
+          await new Promise(z => setTimeout(z, (t + 1) * 3000));
+        }
+        if(r.ok || ![403, 404, 429, 500, 502, 503, 504].includes(r.status)) break;
+      }
+      if(!r.ok) throw new Error(err);
+      const j = await r.json(), txt = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(x => x.text || "").join("").trim();
+      if(!txt) throw new Error("답을 받지 못했습니다.");
+      const html = esc(txt).replace(/\[([\d,\s]+)\]/g, (all, g) => g.split(",").map(x => +x).map(n => hits[n - 1] ? `<a data-go="${n - 1}">[${n}]</a>` : `[${n}]`).join(""));
+      box.innerHTML = `<div class="hd">AI 답변</div><div class="tx">${html}</div><div class="path">번호를 누르면 근거 조항으로 이동합니다. 현장에 안내하기 전에 조항 원문을 확인하세요.</div>`;
+    }catch(e){ box.textContent = "AI 답변 실패: " + (e.message || e) + " — 아래 조항은 그대로 볼 수 있습니다."; }
+    finally{ $("ask").disabled = false; }
+  }
+
+  function around(i){
+    const c = SHOWN[i], all = LIST.filter(x => x.code === c.code), k = all.indexOf(c);
+    const el = $("c" + i).querySelector(".tx");
+    el.innerHTML = all.slice(Math.max(0, k - 3), k + 6).map(x => x === c ? "<b>" + mark(x.text, $("q").value) + "</b>" : esc(x.text)).join("\n");
+  }
+
+  /* ----- 원문 올리기 ----- */
+  async function hwpxText(f){
+    if(typeof JSZip === "undefined") throw new Error("hwpx를 읽는 도구를 불러오지 못했습니다.");
+    const z = await JSZip.loadAsync(f);
+    const names = Object.keys(z.files).filter(n => /Contents\/section\d+\.xml$/.test(n)).sort((a, b) => parseInt(a.match(/\d+(?=\.xml)/)[0]) - parseInt(b.match(/\d+(?=\.xml)/)[0]));
+    const out = [];
+    for(const n of names){
+      const x = new DOMParser().parseFromString(await z.file(n).async("string"), "application/xml");
+      for(const p of x.getElementsByTagName("hp:p")){
+        let s = "";
+        for(const t of p.getElementsByTagName("hp:t")){
+          let q = t.parentNode; while(q && q.nodeName !== "hp:p") q = q.parentNode;
+          if(q === p) s += t.textContent;
+        }
+        if(s.trim()) out.push(s);
+      }
+    }
+    return out.join("\n");
+  }
+
+  async function pick(files){
+    PENDING = []; const bad = [];
+    for(const f of files){
+      try{
+        const t = /\.hwpx$/i.test(f.name) ? await hwpxText(f)
+          : /\.hwp$/i.test(f.name) ? hwpText(new Uint8Array(await f.arrayBuffer()), CFB, d => pako.inflateRaw(d))
+          : await f.text();
+        const ds = RB.parseBundle(t, f.name);
+        if(!ds.length) bad.push(f.name + " (문서번호를 찾지 못함)");
+        PENDING.push(...ds);
+      }catch(e){ bad.push(f.name + " (" + (e.message || e) + ")"); }
+    }
+    const dup = PENDING.map(d => d.code).filter((c, i, a) => a.indexOf(c) !== i);
+    if(dup.length){ bad.push("같은 문서번호가 두 번 있어 뒤의 것만 남김: " + [...new Set(dup)].join(", ")); PENDING = PENDING.filter((d, i) => PENDING.map(x => x.code).lastIndexOf(d.code) === i); }
+    $("pre").innerHTML = (bad.length ? "<p>읽지 못한 파일: " + esc(bad.join(", ")) + "</p>" : "") + (PENDING.length ?
+      `<table><tr><th>문서번호</th><th>제목</th><th>조항 수</th><th>개정번호</th></tr>${PENDING.map((d, i) =>
+        `<tr><td>${esc(d.code)}</td><td>${esc(d.title)}</td><td>${RB.chunk(d).length}</td><td><input data-rev="${i}" value="${esc(d.rev || "00")}"></td></tr>`).join("")}</table>
+      <button class="main" id="save">${PENDING.length}개 문서 저장</button>` : "");
+    if($("save")) $("save").onclick = save;
+  }
+
+  async function save(){
+    $("save").disabled = true;
+    try{
+      for(let i = 0; i < PENDING.length; i++){
+        const d = PENDING[i];
+        d.rev = document.querySelector(`[data-rev="${i}"]`).value.trim();
+        $("save").textContent = `저장 중 ${i + 1}/${PENDING.length}`;
+        await db.collection("lg_config").doc("rb_" + d.code).set({ type: "rulebook", code: d.code, kind: d.kind, title: d.title, rev: d.rev, text: d.text, updatedAt: new Date().toISOString(), updatedBy: user.uid });
+      }
+      $("pre").innerHTML = "<p>저장했습니다.</p>"; PENDING = []; $("file").value = "";
+      await load();
+    }catch(e){
+      $("save").disabled = false; $("save").textContent = "다시 저장";
+      alert("저장 실패: " + (e.message || e));
+    }
+  }
+
+  async function load(){
+    const s = await db.collection("lg_config").where("type", "==", "rulebook").get();
+    const order = { M: 0, P: 1, I: 2 };
+    DOCS = s.docs.map(d => d.data()).sort((a, b) => order[a.kind] - order[b.kind] || a.code.localeCompare(b.code));
+    LIST = RB.index(DOCS);
+    $("have").innerHTML = DOCS.length ? `<table><tr><th>저장된 문서</th><th>제목</th><th>개정번호</th><th>올린 날</th></tr>${DOCS.map(d =>
+      `<tr><td>${esc(d.code)}</td><td>${esc(d.title)}</td><td>${esc(d.rev)}</td><td>${esc(String(d.updatedAt).slice(0, 10))}</td></tr>`).join("")}</table>` : "";
+    if($("q").value.trim()) search(); else ready();
+  }
+
+  $("chips").innerHTML = [["", "전체"], ["M", "매뉴얼"], ["P", "절차서"], ["I", "지침서"]].map(([k, l]) => `<button data-kind="${k}"${k ? "" : ' class="on"'}>${l}</button>`).join("");
+  $("chips").onclick = e => { const b = e.target.closest("button"); if(!b) return; KIND = b.dataset.kind; [...$("chips").children].forEach(x => x.classList.toggle("on", x === b)); search(); };
+  $("go").onclick = search;
+  $("ask").onclick = ask;
+  $("q").onkeydown = e => { if(e.key === "Enter" && !e.isComposing) search(); };
+  $("file").onchange = e => pick([...e.target.files]);
+  document.addEventListener("click", e => {
+    const t = e.target.closest("[data-copy],[data-doc],[data-go]");
+    if(!t) return;
+    if(t.dataset.go !== undefined){ $("c" + t.dataset.go).scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+    if(t.dataset.doc !== undefined){ around(+t.dataset.doc); return; }
+    const c = SHOWN[+t.dataset.copy];
+    navigator.clipboard.writeText(`「${cite(c)}」\n${c.text}`).then(() => t.textContent = "복사됨", () => t.textContent = "복사 안 됨");
+  });
+
+  const SA = window.SafetyAuth;
+  if(!SA || !SA.auth){ say("로그인 설정을 불러오지 못했습니다."); return; }
+  db = SA.db;
+  SA.auth.onAuthStateChanged(u => {
+    if(!u) return;
+    user = u;
+    load().catch(e => say("원문을 불러오지 못했습니다: " + (e.message || e)));
+  });
+})();
+</script>
+</body>
+</html>
