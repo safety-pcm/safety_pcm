@@ -119,11 +119,12 @@ FL.start({
           <input id="coQ" placeholder="업체명·공종 검색" value="${esc(CF.q)}" style="width:170px;padding:6px 8px;font-size:13px"><span class="sp"></span><button class="sbtn" type="button" id="coPr">출력 · PDF · 엑셀</button></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${tag(`진행 업체 ${all.length}곳`, "off")}${tag(`투입 중 ${all.filter(x => x.on).length}곳`, "good")}${tag(`인증 있음 ${all.filter(x => x.cert.st === "있음").length}`, "good")}${tag(`인증 없음 ${all.filter(x => x.cert.st === "없음").length}`, "bad")}${tag(`확인 전 ${all.filter(x => !x.cert.st).length}`, "warn")}</div>
         <div id="coForm"></div>
-        <div class="lg-wrap"><table class="lg-tbl"><thead><tr><th style="width:17%">업체명</th><th>계약·투입 현장</th><th style="width:19%">인증·안전수준평가</th><th style="width:14%">대표</th><th style="width:16%">본사 안전담당</th></tr></thead><tbody>
+        <div class="lg-wrap"><table class="lg-tbl"><thead><tr><th style="width:17%">업체명</th><th>계약·투입 현장</th><th style="width:19%">인증·안전수준평가</th><th style="width:14%">대표</th><th style="width:14%">본사 안전담당</th><th style="width:16%">최근 통화</th></tr></thead><tbody>
         ${L.length ? L.map(x => { const c = x.co || {}; return `<tr class="r" data-co="${esc(x.key)}" style="cursor:pointer"><td><b>${esc(x.name)}</b><div style="font-size:11px;color:var(--ink-soft)">${esc([...new Set(x.rows.map(r => r.trade).filter(Boolean))].join(", ")).slice(0, 60)}</div></td>
           <td>${x.rows.slice().sort((a, b) => window.CT.onSite(b) - window.CT.onSite(a) || (a.active === false) - (b.active === false)).map(siteChip).join(" ") || "-"}</td><td>${certTag(x.cert)}</td>
-          <td>${esc(c.boss || "")}${c.bossTel ? `<div style="font-size:11px">${esc(c.bossTel)}</div>` : ""}</td><td>${esc(c.safetyName || "")}${c.safetyTel ? `<div style="font-size:11px">${esc(c.safetyTel)}</div>` : ""}</td></tr>`; }).join("")
-          : `<tr><td colspan="5"><div class="empty">해당하는 업체가 없습니다.</div></td></tr>`}</tbody></table></div>
+          <td>${esc(c.boss || "")}${c.bossTel ? `<div style="font-size:11px">${esc(c.bossTel)}</div>` : ""}</td><td>${esc(c.safetyName || "")}${c.safetyTel ? `<div style="font-size:11px">${esc(c.safetyTel)}</div>` : ""}</td>
+          <td style="font-size:11.5px">${(c.calls || [])[0] ? `${esc(c.calls[0].date.slice(2).replace(/-/g, "."))} ${esc(c.calls[0].result || "")}${c.calls.length > 1 ? ` <span style="color:var(--ink-faint)">외 ${c.calls.length - 1}건</span>` : ""}` : ""}</td></tr>`; }).join("")
+          : `<tr><td colspan="6"><div class="empty">해당하는 업체가 없습니다.</div></td></tr>`}</tbody></table></div>
         <div class="hint" style="margin-top:6px">줄을 누르면 회사 정보를 입력·수정합니다. 현장 표시: 초록 = 투입 중, 파랑 = 계약(투입 기록 없음·철수), 회색 = 종료, 「·분리」 = 분리발주.</div></div>`;
       FL.$("coSite").onchange = e => { CF.site = e.target.value; renderCo(); };
       FL.$("coCert").onchange = e => { CF.cert = e.target.value; renderCo(); };
@@ -131,7 +132,7 @@ FL.start({
       FL.$("coQ").onchange = e => { CF.q = e.target.value; renderCo(); };
       host.querySelectorAll("tr[data-co]").forEach(tr => tr.onclick = () => { const x = companies().find(z => z.key === tr.dataset.co); if(!x) return;
         const c = x.co || {}; CED = { key: x.key, coName: c.coName || x.name, boss: c.boss || "", bossTel: c.bossTel || "", safetyName: c.safetyName || "", safetyTel: c.safetyTel || "", safetyEmail: c.safetyEmail || "", addr: c.addr || "",
-          cert: c.cert || x.cert.st || "", certKind: c.certKind || x.cert.kind || "", certExpire: c.certExpire || "", memo: c.memo || "" }; renderCoForm(); FL.$("coForm").scrollIntoView({ behavior: "smooth", block: "nearest" }); });
+          cert: c.cert || x.cert.st || "", certKind: c.certKind || x.cert.kind || "", certExpire: c.certExpire || "", memo: c.memo || "", calls: (c.calls || []).map(z => ({ ...z })) }; renderCoForm(); FL.$("coForm").scrollIntoView({ behavior: "smooth", block: "nearest" }); });
       FL.$("coPr").onclick = () => FL.showDoc(`<div class="fm"><div class="meta"><div>DRSC-SHM-P-14 · 협력업체 목록 · ${esc(CF.site || "전체 현장")}</div>${FL.signBox(["작성", "검토", "확인", "승인"])}</div><h1>협력업체 목록</h1>
         <table><thead><tr><th style="width:4%">NO</th><th style="width:15%">업체명</th><th>계약·투입 현장</th><th style="width:18%">인증·안전수준평가</th><th style="width:12%">대표 / 연락처</th><th style="width:14%">본사 안전담당 / 연락처</th></tr></thead><tbody>
         ${L.map((x, i) => { const c = x.co || {}; return `<tr><td class="c">${i + 1}</td><td>${esc(x.name)}</td><td>${x.rows.map(r => esc(short(r.site)) + (r.ctype === "분리발주" ? "(분리)" : "") + " " + (window.CT.onSite(r) ? "투입 중" : r.active === false ? "종료" : "계약")).join(", ")}</td>
@@ -148,11 +149,16 @@ FL.start({
         <div class="row2">${i("addr", "주소")}${i("memo", "메모")}</div>
         <h3 style="font-size:13.5px;margin:12px 0 4px">인증서 · 안전수준평가 (현장 화면에 자동 표시)</h3>
         <div class="row3"><div><label>보유 여부</label><select data-ck="cert"${ro}>${[["", "확인 전"], ["있음", "있음"], ["없음", "없음"]].map(([v, t]) => `<option value="${v}"${(x.cert || "") === v ? " selected" : ""}>${t}</option>`).join("")}</select></div>${i("certKind", "종류·등급", "", "예: ISO 45001, KOSHA-MS, SA 등급")}${i("certExpire", "유효기간(만료일)", "date")}</div>
+        <h3 style="font-size:13.5px;margin:12px 0 4px">통화 이력</h3>
+        ${(x.calls || []).map((v, n) => `<div class="row4" data-cn="${n}" style="margin:0 0 6px;grid-template-columns:140px 150px 1fr 60px"><input type="date" data-cl="date" value="${esc(v.date || "")}"${ro}><input data-cl="who" value="${esc(v.who || "")}" placeholder="통화 상대"${ro}><input data-cl="result" value="${esc(v.result || "")}" placeholder="통화 내용·결과"${ro}>${ctx.canWrite() ? `<button class="sbtn" type="button" data-cdel="${n}">삭제</button>` : "<span></span>"}</div>`).join("") || `<div class="hint" style="margin:0 0 6px">통화 기록이 없습니다.</div>`}
+        ${ctx.canWrite() ? `<div class="btns"><button class="sbtn" type="button" id="coCall">통화 기록 추가</button></div>` : ""}
         <div class="btns" style="margin-top:10px">${ctx.canWrite() ? `<button class="sbtn pri" type="button" id="coSave">저장</button>` : ""}<button class="sbtn" type="button" id="coClose">닫기</button></div></div>`;
-      f.oninput = f.onchange = e => { const k = e.target.dataset.ck; if(k) CED[k] = e.target.value; };
+      f.oninput = f.onchange = e => { const k = e.target.dataset.ck; if(k) CED[k] = e.target.value; const c = e.target.dataset.cl; if(c) CED.calls[+e.target.closest("[data-cn]").dataset.cn][c] = e.target.value; };
+      f.querySelectorAll("[data-cdel]").forEach(b => b.onclick = () => { CED.calls.splice(+b.dataset.cdel, 1); renderCoForm(); });
+      if(FL.$("coCall")) FL.$("coCall").onclick = () => { CED.calls = CED.calls || []; CED.calls.unshift({ date: FL.today(), who: CED.safetyName || "", result: "" }); renderCoForm(); };
       FL.$("coClose").onclick = () => { CED = null; renderCoForm(); };
       if(FL.$("coSave")) FL.$("coSave").onclick = async () => {
-        const o = { ...CED, isCompany: true, coName: String(CED.coName || "").trim(), updatedAt: FL.iso(), updatedByName: ctx.name };
+        const o = { ...CED, calls: (CED.calls || []).filter(z => z.date || z.result).sort((a, b) => String(b.date).localeCompare(String(a.date))), isCompany: true, coName: String(CED.coName || "").trim(), updatedAt: FL.iso(), updatedByName: ctx.name };
         if(!o.coName){ alert("업체명을 입력해 주세요."); return; }
         try{ await db.collection("ct_partners").doc("co_" + CED.key.replace(/[\/.#\[\]]/g, "_")).set(o, { merge: true }); COS[CED.key] = { ...(COS[CED.key] || {}), ...o }; CED = null; renderCo(); }catch(err){ FL.onErr(err); }
       };
