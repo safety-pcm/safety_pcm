@@ -33,9 +33,58 @@ FL.start({
     const { db } = ctx, esc = FL.esc, tag = LG.tag;
     const due14 = d => d ? FL.addDays(d, 14) : "";
     let ORD = [];
+
+    /* ---------- 지시전 사진 자동 읽기 (Gemini, 키: lg_config/main.geminiKey — 재해서류 도구와 같은 키) ---------- */
+    const GEM = "https://generativelanguage.googleapis.com/v1beta";
+    let CFG = null;
+    const cfg = async () => { if(CFG) return CFG; try{ const s = await db.collection("lg_config").doc("main").get(); CFG = s.exists ? s.data() : {}; }catch(_){ CFG = {}; } return CFG; };
+    const lsKey = () => { try{ return localStorage.getItem("toolbox_gemini_key") || ""; }catch(_){ return ""; } };
+    const b64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = () => rej(new Error("사진을 읽지 못했습니다.")); r.readAsDataURL(f); });
+    const BASIS = [[/동절기|한파|혹한|겨울/, "I-14 동절기"], [/해빙기/, "I-15 해빙기"], [/수해|우기|장마|집중호우/, "I-16 수해방지"], [/혹서|폭염|온열/, "I-17 혹서기"], [/미세먼지/, "I-18 미세먼지"], [/위험성\s*평가/, "P-05 위험성평가"]];
+    function pick(fill, btn){
+      const i = document.createElement("input"); i.type = "file"; i.accept = "image/*,application/pdf";
+      i.onchange = () => { if(i.files[0]) readImg(i.files[0], fill, btn); }; i.click();
+    }
+    let BUSY = false;
+    async function readImg(file, fill, btn){
+      if(BUSY) return; BUSY = true;
+      const b = btn || [...document.querySelectorAll('#v-d [data-lg="fb"]')][0], t0 = b ? b.textContent : "";
+      if(b){ b.textContent = "읽는 중…"; b.disabled = true; }
+      try{
+        if(file.size > 14 * 1024 * 1024) throw new Error("사진이 너무 큽니다(14MB 이하).");
+        const c = await cfg(), key = c.geminiKey || lsKey(); if(!key) throw new Error("Gemini 키를 찾지 못했습니다.");
+        const prompt = `이 이미지는 건설회사 그룹웨어의 「지시전」 문서입니다. 아래 JSON 한 개만 출력하세요. 읽히지 않는 값은 빈 문자열.
+{"no":"문서번호(오른쪽 위, 예: 회사명-2026-10783) 그대로","date":"결재란에서 가장 마지막 결재자(CSO 등)의 결재일 YYYY-MM-DD, 없으면 작성일자의 날짜","title":"제목 칸의 제목. 앞의 [지시전] 같은 머리말은 빼고","drafter":"기안자 이름","recv":"수신및참조 칸 그대로","body":"본문 '다음' 아래 항목을 '가. 제목: 핵심 내용을 짧게' 형식으로 항목마다 한 줄씩(줄바꿈 \\n). 항목이 없으면 본문 요지 1~3줄","reply":"본문에 현장의 회신·제출·결과보고를 요구하는 문장이 있으면 true, 없으면 false","replyDue":"본문에 회신·제출 기한 날짜가 있으면 YYYY-MM-DD, 없으면 빈 문자열"}`;
+        const body = JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: file.type || "image/png", data: await b64(file) } }] }], generationConfig: { temperature: 0, responseMimeType: "application/json" } });
+        const models = c.model ? [c.model] : ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"];
+        let r = null, err = "";
+        for(const m of models){
+          for(let t = 0; t < 3; t++){
+            r = await fetch(`${GEM}/models/${encodeURIComponent(m)}:generateContent`, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body });
+            if(r.ok) break; const j = await r.json().catch(() => ({})); err = (j.error && j.error.message) || ("AI 호출 실패(" + r.status + ")");
+            if(![500, 502, 503, 504].includes(r.status)) break; await new Promise(z => setTimeout(z, (t + 1) * 3000));
+          }
+          if(r.ok || ![403, 404, 429, 500, 502, 503, 504].includes(r.status)) break;
+        }
+        if(!r.ok) throw new Error(err);
+        const j = await r.json(), txt = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(x => x.text || "").join(""), mm = /\{[\s\S]*\}/.exec(txt);
+        if(!mm) throw new Error("읽은 결과를 해석하지 못했습니다."); const o = JSON.parse(mm[0]);
+        const dt = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) ? s : "";
+        const title = String(o.title || "").replace(/^\s*\[[^\]]*\]\s*/, "").trim(), all = title + " " + (o.body || "");
+        const bs = BASIS.find(x => x[0].test(all)), reply = o.reply === true || o.reply === "true";
+        const f = { kind: "지시전" };
+        if(o.no) f.no = String(o.no).trim(); if(dt(o.date)) f.date = o.date; if(title) f.title = title;
+        if(o.drafter) f.drafter = String(o.drafter).trim(); if(o.recv) f.recv = String(o.recv).trim(); if(o.body) f.body = String(o.body).trim();
+        if(bs) f.basis = bs[1];
+        f.needReply = reply; f.replyDue = reply ? dt(o.replyDue) : "";
+        fill(f);
+        alert("사진을 읽어 칸을 채웠습니다. 내용과 대상 현장·회신 요구를 확인한 뒤 저장해 주세요.");
+      }catch(e){ alert("사진 읽기 실패: " + (e.message || e)); }
+      finally{ BUSY = false; const b2 = [...document.querySelectorAll('#v-d [data-lg="fb"]')][0]; if(b2){ b2.textContent = t0 || "사진에서 읽기"; b2.disabled = false; } }
+    }
     LG.ledger(ctx, {
       view: "d", col: "dc_orders", title: "지시전 발행대장", code: "DRSC-SHM-P-04 4.10", cab: "7-3-3",
-      intro: "본사가 그룹웨어 지시전·게시판으로 내린 지시를 적습니다. 「회신 요구」를 체크하면 대상 현장마다 후속조치 관리대장에 1줄씩 자동 등록되고, 회신 기한은 발행일부터 14일입니다. 현장 회신 출력본은 7-3-3 철에 보관합니다.",
+      intro: "본사가 그룹웨어 지시전·게시판으로 내린 지시를 적습니다. 「새로 등록」을 누른 뒤 지시전 캡처를 Ctrl+V로 붙여넣거나 「사진에서 읽기」를 누르면 칸이 자동으로 채워집니다. 「회신 요구」를 체크하면 대상 현장마다 후속조치 관리대장에 1줄씩 자동 등록되고, 회신 기한은 발행일부터 14일입니다. 현장 회신 출력본은 7-3-3 철에 보관합니다.",
       year: "date",
       fields: [
         { k: "date", l: "발행일", t: "date", req: true, def: FL.today },
@@ -46,8 +95,13 @@ FL.start({
         { k: "sites", l: "대상 현장", t: "sites", w: 4, def: ["전체 현장"] },
         { k: "needReply", l: "회신 요구", t: "chk", cl: "현장 회신을 받는 지시 (후속조치 관리대장 자동 등록)", w: 2 },
         { k: "replyDue", l: "회신 기한", t: "date", hint: "비우면 발행일 + 14일", hide: r => !r.needReply },
+        { k: "drafter", l: "기안자", t: "text" },
+        { k: "recv", l: "수신", t: "text", w: 3, ph: "예: 안전보건경영실, 공무팀, 공사팀" },
+        { k: "body", l: "주요 내용", t: "ta", w: 4, ph: "지시 항목 요약" },
         { k: "note", l: "비고", t: "text", w: 4 }
       ],
+      formButtons: [{ label: "사진에서 읽기", fn: (rec, fill, btn) => pick(fill, btn) }],
+      onPaste: (e, fill) => { const f = [...(e.clipboardData && e.clipboardData.files || [])].find(x => /^image\//.test(x.type)); if(!f) return; e.preventDefault(); readImg(f, fill); },
       before: r => { if(!r.sites || !r.sites.length) return "대상 현장을 선택해 주세요."; r.due = r.needReply ? (r.replyDue || due14(r.date)) : ""; },
       after: async (r, id, db) => {
         if(!r.needReply || !window.FU) return;

@@ -17,7 +17,8 @@
        seed   : { label, rows: () => [...] }                    (기본 목록 한 번에 넣기)
        land   : 가로 출력 여부        sign : 결재란 이름 목록(기본 작성·검토·확인·승인)
        print  : (rows, filt) => ({ html, land })  원본 양식대로 출력할 때 (선택)
-       formButtons: [{ label, fn: rec => {} }]   입력 화면 추가 버튼 — 예: 이 건 평가표 출력 (선택)
+       formButtons: [{ label, fn: (rec, fill, btn) => {} }]   입력 화면 추가 버튼 — fill(객체)로 입력칸 채움 (선택)
+      onPaste: (e, fill) => {}   입력 화면이 열려 있을 때 붙여넣기 (선택)
    ============================================================================= */
 (function(){
 "use strict";
@@ -128,9 +129,12 @@ LG.ledger = (ctx, C) => {
     else if(a === "save") save();
     else if(a === "del"){ if(!confirm("이 항목을 삭제할까요?")) return; try{ await db.collection(C.col).doc(EDIT).delete(); if(C.afterDelete) await C.afterDelete(EDIT, db); F = null; EDIT = null; renderForm(); }catch(err){ FL.onErr(err); } }
     else if(a === "print") print();
-    else if(a === "fb"){ const fb = C.formButtons[+b.dataset.i]; const rec = FL.clone(F); if(C.before) C.before(rec, !EDIT); fb.fn(rec); }
+    else if(a === "fb"){ const fb = C.formButtons[+b.dataset.i]; const rec = FL.clone(F); if(C.before) C.before(rec, !EDIT); fb.fn(rec, fill, b); }
     else if(a === "seed") seed();
   });
+  /* 입력 화면 채우기 (formButtons·onPaste 용) */
+  function fill(o){ if(!F) return; Object.assign(F, o); renderForm(); }
+  if(C.onPaste) document.addEventListener("paste", e => { if(!F || !host.offsetParent) return; C.onPaste(e, fill); });
   async function save(){
     if(ro || !F) return;
     for(const f of C.fields){ if(f.req && (f.hide ? !f.hide(F) : true) && !String(F[f.k] == null ? "" : F[f.k]).trim()){ alert(`'${f.l}'을(를) 입력해 주세요.`); return; } }
